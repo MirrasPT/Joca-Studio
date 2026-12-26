@@ -13340,6 +13340,8 @@
   "b9f218fa33ea8f1a": "No accounts connected yet.",
   "53c361ec402b96a7": "Couldn't change the account",
   "07ab0ebf74d10150": "Turning an account off stops what the assistant is doing now.",
+  "d9ef428d18c98edd": "Only ask for what matters",
+  "8db53cfcfb577a71": "Assistants work on their own, also over files outside their folder, and ask only before they publish, delete, pay or write to someone new. Passwords and the app itself stay protected.",
   "13ba1788414b6813": "Share your screen",
   "cf022fee5e77cd2f": "Stop sharing",
   "bce48c920aac22aa": ["Sharing your screen: ", ["source"]],

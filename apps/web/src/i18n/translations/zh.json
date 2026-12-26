@@ -11763,6 +11763,8 @@
   "af82430ae1f4707a": "当计算机请求加入时显示通知。关闭通知或拒绝请求后，24 小时内不再显示新通知。",
   "01a419e11bbdf6df": "添加计算机",
   "db97f5806fa2df30": "设备自报名称",
+  "d9ef428d18c98edd": "只询问重要的事",
+  "8db53cfcfb577a71": "助手会自行工作，包括处理其文件夹之外的文件，仅在发布、删除、付款或首次给某人发消息前询问。密码和应用本身仍受保护。",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

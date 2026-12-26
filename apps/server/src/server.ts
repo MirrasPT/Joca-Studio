@@ -270,6 +270,8 @@ import { layerJocaAreas } from "./joca/registo/rpc.ts";
 import * as JocaAssistentes from "./joca/assistentes/JocaAssistentes.ts";
 import * as JocaBotsMotor from "./joca/bots/JocaBotsMotor.ts";
 import * as JocaBotsRemotos from "./joca/bots/remotos.ts";
+import * as JocaCasaHttp from "./joca/permissoes/casaHttp.ts";
+import * as JocaCasaLonge from "./joca/permissoes/casaLongeLayer.ts";
 // JOCA: BARRA-CHATS
 import * as JocaArquivoDoBot from "./joca/barraChats/JocaArquivoDoBot.ts";
 // JOCA: BARRA-CHATS
@@ -1075,6 +1077,8 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    // JOCA: PERMISSOES-LONGE — the same permissions as the log's worker (layers memoize by reference).
+    JocaCasaHttp.layer.pipe(Layer.provide(JocaRegMotor.layerServicos)),
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1127,6 +1131,8 @@ const layerMakeRoutes = Layer.mergeAll(
   layerJocaChefeMotor,
   // JOCA: BARRA-CHATS
   layerJocaBarraChats,
+  // JOCA: PERMISSOES-LONGE — asks an assistant's own machine what its bots here may do.
+  JocaCasaLonge.layer,
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),

@@ -12,6 +12,7 @@ import { JocaProatividadeRow } from "../assistente/DefinicaoProatividade";
 import { JocaRotinasRow } from "../assistente/avisos/DefinicaoRotinas";
 import { JocaRegrasRow } from "../assistente/regras/DefinicaoRegras";
 import { JocaComputadorRows } from "../computador/DefinicaoComputador";
+import { JocaPoucasAprovacoesRow } from "../permissoes/DefinicaoDeAprovacoes";
 
 export function PaginaJocaJanela() {
   const gt = useGT();
@@ -106,6 +107,7 @@ export function PaginaJocaRegras() {
         id="joca-rules"
         title={gt`Rules`}
       >
+        <JocaPoucasAprovacoesRow />
         <JocaRegrasRow />
       </SettingsSection>
     </SettingsPageContainer>

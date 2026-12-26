@@ -43,6 +43,7 @@ import {
 } from "./autoridade.ts";
 import {
   daPessoa,
+  doTurnoAntes,
   fiosQueFalam,
   type MensagemQueChega,
   nomeiaDaqui,
@@ -420,6 +421,7 @@ export const make = Effect.gen(function* () {
     ${fiosQueFalam(sql, payload)} AS fios,
     ${origensDe(sql, id, payload, turno)} AS origens,
     ${daPessoa(sql, id, payload)}
+      OR ${doTurnoAntes(sql, id, payload)}
       OR COALESCE(
         json_extract(${payload}, '$.senderThreadId'),
         json_extract(${payload}, '$.linkedSender'),
@@ -694,7 +696,10 @@ export const make = Effect.gen(function* () {
       const autor = yield* quemEstaPorTras(threadId, linha, percurso);
       if (autor !== null) return autor;
     }
-    return SEM_AUTORIDADE;
+    const [antes] = yield* sql<{ readonly dele: number }>`
+      SELECT ${doTurnoAntes(sql, messageId ?? id ?? null, payload)} AS dele
+    `.pipe(NodeSqliteClient.readOnly);
+    return antes?.dele === 1 ? yield* autoridadeDoFio(threadId) : SEM_AUTORIDADE;
   }, naDuvidaPede);
   const donoDoFio = Effect.fn("JocaAssistentes.donoDoFio")((threadId: ThreadId) =>
     donoDaCadeia(threadId).pipe(naDuvidaPede),

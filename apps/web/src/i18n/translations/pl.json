@@ -13514,6 +13514,8 @@
   "af82430ae1f4707a": "Wyświetl powiadomienie, gdy maszyna poprosi o dołączenie. Zamknięcie powiadomienia lub odrzucenie prośby wycisza nowe powiadomienia na 24 godziny.",
   "01a419e11bbdf6df": "Dodaj maszynę",
   "db97f5806fa2df30": "Zgłoszona nazwa",
+  "d9ef428d18c98edd": "Pytaj tylko o ważne rzeczy",
+  "8db53cfcfb577a71": "Asystenci pracują samodzielnie, także na plikach poza swoim folderem, i pytają tylko przed publikacją, usunięciem, płatnością lub napisaniem do nowej osoby. Hasła i sama aplikacja pozostają chronione.",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

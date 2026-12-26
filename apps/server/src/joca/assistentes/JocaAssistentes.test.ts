@@ -6,6 +6,7 @@ import { assert, it } from "@effect/vitest";
 import {
   AssistantId,
   EnvironmentId,
+  MessageId,
   type OrchestrationV2BotOrigin,
   ProjectId,
   ThreadId,
@@ -500,6 +501,37 @@ it.effect("a turn nobody wrote is of whoever ruled the turn it comes from", () =
       ]);
       yield* explica(depois, 1);
       assert.equal(yield* manda(comAviso), dele, depois);
+    }
+
+    // The person's answer to what the chat asked goes on under whoever ruled the turn before.
+    const daApp = { createdBy: "system", creationSource: "server" };
+    const resposta = (nome: string, n = 0) => [daApp, {}, `joca-reg:${nome}-${n}`] as const;
+    for (const [nome, turnos, dele] of [
+      ["resposta-pessoa", [[deAssistente], [daPessoa]], false],
+      ["resposta-assistente", [[daPessoa], [deAssistente]], true],
+    ] as const) {
+      const chat = yield* comTurnos(nome, ...turnos, resposta(nome), resposta(nome, 1));
+      assert.equal(yield* manda(chat), dele, nome);
+      const aChegar = yield* assistentes.autoridadeDaMensagem({
+        ...daApp,
+        threadId: chat,
+        messageId: MessageId.make(`joca-reg:${nome}-2`),
+      } as never);
+      assert.equal(aChegar.tipo !== "nenhuma", dele, nome);
+    }
+    // The name alone is not enough: whoever says it is named, or may be anyone.
+    for (const [i, de] of [
+      { ...daApp, senderThreadId: a.mainThreadId },
+      { createdBy: "agent", creationSource: "mcp" },
+      { createdBy: "system", creationSource: "web" },
+    ].entries()) {
+      const nome = `resposta-falsa-${i}`;
+      assert.isTrue(
+        yield* manda(
+          yield* comTurnos(nome, [deAssistente], [daPessoa], [de, {}, `joca-reg:${nome}`]),
+        ),
+        nome,
+      );
     }
 
     // A chain of them goes back to the first.

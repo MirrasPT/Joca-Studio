@@ -25,6 +25,7 @@ import {
   type DpopFailureReason as DpopFailureReasonType,
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
+  type EnvironmentId,
   mcpClientScopes,
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
@@ -114,6 +115,8 @@ export interface McpClientSession {
   readonly access: AuthMcpClientAccess;
   /** Another T3 Code environment's link, whose work here stays within it. */
   readonly peerLink: boolean;
+  /** The machine the link comes from. Absent when it was linked by a version too old to say. */
+  readonly linkedEnvironmentId?: EnvironmentId;
   /** When a peer link's session ends unless it is used again; the linking side keeps this. */
   readonly linkExpiresAt?: DateTime.Utc;
 }
@@ -1622,8 +1625,10 @@ export const make = Effect.gen(function* () {
             peerLink: session.peerLink === true,
           } satisfies McpClientSession;
           if (session.peerLink !== true || session.expiresAt === undefined) return client;
+          const { environmentId } = peerLinkIdentity(session);
           return {
             ...client,
+            ...(environmentId === undefined ? {} : { linkedEnvironmentId: environmentId }),
             linkExpiresAt: yield* renewPeerLinkSession(session.sessionId, session.expiresAt),
           } satisfies McpClientSession;
         }),

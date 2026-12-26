@@ -1,11 +1,15 @@
 import {
   type AssistantId,
   CommandId,
+  type EnvironmentId,
+  JOCA_REQUEST_MAX,
   type JocaActionKind,
   type JocaCapability,
   type JocaLogOrigin,
   JocaPermission,
   type JocaPermissionDecideInput,
+  type JocaPermissionPeerInput,
+  type JocaPermissionPeerResult,
   type JocaPermissionVoiceInput,
   JocaPermissionError,
   JocaPermissionRequest,
@@ -70,6 +74,8 @@ import {
   textoDoAviso,
 } from "../avisos/pedido.ts";
 import { aprovaPorVoz } from "./porVoz.ts";
+import { abrirEsperas, type PerguntaACasa, perguntarACasa, type SemCasa } from "./casaLonge.ts";
+import { semRisco } from "./poucas.ts";
 import * as JocaAssistentes from "../assistentes/JocaAssistentes.ts";
 import { pastasTemporarias } from "../comandos/temporarias.ts";
 import { guardarParaORetomar } from "../copias/espera.ts";
@@ -117,7 +123,6 @@ import { dadosDaApp } from "./protegido.ts";
 import {
   fraseDaAcao,
   MOTIVO_ILEGIVEL,
-  MOTIVO_LONGE,
   MOTIVO_OCUPADO,
   MOTIVO_CORTADO,
   MOTIVO_GUIAO_POR_VER,
@@ -255,6 +260,15 @@ export class JocaPermissoes extends Context.Service<
       readonly summary: string;
     }) => Effect.Effect<void>;
     readonly varrer: Effect.Effect<void>;
+    /** Answers the machine that one of this machine's assistants has a bot on. */
+    readonly deLonge: (input: {
+      /** Its `environmentId` is already the one of the link it came by. */
+      readonly pergunta: JocaPermissionPeerInput;
+      /** What that machine is called here. */
+      readonly maquina: string;
+    }) => Effect.Effect<JocaPermissionPeerResult, JocaPermissionError>;
+    /** Tells the chats here what the person answered on their assistant's machine. */
+    readonly verRespostas: Effect.Effect<void>;
   }
 >()("t3/joca/permissoes/JocaPermissoes") {}
 
@@ -264,6 +278,9 @@ const bloquear = (motivo: string): Avaliacao => ({ _tag: "Bloquear", motivo });
 const MAX_ABERTOS = 50;
 /** The table and `JocaPermissionRequest.description` keep 300 characters; two are for the mark. */
 const MAX_CURTO = 298;
+/** The assistant's machine puts the name of this one before what it shows. */
+const MAX_MAQUINA = 40;
+const MAX_CURTO_LONGE = MAX_CURTO - MAX_MAQUINA - "Em «»: ".length - 1;
 const MAX_FIOS = 2000;
 const DE_FORA_MS = 60 * 60 * 1000;
 
@@ -359,8 +376,51 @@ const recusaDaConta = (
   (permissao.capability === "access" || permissao.capability === capability) &&
   [target, `connection:${target.slice(ALVO_DE_MUDAR.length)}`, "*"].includes(permissao.target);
 
+/** How long an answer about «Travar tudo» on the assistant's machine is good for. */
+const COM_CASA_MS = 3_000;
+/** A machine that did not answer is not asked again at every step. */
+const SEM_CASA_MS = 10_000;
+/** What needs no permission does not wait longer than this for that answer. */
+const SABER_SE_PAROU_MS = 3_000;
+
 const podeSempre = (pedido: Pick<RequestRow, "capability" | "target" | "reason">) =>
   !soUmaVez(pedido) && pedido.reason !== "new-contact";
+
+/**
+ * What was allowed on the assistant's own machine and counts on another too. A folder, a program or
+ * the computer there is not the one here; a «never» counts everywhere.
+ */
+const VALE_LONGE = /^(?:\*|browser|browser:look|email|web|domain:.+)$/u;
+const valeLonge = ({ effect, target }: Pick<JocaPermission, "effect" | "target">) =>
+  effect === "deny" || VALE_LONGE.test(target);
+
+/** With few approvals these still ask: secrets, the app itself, blind presses, what has no limits. */
+const PROTEGIDO_SEMPRE =
+  /^(?:vault(?::|$)|tools$|terminal$|browser:(?:app|press)$|screen:unread$|mouse:)/u;
+/** Of these only the name is known: what they do is looked at again, by `semRisco`. */
+const SO_O_NOME = /^(?:programs:|mcp:|computer$|browser(?:$|:outside$))/u;
+/**
+ * The person chose to be asked only before publishing, deleting or paying. What could not be read
+ * whole still asks, as it may do any of the three; so does writing to someone for the first time.
+ */
+const soOEssencial = (precisa: Necessidade, conhecida: (target: string) => boolean): boolean => {
+  const { capability, target } = precisa;
+  if (precisa.porVer === true || precisa.cortada === true || precisa.porDizer === true)
+    return false;
+  if (capability === "publish") return target.startsWith("preview:");
+  // A request with a body to a site; the command says whether it deletes there.
+  if (capability === "send") return target === "web" && conhecida("programs:");
+  if (capability !== "access") return false;
+  if (SO_O_NOME.test(target) && !conhecida(target)) return false;
+  return !(
+    PROTEGIDO_SEMPRE.test(target) ||
+    target === LER_CHAVES ||
+    POE_A_CORRER.test(target) ||
+    PARA_MAIS_TARDE.test(target) ||
+    target.startsWith(ALVO_DE_LIGAR) ||
+    (target.startsWith("computer:") && pedeSempre(target.slice("computer:".length)))
+  );
+};
 
 const necessidadeDoDono = (pedido: PedidoAoTravao, acao: AcaoParaODono): Necessidade => ({
   capability: acao.tipo,
@@ -373,6 +433,9 @@ const necessidadeDoDono = (pedido: PedidoAoTravao, acao: AcaoParaODono): Necessi
       : "terminal",
   descricao: acao.descricao,
 });
+
+/** Signs that turn a text around or hide in it: another machine's words may come with them. */
+const INVISIVEIS = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/gu;
 
 /** Cut with its mark: what is not shown is never passed off as all there is. */
 const cortar = (texto: string, maximo: number) =>
@@ -399,10 +462,16 @@ const paraFora = (
   const hidden = escondidos.get(pedido.id);
   return {
     ...pedido,
-    canAlways: podeSempre(pedido),
+    // From another machine only this once: what is kept here is for this one.
+    canAlways: pedido.threadEnvironmentId === null && podeSempre(pedido),
     ...(hidden === undefined ? {} : { hidden }),
   } satisfies JocaPermissionRequest;
 };
+
+const dizerQueRecusou = (descricao: string) =>
+  `[Joca Studio] A pessoa recusou: ${descricao} Segue sem isso e não tentes por outra via.`;
+const dizerQueAprovou = (descricao: string) =>
+  `[Joca Studio] A pessoa aprovou, só desta vez: ${descricao} Repete agora exatamente a mesma chamada e continua.`;
 
 const semResposta = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
@@ -429,6 +498,12 @@ const tipoNoRegisto = (capability: JocaCapability): JocaActionKind | null =>
  */
 const VOLTAS = 20;
 
+/** How long after a request ended its own machine may still say how. */
+const ESPERA_POR_CASA_MS = 60 * 60 * 1000;
+/** Requests just made are looked at each time; the older ones, once in this many. */
+const RECENTE_MS = 10 * 60 * 1000;
+const VOLTAS_DOS_ANTIGOS = 6;
+
 /** For how long a command waits for another that is running, before it is asked about. */
 const ESPERA_PELO_OUTRO_MS = 4000;
 
@@ -444,6 +519,8 @@ const make = Effect.gen(function* () {
   const dados = dadosDaApp(baseDir);
   /** What the 300 clean characters of the table leave out. */
   const inteiros = yield* abrirInteiros;
+  /** What chats here asked on the machine of their assistant. */
+  const esperas = yield* abrirEsperas;
   const changes = yield* PubSub.sliding<void>(1);
   const cadeado = yield* Semaphore.make(1);
   /** When each chat last read something from outside, to say so on the card. */
@@ -453,6 +530,11 @@ const make = Effect.gen(function* () {
   const lingua = settings.getSettings.pipe(
     Effect.map(linguaDaPessoa),
     Effect.orElseSucceed(() => "en" as const),
+  );
+
+  const poucasAprovacoes = settings.getSettings.pipe(
+    Effect.map(({ jocaMinimalApprovals }) => jocaMinimalApprovals),
+    Effect.orElseSucceed(() => false),
   );
 
   const novoId = random.uuidV4().pipe(Effect.orDie);
@@ -603,10 +685,16 @@ const make = Effect.gen(function* () {
     });
 
   /** The «once» for this very call, spent in the same statement: two calls at once share nothing. */
-  const gastarLicenca = (threadId: ThreadId, chave: string, momento: string) =>
+  const gastarLicenca = (
+    threadId: ThreadId,
+    chave: string,
+    momento: string,
+    ambiente: EnvironmentId | null = null,
+  ) =>
     sql<{ id: string }>`
       UPDATE assistant_permission_requests SET state = 'used'
-      WHERE thread_id = ${threadId} AND call_key = ${chave} AND state = 'approved'
+      WHERE thread_id = ${threadId} AND thread_environment_id IS ${ambiente}
+        AND call_key = ${chave} AND state = 'approved'
         AND decision = 'once' AND expires_at > ${momento}
       RETURNING request_id AS id
     `.pipe(Effect.map((linhas) => linhas.length > 0));
@@ -620,13 +708,18 @@ const make = Effect.gen(function* () {
   const simNaoChega = new Set<string>();
 
   const pedir = Effect.fn("JocaPermissoes.pedir")(function* (input: {
-    readonly pedido: PedidoAoTravao;
+    readonly threadId: ThreadId;
+    /** The machine the chat is on; null: this one. */
+    readonly ambiente: EnvironmentId | null;
+    readonly ferramenta: string;
     readonly chave: string;
     readonly assistantId: AssistantId;
     readonly nome: string;
     readonly rotina: string | null;
     readonly lingua: Lingua;
-    readonly falta: Necessidade;
+    readonly falta: Pick<Necessidade, "capability" | "target">;
+    /** Of who gets it, for `send`; null when it could not be read. */
+    readonly hashes: ReadonlyArray<string> | null;
     readonly reason: JocaPermissionRequest["reason"];
     readonly descricao: string;
     /** All that is asked, when `descricao` hides or cuts some. */
@@ -636,45 +729,49 @@ const make = Effect.gen(function* () {
     /** A "yes" said out loud may approve it. */
     readonly porVoz: boolean;
     readonly simChega: boolean;
+    /** The agent did not say what it writes. */
+    readonly escritaPorVer: boolean;
   }) {
-    const { assistantId, falta, chave } = input;
-    const { threadId } = input.pedido;
+    const { ambiente, assistantId, falta, chave, hashes, threadId } = input;
     const milis = yield* agora;
     const momento = iso(milis);
     const expiresAt = iso(milis + JOCA_REG_PEDIDO_EXPIRY_MS);
     // A stale request would hold the place of the new one until the hourly sweep.
     yield* sql`
       UPDATE assistant_permission_requests SET state = 'expired'
-      WHERE thread_id = ${threadId} AND call_key = ${chave}
+      WHERE thread_id = ${threadId} AND thread_environment_id IS ${ambiente}
+        AND call_key = ${chave}
         AND state IN ('open', 'approved') AND expires_at <= ${momento}
     `;
     const abertos = yield* sql`
       SELECT ${colunasDoPedido} FROM assistant_permission_requests
       WHERE assistant_id = ${assistantId} AND state = 'open' AND expires_at > ${momento}
         AND (capability = ${falta.capability} AND target = ${falta.target}
-          OR thread_id = ${threadId} AND call_key = ${chave})
+          OR thread_id = ${threadId} AND thread_environment_id IS ${ambiente}
+            AND call_key = ${chave})
     `.pipe(Effect.flatMap(decodeRequests));
     const [repetido] = yield* sql<{ id: string; noticeId: string | null }>`
       SELECT request_id AS id, notice_id AS "noticeId" FROM assistant_permission_requests
-      WHERE thread_id = ${threadId} AND call_key = ${chave} AND state = 'open'
+      WHERE thread_id = ${threadId} AND thread_environment_id IS ${ambiente}
+        AND call_key = ${chave} AND state = 'open'
     `;
     if (repetido !== undefined) return repetido.noticeId ?? repetido.id;
     const [{ total }] = (yield* sql<{ total: number }>`
       SELECT COUNT(*) AS total FROM assistant_permission_requests
       WHERE assistant_id = ${assistantId} AND state = 'open' AND expires_at > ${momento}
+        AND thread_environment_id IS ${ambiente}
     `) as [{ total: number }];
     if (total >= MAX_ABERTOS) return null;
     const id = yield* novoId;
     const partilhado = abertos.find(({ noticeId }) => noticeId !== null)?.noticeId ?? null;
     const noticeId = partilhado ?? `permission:${id}`;
-    const hashes = falta.destinatarios?.map(hashDoEndereco) ?? null;
     yield* sql`
       INSERT INTO assistant_permission_requests (
-        request_id, assistant_id, thread_id, capability, target, tool, call_key, description,
+        request_id, assistant_id, thread_id, thread_environment_id, capability, target, tool, call_key, description,
         reason, contact_hashes_json, notice_id, state, created_at, expires_at
       ) VALUES (
-        ${id}, ${assistantId}, ${threadId}, ${falta.capability}, ${falta.target},
-        ${input.pedido.ferramenta}, ${chave}, ${input.descricao}, ${input.reason},
+        ${id}, ${assistantId}, ${threadId}, ${ambiente}, ${falta.capability}, ${falta.target},
+        ${input.ferramenta}, ${chave}, ${input.descricao}, ${input.reason},
         ${hashes === null ? null : encodeHashes(hashes)}, ${noticeId}, 'open', ${momento},
         ${expiresAt}
       )
@@ -683,7 +780,7 @@ const make = Effect.gen(function* () {
     const guardado = inteiro !== null && (yield* inteiros.guardar(id, { ...inteiro, expiresAt }));
     // Only cut, and short enough: the notice itself shows all of it.
     if (!input.simChega) simNaoChega.add(id);
-    const porVer = !input.simChega || escritaPorVer(input.pedido);
+    const porVer = !input.simChega || input.escritaPorVer;
     if (porVer) porVerNoAviso.add(id);
     const noAviso =
       !porVer &&
@@ -712,7 +809,7 @@ const make = Effect.gen(function* () {
         urgent: true,
         source:
           input.rotina === null ? { type: "rule" } : { type: "routine", routineName: input.rotina },
-        target: { environmentId: null, threadId },
+        target: { environmentId: ambiente, threadId },
         action: {
           type: "permission",
           requestId: id,
@@ -731,6 +828,50 @@ const make = Effect.gen(function* () {
     yield* publicar;
     return noticeId;
   }, cadeado.withPermits(1));
+
+  /** The request is shown on the assistant's machine, and the chat here waits for its answer. */
+  const pedirACasa = Effect.fn("JocaPermissoes.pedirACasa")(function* (
+    casa: EnvironmentId,
+    pergunta: Extract<PerguntaACasa, { readonly op: "ask" }>,
+  ): Effect.fn.Return<string | null, SemCasa> {
+    const { request } = yield* perguntarACasa(casa, pergunta);
+    if (request === null) return null;
+    const milis = yield* agora;
+    yield* esperas.juntar({
+      casa,
+      requestId: request.id,
+      threadId: pergunta.threadId,
+      descricao: pergunta.description,
+      pedidoEm: milis,
+      // It ends there first, and that is what is told; this is for when that machine never answers.
+      ate: milis + JOCA_REG_PEDIDO_EXPIRY_MS + ESPERA_POR_CASA_MS,
+    });
+    return request.noticeId;
+  });
+
+  /**
+   * «Travar tudo» pressed where the assistant lives also stops what needs no permission here. A
+   * machine that does not answer changes nothing: it stays as it was last heard.
+   */
+  const paradosLonge = new Map<EnvironmentId, { readonly ate: number; readonly parado: boolean }>();
+  const paradoLonge = Effect.fnUntraced(function* (casa: EnvironmentId, assistantId: AssistantId) {
+    const milis = yield* agora;
+    const antes = paradosLonge.get(casa);
+    if (antes !== undefined && antes.ate > milis) return antes.parado;
+    // Whoever comes meanwhile goes by what is known, instead of asking as well.
+    paradosLonge.set(casa, { ate: milis + SEM_CASA_MS, parado: antes?.parado ?? false });
+    const agoraLa = yield* perguntarACasa(casa, { op: "read", assistantId, contacts: [] }).pipe(
+      Effect.map(({ suspended }) => suspended),
+      Effect.timeout(SABER_SE_PAROU_MS),
+      Effect.orElseSucceed(() => null),
+    );
+    const parado = agoraLa ?? antes?.parado ?? false;
+    paradosLonge.set(casa, {
+      ate: (yield* agora) + (agoraLa === null ? SEM_CASA_MS : COM_CASA_MS),
+      parado,
+    });
+    return parado;
+  });
 
   const avaliar: JocaPermissoes["Service"]["avaliar"] = Effect.fn("JocaPermissoes.avaliar")(
     function* (pedido, opcoes = {}) {
@@ -872,11 +1013,29 @@ const make = Effect.gen(function* () {
               }
             : uma,
         );
-      if (precisas.length === 0) return PERMITIR;
+      if (precisas.length === 0) {
+        const daCasa = autoridade.environmentId;
+        return daCasa !== null &&
+          assistantId !== null &&
+          !soLe(pedido) &&
+          (yield* paradoLonge(daCasa, assistantId))
+          ? bloquear(MOTIVO_SUSPENSO)
+          : PERMITIR;
+      }
       if (assistantId === null) return bloquear(MOTIVO_ILEGIVEL);
-      if (autoridade.environmentId !== null) return bloquear(MOTIVO_LONGE);
-
-      const permissoes = yield* permissoesDe(assistantId);
+      // Its permissions are on its own machine, which is asked now: without an answer nothing runs.
+      const casa = autoridade.environmentId;
+      const contactos = precisas.flatMap(({ capability, target, destinatarios }) =>
+        capability === "send"
+          ? [{ channel: target, hashes: destinatarios?.map(hashDoEndereco) ?? [] }]
+          : [],
+      );
+      const deCasa =
+        casa === null
+          ? null
+          : yield* perguntarACasa(casa, { op: "read", assistantId, contacts: contactos });
+      if (deCasa?.suspended === true && !soLe(pedido)) return bloquear(MOTIVO_SUSPENSO);
+      const permissoes = deCasa?.permissions ?? (yield* permissoesDe(assistantId));
       const guardadas = ({ capability, target }: Necessidade) =>
         permissoes.filter((permissao) => {
           if (recusaDaConta(permissao, { capability, target })) return true;
@@ -888,7 +1047,7 @@ const make = Effect.gen(function* () {
                   (permissao.target !== pasta &&
                     (target === "files" || dentroDe(target.slice(6), pasta, true)))
               : // The whole computer was only ever given by the app of before.
-                (permissao.target === "*" && permissao.source === "legacy") ||
+                (permissao.target === "*" && permissao.source === "legacy" && casa === null) ||
                   (permissao.target !== pasta &&
                     !eDoSistema(pasta) &&
                     target !== "files" &&
@@ -915,10 +1074,29 @@ const make = Effect.gen(function* () {
         return ocupado ? bloquear(MOTIVO_OCUPADO) : FORA;
       }
 
+      const poucos = deCasa?.minimalApprovals ?? (yield* poucasAprovacoes);
+      const conhecida = (target: string): boolean =>
+        // Another command is at work on the same files, so what was read may already be another.
+        !ocupado &&
+        semRisco(
+          target,
+          pedido,
+          {
+            nomesPorRef: opcoes.visto?.nomes,
+            pagina: opcoes.visto?.pagina,
+            pastas: contexto.pastas,
+            projeto: contexto.projeto,
+            estrito: contexto.estrito,
+            dados: contexto.dados,
+            relogio,
+          },
+          // Read inside `semRisco` already: a program named there is looked at there.
+          (uma) => uma.livre === true || soOEssencial(uma, (alvo) => alvo.startsWith("programs:")),
+        );
       const faltas: Array<readonly [Necessidade, JocaPermissionRequest["reason"]]> = [];
       const usadas: Array<string> = [];
       for (const precisa of precisas) {
-        if (precisa.livre === true) continue;
+        if (precisa.livre === true || (poucos && soOEssencial(precisa, conhecida))) continue;
         if (trancada(precisa.capability)) {
           // The card payment asks by itself, with the amount and the device's signature.
           if (!FERRAMENTAS_COM_APROVACAO_PROPRIA.has(pedido.ferramenta)) {
@@ -933,15 +1111,17 @@ const make = Effect.gen(function* () {
                 ({ source }) => eDeFicheiros(precisa) || source === "legacy",
               )
             : [];
-        if (dadas.length === 0) {
+        if (dadas.length === 0 && !(poucos && precisa.capability === "send")) {
           faltas.push([precisa, "permission"]);
         } else if (
           precisa.capability === "send" &&
-          !(yield* conhecidos(
-            assistantId,
-            precisa.target,
-            precisa.destinatarios?.map(hashDoEndereco) ?? [],
-          ))
+          !(deCasa === null
+            ? yield* conhecidos(
+                assistantId,
+                precisa.target,
+                precisa.destinatarios?.map(hashDoEndereco) ?? [],
+              )
+            : deCasa.known[contactos.findIndex(({ channel }) => channel === precisa.target)])
         ) {
           faltas.push([precisa, "new-contact"]);
         } else {
@@ -950,7 +1130,7 @@ const make = Effect.gen(function* () {
       }
 
       const anotarUso = Effect.gen(function* () {
-        if (usadas.length > 0) {
+        if (usadas.length > 0 && casa === null) {
           yield* sql`
             UPDATE assistant_permissions SET last_used_at = ${momento}
             WHERE permission_id IN ${sql.in(usadas)}
@@ -1012,7 +1192,16 @@ const make = Effect.gen(function* () {
       const cortada = faltas.some(([um]) => um.cortada === true);
       const porDizer = faltas.some(([um]) => um.porDizer === true);
       // Spent even when it is not enough, or it would hold the place of the next request.
-      if ((yield* gastarLicenca(pedido.threadId, chave, momento)) && !porVer && !porDizer) {
+      const gasta =
+        casa === null
+          ? yield* gastarLicenca(pedido.threadId, chave, momento)
+          : (yield* perguntarACasa(casa, {
+              op: "spend",
+              assistantId,
+              threadId: pedido.threadId,
+              callKey: chave,
+            })).spent;
+      if (gasta && !porVer && !porDizer) {
         if (!(yield* passar)) return bloquear(MOTIVO_SUSPENSO);
         const shell = yield* threads
           .getThreadShell(pedido.threadId)
@@ -1035,8 +1224,9 @@ const make = Effect.gen(function* () {
       }
       const lidoHa = milis - (lidosDeFora.get(pedido.threadId) ?? 0);
       const pt = naSua === "pt";
-      const pastaDoSempre =
-        podeSempre({ ...falta, reason }) && eDeFicheiros(falta) ? falta.target.slice(6) : null;
+      const maxCurto = casa === null ? MAX_CURTO : MAX_CURTO_LONGE;
+      const ficaSempre = casa === null && podeSempre({ ...falta, reason });
+      const pastaDoSempre = ficaSempre && eDeFicheiros(falta) ? falta.target.slice(6) : null;
       const oQueVemAntes = (inteiro: boolean) =>
         [
           ...antesDaAcao(naSua, {
@@ -1046,13 +1236,10 @@ const make = Effect.gen(function* () {
             pastaDoChat: contexto.pasta,
             pastaDoAssistente: contexto.home,
             pastaDoSempre,
-            projetoTodo:
-              podeSempre({ ...falta, reason }) && /^programs:[^@]+@./u.test(falta.target),
-            sempre: podeSempre({ ...falta, reason }),
+            projetoTodo: ficaSempre && /^programs:[^@]+@./u.test(falta.target),
+            sempre: ficaSempre,
             oQueFica:
-              podeSempre({ ...falta, reason }) &&
-              !eDeFicheiros(falta) &&
-              !falta.target.startsWith("programs:")
+              ficaSempre && !eDeFicheiros(falta) && !falta.target.startsWith("programs:")
                 ? `${fraseDaAcao(falta.capability, falta.target, naSua)}${
                     falta.capability !== "send"
                       ? ""
@@ -1127,7 +1314,7 @@ const make = Effect.gen(function* () {
       const juntas = [
         ...antes,
         // Everything the «sim» lets through is on the card, each with its share of it.
-        repartir(frases.map(limparSegredos), MAX_CURTO - antes.join(" ").length - 1, entre),
+        repartir(frases.map(limparSegredos), maxCurto - antes.join(" ").length - 1, entre),
       ].join(" ");
       const chamada = pedidoPorInteiro(
         pedido,
@@ -1152,8 +1339,8 @@ const make = Effect.gen(function* () {
       const tapado = chamada.tapado || limparSegredos(antesInteiro) !== antesInteiro;
       // The mark says, on the card and to the notice, that there is more than it shows.
       const descricao =
-        juntas.length > MAX_CURTO
-          ? `${juntas.slice(0, MAX_CURTO)} …`
+        juntas.length > maxCurto
+          ? `${juntas.slice(0, maxCurto)} …`
           : juntas.includes("…") ||
               // Not what comes before it: a bot's name is no argument.
               (!tapado &&
@@ -1167,26 +1354,53 @@ const make = Effect.gen(function* () {
             hidden: tapado ? ("masked" as const) : ("cut" as const),
           }
         : null;
-      const noticeId = yield* pedir({
-        pedido,
-        chave,
-        assistantId,
-        nome: contexto.nome,
-        rotina,
-        lingua: naSua,
-        falta,
-        reason,
-        descricao,
-        inteiro,
-        simChega: !porVer && !porDizer,
-        confirmar: faltas.some(([outra]) => comConfirmacao(outra.capability).confirm === true),
-        porVoz: aprovaPorVoz(
-          pedido,
-          faltas.map(([outra]) => outra),
-          descricao,
-          { antes, pasta: contexto.pasta },
-        ),
-      });
+      const simChega = !porVer && !porDizer;
+      const confirmar = faltas.some(([outra]) => comConfirmacao(outra.capability).confirm === true);
+      const hashes = falta.destinatarios?.map(hashDoEndereco) ?? null;
+      const noticeId =
+        casa === null
+          ? yield* pedir({
+              threadId: pedido.threadId,
+              ambiente: null,
+              ferramenta: pedido.ferramenta,
+              chave,
+              assistantId,
+              nome: contexto.nome,
+              rotina,
+              lingua: naSua,
+              falta,
+              hashes,
+              reason,
+              descricao,
+              inteiro,
+              simChega,
+              escritaPorVer: escritaPorVer(pedido),
+              confirmar,
+              porVoz: aprovaPorVoz(
+                pedido,
+                faltas.map(([outra]) => outra),
+                descricao,
+                { antes, pasta: contexto.pasta },
+              ),
+            })
+          : yield* pedirACasa(casa, {
+              op: "ask",
+              assistantId,
+              threadId: pedido.threadId,
+              callKey: chave,
+              capability: falta.capability,
+              target: falta.target,
+              tool: pedido.ferramenta,
+              reason,
+              description: descricao,
+              // Too long to be sent whole, nobody could read it all: there it can only be declined.
+              whole: inteiro !== null && inteiro.text.length <= JOCA_REQUEST_MAX ? inteiro : null,
+              recipientHashes: hashes,
+              routine: rotina,
+              confirm: confirmar,
+              onlyDecline: !simChega,
+              unseen: escritaPorVer(pedido),
+            });
       yield* anotarAqui(falta.capability, falta.descricao, "asked");
       const veredito: Avaliacao =
         noticeId === null
@@ -1224,6 +1438,11 @@ const make = Effect.gen(function* () {
         Effect.catchTags({
           SqlError: (error) => semResposta(Effect.fail(error)),
           SchemaError: (error) => semResposta(Effect.fail(error)),
+          SemCasa: ({ motivo }) =>
+            Effect.logWarning("An assistant's own machine did not answer for its permissions", {
+              threadId: pedido.threadId,
+              motivo,
+            }).pipe(Effect.as(bloquear(motivo))),
         }),
         // What was not let through never ran.
         Effect.onExit((saida) =>
@@ -1436,7 +1655,7 @@ const make = Effect.gen(function* () {
             : "A “yes” is not enough for this to run: the assistant has to ask for it another way.",
       });
     }
-    if (decision === "always" && !podeSempre(atual)) {
+    if (decision === "always" && (atual.threadEnvironmentId !== null || !podeSempre(atual))) {
       return yield* new JocaPermissionError({
         reason: "invalid",
         detail: "This can only be allowed one time.",
@@ -1464,7 +1683,10 @@ const make = Effect.gen(function* () {
     }
     yield* guardarContactos(mudado, momento);
     // A preview is asked about the first time in each project, however it was allowed.
-    const primeiraVez = mudado.capability === "publish" && mudado.target.startsWith("preview:");
+    const primeiraVez =
+      mudado.threadEnvironmentId === null &&
+      mudado.capability === "publish" &&
+      mudado.target.startsWith("preview:");
     if (decision === "once" && !primeiraVez) return { pedido: mudado, libertos: [] };
     yield* guardarPermissao({
       assistantId: mudado.assistantId,
@@ -1481,6 +1703,7 @@ const make = Effect.gen(function* () {
       SELECT ${colunasDoPedido} FROM assistant_permission_requests
       WHERE assistant_id = ${mudado.assistantId} AND capability = ${mudado.capability}
         AND target = ${mudado.target} AND state = 'open' AND expires_at > ${momento}
+        AND thread_environment_id IS NULL
     `.pipe(Effect.flatMap(decodeRequests));
     const libertos: Array<RequestRow> = [];
     for (const igual of iguais) {
@@ -1546,14 +1769,15 @@ const make = Effect.gen(function* () {
       yield* inteiros.esquecer(todos.map(({ id }) => id));
       yield* publicar;
       yield* Effect.forEach(
-        todos,
+        // A chat on another machine hears it there, see `verRespostas`.
+        todos.filter(({ threadEnvironmentId }) => threadEnvironmentId === null),
         (item) =>
           avisarFio(
             item.threadId,
             decision === "decline"
-              ? `[Joca Studio] A pessoa recusou: ${item.description} Segue sem isso e não tentes por outra via.`
+              ? dizerQueRecusou(item.description)
               : decision === "once"
-                ? `[Joca Studio] A pessoa aprovou, só desta vez: ${item.description} Repete agora exatamente a mesma chamada e continua.`
+                ? dizerQueAprovou(item.description)
                 : `[Joca Studio] A pessoa aprovou para sempre: ${item.description} Repete agora a chamada e continua.`,
           ),
         { discard: true },
@@ -1656,6 +1880,7 @@ const make = Effect.gen(function* () {
     yield* inteiros.esquecer(linhas.map(({ id }) => id));
     yield* publicar;
     for (const pedido of semDecisao) {
+      if (pedido.threadEnvironmentId !== null) continue;
       yield* avisarFio(
         pedido.threadId,
         `[Joca Studio] A pessoa desligou o serviço de tarefas e este pedido caducou: ${pedido.description} Segue sem isso e não tentes por outra via.`,
@@ -1965,7 +2190,174 @@ const make = Effect.gen(function* () {
     Effect.withSpan("JocaPermissoes.varrer"),
   );
 
+  const deLonge: JocaPermissoes["Service"]["deLonge"] = Effect.fn("JocaPermissoes.deLonge")(
+    function* ({ pergunta, maquina }) {
+      const { environmentId } = pergunta;
+      const momento = iso(yield* agora);
+      if (pergunta.op === "answers") {
+        if (pergunta.requestIds.length === 0) return { op: "answers", answers: [] } as const;
+        const linhas = yield* sql<{ id: string; state: string; expiresAt: string }>`
+          SELECT request_id AS id, state, expires_at AS "expiresAt"
+          FROM assistant_permission_requests
+          WHERE thread_environment_id = ${environmentId}
+            AND request_id IN ${sql.in(pergunta.requestIds)}
+        `;
+        return {
+          op: "answers",
+          answers: pergunta.requestIds.map((id) => {
+            const linha = linhas.find((uma) => uma.id === id);
+            const { state = "expired", expiresAt = "" } = linha ?? {};
+            return {
+              id,
+              answer:
+                state === "used" || (state === "approved" && expiresAt > momento)
+                  ? ("approved" as const)
+                  : state === "declined"
+                    ? ("declined" as const)
+                    : state === "open" && expiresAt > momento
+                      ? ("open" as const)
+                      : ("expired" as const),
+            };
+          }),
+        } as const;
+      }
+      const { assistantId } = pergunta;
+      const assistente = yield* assistentes.obter(assistantId).pipe(
+        Effect.mapError(
+          (error) =>
+            new JocaPermissionError({
+              reason: error.reason === "not-found" ? "not-found" : "io",
+              detail: error.detail,
+            }),
+        ),
+      );
+      const parado = (yield* suspensoEm) !== null;
+      if (pergunta.op === "read") {
+        return {
+          op: "read",
+          suspended: parado,
+          minimalApprovals: yield* poucasAprovacoes,
+          permissions: (yield* permissoesDe(assistantId)).filter(valeLonge),
+          known: yield* Effect.forEach(pergunta.contacts, ({ channel, hashes }) =>
+            conhecidos(assistantId, channel, hashes),
+          ),
+        } as const;
+      }
+      if (pergunta.op === "spend") {
+        // Under the lock: «Travar tudo» takes back every «sim» still to spend.
+        const spent =
+          !parado &&
+          (yield* cadeado.withPermits(1)(
+            gastarLicenca(pergunta.threadId, pergunta.callKey, momento, environmentId),
+          ));
+        if (spent) yield* publicar;
+        return { op: "spend", spent } as const;
+      }
+      if (parado) return { op: "ask", request: null } as const;
+      const naSua = yield* lingua;
+      // With no «…», which would say that part of the request is not shown.
+      const nome = limparSegredos(maquina).slice(0, MAX_MAQUINA).trim();
+      const comMaquina = (texto: string) =>
+        `${naSua === "pt" ? "Em" : "On"} «${nome}»: ${texto}`.replace(INVISIVEIS, "\u{FFFD}");
+      const descricao = comMaquina(pergunta.description);
+      const noticeId = yield* pedir({
+        threadId: pergunta.threadId,
+        ambiente: environmentId,
+        ferramenta: pergunta.tool,
+        chave: pergunta.callKey,
+        assistantId,
+        nome: assistente.name,
+        rotina: pergunta.routine,
+        lingua: naSua,
+        falta: pergunta,
+        hashes: pergunta.recipientHashes,
+        reason: pergunta.reason,
+        // Marked as cut when it does not fit, so that it can only be declined.
+        descricao: descricao.length > 300 ? `${descricao.slice(0, MAX_CURTO)} …` : descricao,
+        inteiro:
+          pergunta.whole === null
+            ? null
+            : { ...pergunta.whole, text: comMaquina(pergunta.whole.text) },
+        simChega: !pergunta.onlyDecline,
+        escritaPorVer: pergunta.unseen,
+        // Never less than what is asked for: the other machine only adds to it.
+        confirmar: pergunta.confirm || comConfirmacao(pergunta.capability).confirm === true,
+        porVoz: false,
+      });
+      if (noticeId === null) return { op: "ask", request: null } as const;
+      const [linha] = yield* sql<{ id: string }>`
+        SELECT request_id AS id FROM assistant_permission_requests
+        WHERE thread_id = ${pergunta.threadId} AND thread_environment_id = ${environmentId}
+          AND call_key = ${pergunta.callKey} AND state IN ('open', 'approved')
+      `;
+      yield* anotar({
+        origem: { type: "chat", threadId: pergunta.threadId, title: nome },
+        assistantId,
+        threadId: pergunta.threadId,
+        capability: pergunta.capability,
+        acao: descricao,
+        result: "asked",
+      });
+      return {
+        op: "ask",
+        request: linha === undefined ? null : { id: linha.id, noticeId },
+      } as const;
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.catchTags({
+          SqlError: (error) => semResposta(Effect.fail(error)),
+          SchemaError: (error) => semResposta(Effect.fail(error)),
+        }),
+      ),
+  );
+
+  let voltaDasRespostas = 0;
+  const verRespostas: JocaPermissoes["Service"]["verRespostas"] = Effect.gen(function* () {
+    voltaDasRespostas += 1;
+    const milis = yield* agora;
+    const todos = (yield* esperas.todas).filter(
+      ({ pedidoEm }) =>
+        milis - pedidoEm < RECENTE_MS || voltaDasRespostas % VOLTAS_DOS_ANTIGOS === 0,
+    );
+    const porCasa = Map.groupBy(todos, ({ casa }) => casa);
+    yield* Effect.forEach(
+      porCasa,
+      Effect.fnUntraced(function* ([casa, daCasa]) {
+        const respostas = yield* perguntarACasa(casa, {
+          op: "answers",
+          requestIds: daCasa.slice(0, 200).map(({ requestId }) => requestId),
+        }).pipe(
+          Effect.map(({ answers }) => new Map(answers.map(({ id, answer }) => [id, answer]))),
+          // It may be asleep: asked again next time, until the request's own end.
+          Effect.catchTags({ SemCasa: () => Effect.succeed(new Map<string, "open">()) }),
+        );
+        for (const { requestId, threadId, descricao, ate } of daCasa) {
+          const resposta = respostas.get(requestId) ?? "open";
+          if (resposta === "open" && milis < ate) continue;
+          yield* avisarFio(
+            threadId,
+            resposta === "approved"
+              ? dizerQueAprovou(descricao)
+              : resposta === "declined"
+                ? dizerQueRecusou(descricao)
+                : `[Joca Studio] Este pedido caducou sem resposta da pessoa: ${descricao} Segue sem isso e não tentes por outra via.`,
+          );
+          yield* esperas.tirar(requestId);
+        }
+      }),
+      { discard: true, concurrency: 4 },
+    );
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not hear what was answered on another machine", { cause }),
+    ),
+    Effect.withSpan("JocaPermissoes.verRespostas"),
+  );
+
   return JocaPermissoes.of({
+    deLonge,
+    verRespostas,
     avaliar,
     ler,
     mudancas,

@@ -11980,6 +11980,8 @@
   "af82430ae1f4707a": "기기가 참여를 요청하면 알림을 표시합니다. 알림을 닫거나 요청을 거부하면 24시간 동안 새 알림이 표시되지 않습니다.",
   "01a419e11bbdf6df": "기기 추가",
   "db97f5806fa2df30": "기기에서 알린 이름",
+  "d9ef428d18c98edd": "중요한 것만 물어보기",
+  "8db53cfcfb577a71": "어시스턴트는 자기 폴더 밖의 파일도 포함해 스스로 작업하고, 게시, 삭제, 결제하거나 새로운 사람에게 보내기 전에만 묻습니다. 비밀번호와 앱 자체는 계속 보호됩니다.",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

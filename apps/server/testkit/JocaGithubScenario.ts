@@ -74,6 +74,34 @@ export const REMOTE = "https://github.com/dev/app.git";
 type Pulls = ReadonlyArray<object> | "no answer";
 
 /**
+ * Without the push check of the app these tests may be run from: it would ask the person about
+ * each push to the folder that stands in for GitHub. Git here may only reach folders.
+ */
+const withoutRealPushCheck = (inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const kept: Array<readonly [key: string, value: string]> = [];
+  const rest = Object.fromEntries(
+    Object.entries(inherited).filter(([name]) => !/^(?:GIT_CONFIG_|JOCA_GIT_ENVIO$)/u.test(name)),
+  );
+  for (let index = 0; index < Number(inherited.GIT_CONFIG_COUNT ?? 0); index += 1) {
+    const key = inherited[`GIT_CONFIG_KEY_${index}`];
+    const value = inherited[`GIT_CONFIG_VALUE_${index}`];
+    if (key !== undefined && value !== undefined && !key.startsWith("hook.joca-envio.")) {
+      kept.push([key, value]);
+    }
+  }
+  return {
+    ...rest,
+    GIT_CONFIG_COUNT: String(kept.length),
+    ...Object.fromEntries(
+      kept.flatMap(([key, value], index) => [
+        [`GIT_CONFIG_KEY_${index}`, key],
+        [`GIT_CONFIG_VALUE_${index}`, value],
+      ]),
+    ),
+  };
+};
+
+/**
  * A repository on `main` with a `work` branch, sent to a bare folder that stands in for GitHub,
  * and everything between the agent's call and that folder for real: Git, the rules, the settings.
  * Only commands that go to the network are led to the folder, so every address reads as GitHub's.
@@ -175,7 +203,7 @@ export const scenario = <A, E>(
     yield* fileSystem.writeFileString(noSettings, "");
     // For every Git the driver starts, also from inside it, past the addresses led to the folder below.
     const environment: NodeJS.ProcessEnv = {
-      ...(yield* HostProcess.Environment),
+      ...withoutRealPushCheck(yield* HostProcess.Environment),
       GIT_ALLOW_PROTOCOL: "file",
       GIT_CONFIG_GLOBAL: noSettings,
       GIT_CONFIG_NOSYSTEM: "1",

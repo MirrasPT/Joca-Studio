@@ -133,22 +133,96 @@ export const JocaAssistantsSuspendResult = Schema.Struct({
 });
 export type JocaAssistantsSuspendResult = typeof JocaAssistantsSuspendResult.Type;
 
-/** What the machine a bot runs on asks the machine its assistant lives on. */
-export const JocaPermissionPeerInput = Schema.Struct({
+/**
+ * Where the machine an assistant lives on answers the machines its bots run on, signed in with the
+ * link's own session as on `/mcp`.
+ */
+export const JOCA_PERMISSION_PEER_ROUTE = "/api/links/joca-permissions";
+
+const peerFields = {
+  /** The machine that asks. The answering one goes by the link's session whenever that says it. */
+  environmentId: EnvironmentId,
   assistantId: AssistantId,
-  threadId: ThreadId,
-  capability: JocaCapability,
-  target: JocaPermissionTarget,
-  tool: TrimmedNonEmptyString,
-  callKey: TrimmedNonEmptyString,
-  description: Schema.String.check(Schema.isMaxLength(300)),
-  recipientHashes: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-});
+};
+const peerCallFields = { ...peerFields, threadId: ThreadId, callKey: TrimmedNonEmptyString };
+
+/** What the machine a bot runs on asks the machine its assistant lives on. */
+export const JocaPermissionPeerInput = Schema.Union([
+  /** What the assistant may do there, and which of these people it already wrote to. */
+  Schema.Struct({
+    ...peerFields,
+    op: Schema.Literal("read"),
+    contacts: Schema.Array(
+      Schema.Struct({
+        channel: JocaPermissionTarget,
+        hashes: Schema.Array(TrimmedNonEmptyString),
+      }),
+    ),
+  }),
+  /** Uses up the «once» the person gave this very call. */
+  Schema.Struct({ ...peerCallFields, op: Schema.Literal("spend") }),
+  /** Shows the request to the person, on the assistant's machine. */
+  Schema.Struct({
+    ...peerCallFields,
+    op: Schema.Literal("ask"),
+    capability: JocaCapability,
+    target: JocaPermissionTarget,
+    tool: TrimmedNonEmptyString,
+    reason: JocaPermissionRequest.fields.reason,
+    description: JocaPermissionRequest.fields.description,
+    whole: Schema.NullOr(
+      Schema.Struct({
+        text: Schema.String.check(Schema.isMaxLength(JOCA_REQUEST_MAX)),
+        hidden: JocaRequestHidden,
+      }),
+    ),
+    recipientHashes: Schema.NullOr(Schema.Array(TrimmedNonEmptyString)),
+    routine: Schema.NullOr(Schema.String.check(Schema.isMaxLength(80))),
+    confirm: Schema.Boolean,
+    /** A "yes" would not let it run. */
+    onlyDecline: Schema.Boolean,
+    /** The agent did not say what it writes, so a notice only declines it. */
+    unseen: Schema.Boolean,
+  }),
+  /** What became of the requests this machine made. */
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    op: Schema.Literal("answers"),
+    requestIds: Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(200)),
+  }),
+]);
 export type JocaPermissionPeerInput = typeof JocaPermissionPeerInput.Type;
 
-export const JocaPermissionPeerResult = Schema.Struct({
-  answer: Schema.Literals(["allow", "deny", "ask"]),
-});
+export const JocaPermissionPeerResult = Schema.Union([
+  Schema.Struct({
+    op: Schema.Literal("read"),
+    /** Everything is stopped there. */
+    suspended: Schema.Boolean,
+    /** The person chose there to be asked only before publishing, deleting or paying. */
+    minimalApprovals: Schema.Boolean,
+    /** Only what counts on another machine. */
+    permissions: Schema.Array(JocaPermission),
+    /** For each of `contacts`, whether all of them are known. */
+    known: Schema.Array(Schema.Boolean),
+  }),
+  Schema.Struct({ op: Schema.Literal("spend"), spent: Schema.Boolean }),
+  /** Null: too many are open. */
+  Schema.Struct({
+    op: Schema.Literal("ask"),
+    request: Schema.NullOr(
+      Schema.Struct({ id: TrimmedNonEmptyString, noticeId: TrimmedNonEmptyString }),
+    ),
+  }),
+  Schema.Struct({
+    op: Schema.Literal("answers"),
+    answers: Schema.Array(
+      Schema.Struct({
+        id: TrimmedNonEmptyString,
+        answer: Schema.Literals(["open", "approved", "declined", "expired"]),
+      }),
+    ),
+  }),
+]);
 export type JocaPermissionPeerResult = typeof JocaPermissionPeerResult.Type;
 
 export class JocaPermissionError extends Schema.TaggedError<JocaPermissionError>()(

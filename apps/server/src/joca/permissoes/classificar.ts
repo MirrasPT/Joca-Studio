@@ -135,7 +135,7 @@ const ORDEM: ReadonlyArray<JocaCapability> = ["pay", "buy", "delete", "publish",
 const PUBLICA_NO_GITHUB =
   /^gh\s.*?\b(?:(?:issue|pr)\s+(?:create|comment|edit|close|reopen|merge|review)|(?:release|repo)\s+(?:create|edit|upload))\b|^gh\s.*\bapi\b.*(?:-X|--method)[\s=]*(?:POST|PUT|PATCH|DELETE)\b/iu;
 const APAGA_NO_GITHUB = /^(?:issue|gist|secret|variable|run|label|cache)$/;
-const ENVIA_ESCONDIDO = /\bsendmail\b|Send-MailMessage|\bmail\s+-s\b/iu;
+export const ENVIA_ESCONDIDO = /\bsendmail\b|Send-MailMessage|\bmail\s+-s\b/iu;
 
 /** The folder that has both, when each one is known. */
 const juntarPastas = (a: string | undefined, b: string | undefined): string | undefined => {
@@ -712,7 +712,7 @@ const paraMaisTarde = (nome: string): boolean =>
     normalizarNome(nome),
   );
 /** `payments_list` and `campaign_status` read too. */
-const LE_NO_FIM = /_(?:list|get|search|retrieve|status|history)$/;
+export const LE_NO_FIM = /_(?:list|get|search|retrieve|status|history)$/;
 /**
  * The only tools of other servers that an «always» is kept for, each by its own name: these things,
  * and one of these four verbs. `update_status` and `clear_history` read by their ending alone.
@@ -731,7 +731,7 @@ const ESCREVE_EM_SQL =
 const LE_NUM_CAMPO =
   /^(?:get|list|read|search|find|fetch|query|view|describe|count|head|options)$/iu;
 
-const podeEscrever = (argumentos: unknown): boolean =>
+export const podeEscrever = (argumentos: unknown): boolean =>
   Object.entries(registo(argumentos) ?? {}).some(
     ([campo, valor]) =>
       valor !== undefined &&
@@ -854,10 +854,12 @@ const daTarefa = (
 };
 
 /** Buttons of a page that delete, send or publish, read from their names. */
-const BOTAO_DE_APAGAR =
+export const BOTAO_DE_APAGAR =
   /\b(?:apagar|eliminar|remover|excluir|delete|remove|erase|discard|destroy|trash|desativar|deactivate|(?:cancelar|encerrar)(?: a| o)? (?:conta|subscrição|plano|reserva|encomenda)|(?:cancel|close)(?: my| the| your)? (?:account|subscription|plan|booking|order)|supprimer|löschen|elimina)\b/iu;
-const BOTAO_DE_ENVIAR = /\b(?:enviar|send|responder a todos|reply all|envoyer|senden|invia)\b/iu;
-const BOTAO_DE_PUBLICAR = /\b(?:publicar|publish|post|tweet|publier|veröffentlichen|pubblica)\b/iu;
+export const BOTAO_DE_ENVIAR =
+  /\b(?:enviar|send|responder a todos|reply all|envoyer|senden|invia)\b/iu;
+export const BOTAO_DE_PUBLICAR =
+  /\b(?:publicar|publish|post|tweet|publier|veröffentlichen|pubblica)\b/iu;
 /** The same, read from the address a press leads to, whatever the control says. */
 const ENDERECO_QUE_APAGA =
   /\b(?:apagar|eliminar|remover|excluir|delete|remove|destroy|erase|unsubscribe|deactivate|desativar|(?:cancel|cancelar) (?:account|subscription|booking|order|conta|subscri\S+|reserva|encomenda))\b/iu;
@@ -1077,7 +1079,7 @@ const daApp = (
 };
 
 /** Codex on Windows runs `"…\\pwsh.exe" -Command '…'`, where `\` does not escape. */
-const shellDe = (comando: string): Shell =>
+export const shellDe = (comando: string): Shell =>
   /^\s*["']?[^"'\n]*\b(?:powershell|pwsh)\b/iu.test(comando) ? "powershell" : "bash";
 
 export interface PedidoDoFornecedor {
@@ -1703,7 +1705,7 @@ export const comOutroACorrer = ({ ferramenta, argumentos }: PedidoAoTravao): Nec
 /** What would take too long to look at, or breaks these rules, is asked about; no «yes» is kept. */
 export const classificar = (pedido: PedidoAoTravao, dado: Contexto): Classificada =>
   comOrcamento(
-    () => classificarTudo(pedido, dado),
+    () => lerChamada(pedido, dado),
     () =>
       precisa([
         {
@@ -1737,7 +1739,8 @@ const procuraProtegida = (
   );
 };
 
-const classificarTudo = (pedido: PedidoAoTravao, dado: Contexto): Classificada => {
+/** Inside a decision that already counts what it looks at; anyone else wants `classificar`. */
+export const lerChamada = (pedido: PedidoAoTravao, dado: Contexto): Classificada => {
   const { ferramenta, argumentos } = pedido;
   const { dados } = dado;
   // A project that is the whole home folder makes nothing in it the assistant's.

@@ -31,10 +31,10 @@ const ACABAM_EM =
     " ",
   );
 /** They run the file that is their first word. */
-const CORREM_FICHEIROS =
+export const CORREM_FICHEIROS =
   /^(?:sh|bash|zsh|dash|ksh|ash|fish|source|\.|node|tsx|ts-node|python[\d.]*|pythonw|pyw?|perl|ruby|php|lua|pwsh|powershell|wscript|cscript|mshta|osascript|rscript)$/u;
 /** Or code given right there, or a module that is installed. */
-const COM_CODIGO = /^(?:-[a-z]*[cepr]|-c\w+|-e\w+|--eval|--print|-m|\/{1,2}[ck])$/iu;
+export const COM_CODIGO = /^(?:-[a-z]*[cepr]|-c\w+|-e\w+|--eval|--print|-m|\/{1,2}[ck])$/iu;
 /** Folders of programs that only the system, or its administrator, changes. */
 const DO_SISTEMA =
   /^\/(?:usr\/(?:local\/)?)?s?bin\/|^\/(?:opt\/homebrew|mingw64)\/bin\/|^["']?[a-z]:[\\/]+(?:program files(?: \(x86\))?[\\/]|windows[\\/]+system32[\\/]+(?:windowspowershell[\\/]+v1\.0[\\/]+)?[^\\/]+$)/iu;
@@ -79,6 +79,8 @@ export interface Conteudos {
   readonly porVer: boolean;
   /** It runs a file that was found. */
   readonly guiao: boolean;
+  /** The files it may run. */
+  readonly corre: ReadonlyArray<string>;
 }
 
 const ATRIBUI =
@@ -144,6 +146,7 @@ export const conteudosDe = (
   };
 
   const lidos = new Map<string, string>();
+  const corre = new Set<string>();
   const ver = (caminho: string): boolean => {
     if (lidos.has(caminho)) return true;
     const dentro = estado(caminho);
@@ -156,10 +159,15 @@ export const conteudosDe = (
       .map((onde) => {
         const achados = caminhosDe(nome, onde).map((caminho) => {
           const base = caminho.replace(/\/$/u, "");
-          const la = ACABAM_EM.map((fim) => ver(`${base}${fim}`)).includes(true);
+          const veCorrer = (um: string) => {
+            const la = ver(um);
+            if (la) corre.add(um);
+            return la;
+          };
+          const la = ACABAM_EM.map((fim) => veCorrer(`${base}${fim}`)).includes(true);
           const principal = principalDe(`${base}/package.json`);
           const dele = principal === null ? null : lugarDe(base, principal);
-          if (dele !== null) for (const fim of ACABAM_EM) ver(`${dele}${fim}`);
+          if (dele !== null) for (const fim of ACABAM_EM) veCorrer(`${dele}${fim}`);
           return la;
         });
         return achados.includes(true);
@@ -215,5 +223,6 @@ export const conteudosDe = (
     lidos: [...lidos].map(([caminho, dentro]) => `${caminho}:${dentro}`).toSorted(),
     porVer,
     guiao,
+    corre: [...corre],
   };
 };

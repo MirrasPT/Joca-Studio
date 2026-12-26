@@ -42,6 +42,8 @@ export type DonoDaForma =
   | "pessoa"
   /** Whoever ruled the turn of the request that the rest of the name is the id of. */
   | "pedido"
+  /** Whoever ruled the turn before: the person's answer to what that chat asked. */
+  | "turno"
   /** Whoever its own fields, or those of its turn, lead to: `origensDe`, `fiosQueFalam`. */
   | "campos"
   /** Nobody known, so it may be any assistant that was ever in that chat. */
@@ -59,6 +61,8 @@ export const FORMAS_DE_MENSAGEM: Readonly<Record<string, DonoDaForma>> = {
   // The engine explains a refusal under this name too.
   "approval-feedback:": "pedido",
   "async-answer:": "pedido",
+  // Only what no assistant ruled asks by those rules; an assistant asks by its permissions.
+  "joca-reg:": "turno",
   "limit-resume:": "campos",
   "message:delegated-task-question:": "campos",
   "message:delegated-task:": "campos",
@@ -77,7 +81,6 @@ export const FORMAS_DE_MENSAGEM: Readonly<Record<string, DonoDaForma>> = {
   "joca-cofre:": "ninguem",
   "joca-ligacao:": "ninguem",
   "joca-permissoes:": "ninguem",
-  "joca-reg:": "ninguem",
   "joca-rotinas:continua:": "ninguem",
   "joca-rotinas:evento:": "ninguem",
   "message:handoff-failed:": "ninguem",
@@ -96,6 +99,17 @@ const temForma = (
       .filter(([, deste]) => deste === dono)
       .map(([forma]) => sql`substr(COALESCE(${id}, ''), 1, ${forma.length}) = ${forma}`),
   );
+
+/** Said by the app itself, and nobody else: it adds no one to those who ruled the chat until then. */
+export const doTurnoAntes = (
+  sql: SqlClient.SqlClient,
+  id: Statement.Fragment | string | null,
+  payload: Statement.Fragment | string,
+): Statement.Fragment => sql`(
+  ${temForma(sql, id, "turno")}
+  AND json_extract(${payload}, '$.createdBy') IS 'system'
+  AND json_extract(${payload}, '$.creationSource') IS 'server'
+)`;
 
 /** What the person wrote themselves. `id`: the message's, `payload`: its `payload_json`. */
 export const daPessoa = (

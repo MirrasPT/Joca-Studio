@@ -26,6 +26,10 @@ export const MOTIVO_OCUPADO =
   "Outro pedido ainda está a trabalhar com estes ficheiros. Espera que ele acabe e repete a mesma chamada.";
 export const MOTIVO_LONGE =
   "A máquina deste assistente não responde, por isso esta ação não corre. Diz isto à pessoa.";
+export const MOTIVO_SEM_LIGACAO =
+  "Esta máquina não tem uma ligação válida à máquina deste assistente, por isso não consegue ver o que ele pode fazer e esta ação não corre. Diz à pessoa para voltar a ligar as duas máquinas.";
+export const MOTIVO_CASA_ANTIGA =
+  "A máquina deste assistente tem uma versão do Joca Studio que ainda não responde pelas permissões dele, por isso esta ação não corre. Diz à pessoa para a atualizar.";
 
 // JOCA: TAREFAS
 export const MOTIVO_TROCA_DE_METODO =

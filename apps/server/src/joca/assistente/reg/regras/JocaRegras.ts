@@ -100,6 +100,11 @@ const motivoBloqueio = (tipo: JocaActionKind) =>
   `O dono bloqueou «${VERBOS[tipo]}» nas regras do JOCA.`;
 
 const MAX_FIOS = 2000;
+/** Of one chat, waiting for the owner: more are not read, only clicked through. */
+const MAX_ABERTOS_POR_FIO = 5;
+/** A request without the commits it is about: the same one again, after another commit. */
+const semVersao = (descricao: string) =>
+  descricao.replaceAll(/\b(?:versão|version) [0-9a-f]{7}\b/gu, "");
 const MAX_SNAPSHOTS = 50;
 
 type Fio =
@@ -335,9 +340,28 @@ const make = Effect.gen(function* () {
           action: { type: "rule", requestId: id, threadId: pedido.threadId, actionKind: tipo },
           expiresAt: expiraEm,
         });
-        const descricao = limparSegredos(frase);
+        const limpa = limparSegredos(frase);
+        const descricao = limpa.length <= 300 ? limpa : `${limpa.slice(0, 299)}…`;
+        const doFio = pedidos.filter(
+          (outro) => outro.threadId === pedido.threadId && outro.estado === "aberto",
+        );
+        const assunto = semVersao(descricao);
+        const substituidos = doFio.filter(
+          (outro) =>
+            assunto !== descricao &&
+            outro.tipo === tipo &&
+            outro.ferramenta === pedido.ferramenta &&
+            semVersao(outro.descricao) === assunto,
+        );
+        const restantes = doFio.filter((outro) => !substituidos.includes(outro));
+        const aFechar = [
+          ...substituidos,
+          ...restantes.slice(0, Math.max(0, restantes.length - MAX_ABERTOS_POR_FIO + 1)),
+        ];
         yield* gravarPedidos([
-          ...pedidos,
+          ...pedidos.map((outro) =>
+            aFechar.includes(outro) ? { ...outro, estado: "expirou" as const } : outro,
+          ),
           {
             id,
             noticeId: aviso.id,
@@ -346,12 +370,27 @@ const make = Effect.gen(function* () {
             superficie: pedido.superficie,
             ferramenta: pedido.ferramenta,
             tipo,
-            descricao: descricao.length <= 300 ? descricao : `${descricao.slice(0, 299)}…`,
+            descricao,
             estado: "aberto",
             criadoEm: iso(momento),
             expiraEm,
           },
         ]);
+        yield* anotarExpirados(aFechar);
+        yield* Effect.forEach(
+          aFechar,
+          ({ noticeId }) =>
+            avisos
+              .atualizar(noticeId, (antigo) =>
+                antigo.status === "open" ? { ...antigo, status: "expired" } : antigo,
+              )
+              .pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("JOCA could not close a replaced rule request", { error }),
+                ),
+              ),
+          { discard: true },
+        );
         yield* anotarVeredito(pedido, origem, classe, "asked");
         return { _tag: "Pedir", motivo: MOTIVO_PEDIR, noticeId: aviso.id } as const;
       }),

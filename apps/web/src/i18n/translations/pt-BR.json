@@ -12693,6 +12693,8 @@
   "af82430ae1f4707a": "Mostrar uma notificação quando uma máquina solicitar acesso. Dispensar a notificação ou rejeitar a solicitação silencia novas notificações por 24 horas.",
   "01a419e11bbdf6df": "Adicionar máquina",
   "db97f5806fa2df30": "Nome informado",
+  "d9ef428d18c98edd": "Pedir só o que importa",
+  "8db53cfcfb577a71": "Os assistentes trabalham sozinhos, também em arquivos fora da pasta deles, e só pedem antes de publicar, apagar, pagar ou escrever para alguém novo. As senhas e o próprio app continuam protegidos.",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

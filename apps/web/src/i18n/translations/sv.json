@@ -12476,6 +12476,8 @@
   "af82430ae1f4707a": "Visa en avisering när en maskin vill ansluta. Om du stänger aviseringen eller avslår förfrågan tystas nya aviseringar i 24 timmar.",
   "01a419e11bbdf6df": "Lägg till maskin",
   "db97f5806fa2df30": "Rapporterat namn",
+  "d9ef428d18c98edd": "Fråga bara om det viktiga",
+  "8db53cfcfb577a71": "Assistenterna arbetar på egen hand, även med filer utanför sin mapp, och frågar bara innan de publicerar, raderar, betalar eller skriver till någon ny. Lösenord och själva appen förblir skyddade.",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

@@ -20,6 +20,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
@@ -38,6 +39,8 @@ import * as JocaPermissoes from "./JocaPermissoes.ts";
 
 /** A step is stored right beside its request; past this it is not coming. */
 const ESPERA_PELO_PASSO = Duration.seconds(3);
+/** With nothing waiting it asks nobody. */
+const VER_RESPOSTAS = Duration.seconds(5);
 
 /** Their approval requests do not name the call, so its end cannot be told from another's. */
 const SEM_NOME = new Set<string>(["opencode", "pi", "muse"]);
@@ -273,6 +276,8 @@ export const make = Effect.gen(function* () {
 
   const start = Effect.fn("JocaPermissoesMotor.start")(function* () {
     yield* forkParked(Stream.runForEach(orchestrator.streamDomainEvents, aoEvento));
+    // What the person answered on another machine, for the chats of its assistants here.
+    yield* forkParked(permissoes.verRespostas.pipe(Effect.repeat(Schedule.spaced(VER_RESPOSTAS))));
   });
 
   return { start, tratarPedidoDoFornecedor, aoEvento };

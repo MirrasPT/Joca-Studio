@@ -12824,6 +12824,8 @@
   "af82430ae1f4707a": "マシンから参加リクエストが届いたときに通知します。通知を閉じるかリクエストを拒否すると、24 時間は新しい通知が表示されません。",
   "01a419e11bbdf6df": "マシンを追加",
   "db97f5806fa2df30": "自己申告の名前",
+  "d9ef428d18c98edd": "重要なことだけ確認する",
+  "8db53cfcfb577a71": "アシスタントは自分のフォルダ外のファイルも含めて自分で作業し、公開、削除、支払い、または初めての相手への送信の前にだけ確認します。パスワードとアプリ自体は引き続き保護されます。",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

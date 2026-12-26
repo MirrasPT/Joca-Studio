@@ -12802,6 +12802,8 @@
   "af82430ae1f4707a": "Afficher une notification lorsqu’une machine demande à rejoindre T3 Connect. Fermer la notification ou refuser la demande suspend les notifications pendant 24 heures.",
   "01a419e11bbdf6df": "Ajouter une machine",
   "db97f5806fa2df30": "Nom déclaré",
+  "d9ef428d18c98edd": "Ne demander que l’essentiel",
+  "8db53cfcfb577a71": "Les assistants travaillent seuls, y compris sur des fichiers hors de leur dossier, et ne demandent qu’avant de publier, supprimer, payer ou écrire à une nouvelle personne. Les mots de passe et l’app elle-même restent protégés.",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

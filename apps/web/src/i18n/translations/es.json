@@ -12733,6 +12733,8 @@
   "af82430ae1f4707a": "Recibe una notificación cuando una máquina solicite unirse. Si descartas la notificación o rechazas la solicitud, se silenciarán las notificaciones durante 24 horas.",
   "01a419e11bbdf6df": "Añadir máquina",
   "db97f5806fa2df30": "Nombre declarado",
+  "d9ef428d18c98edd": "Preguntar solo lo importante",
+  "8db53cfcfb577a71": "Los asistentes trabajan por su cuenta, también con archivos fuera de su carpeta, y solo preguntan antes de publicar, borrar, pagar o escribir a alguien nuevo. Las contraseñas y la propia app siguen protegidas.",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

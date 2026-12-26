@@ -12982,6 +12982,8 @@
   "af82430ae1f4707a": "Benachrichtigen, wenn eine Maschine beitreten möchte. Wenn du die Benachrichtigung schließt oder die Anfrage ablehnst, erhältst du 24 Stunden lang keine neuen Benachrichtigungen.",
   "01a419e11bbdf6df": "Maschine hinzufügen",
   "db97f5806fa2df30": "Gemeldeter Name",
+  "d9ef428d18c98edd": "Nur bei Wichtigem fragen",
+  "8db53cfcfb577a71": "Assistenten arbeiten selbstständig, auch mit Dateien außerhalb ihres Ordners, und fragen nur, bevor sie etwas veröffentlichen, löschen, bezahlen oder jemandem zum ersten Mal schreiben. Passwörter und die App selbst bleiben geschützt.",
   "24a46795e0e860ea": "There is 1 chat I can't read.",
   "a9be01b9cbfa9f14": ["There are ", ["count"], " chats I can't read."],
   "6ed6beeb5a6b4ce2": "Nothing was deleted. Restoring a backup may help."

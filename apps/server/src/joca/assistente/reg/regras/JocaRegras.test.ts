@@ -62,6 +62,7 @@ const semAssistentes = [
 
 const montar = (language = "pt-PT") => {
   const criados: Array<AvisoNovo & { readonly id: string }> = [];
+  const fechados: Array<string> = [];
   const enviados: Array<string> = [];
   const registos: Array<EntradaNova> = [];
   const servicos = (baseDir: string) =>
@@ -87,6 +88,12 @@ const montar = (language = "pt-PT") => {
             const id = `aviso-${criados.length + 1}`;
             criados.push({ ...novo, id });
             return { id } as JocaNotice;
+          }),
+        atualizar: (id, mudar) =>
+          Effect.sync(() => {
+            const novo = mudar({ id, status: "open" } as JocaNotice);
+            if (novo.status === "expired") fechados.push(id);
+            return novo;
           }),
       }),
       Layer.mock(JocaRegisto)({
@@ -139,7 +146,7 @@ const montar = (language = "pt-PT") => {
       const path = yield* Path.Path;
       return yield* body(yield* construir, construir, path.join(config.stateDir, "joca-reg"));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
-  return { criados, enviados, registos, correr };
+  return { criados, fechados, enviados, registos, correr };
 };
 
 it.effect("asks once per identical call and lets it through once after approval", () => {
@@ -176,6 +183,61 @@ it.effect("asks once per identical call and lets it through once after approval"
         .decidirPedido({ requestId, decision: "approve" })
         .pipe(Effect.flip);
       assert.strictEqual(fechado.reason, "conflict");
+    }),
+  );
+});
+
+it.effect("the same request after another commit takes the place of the one before", () => {
+  const { criados, fechados, correr } = montar();
+  return correr((regras) =>
+    Effect.gen(function* () {
+      const enviar = (versao: string, onde = "dev/app") =>
+        regras.pedirAoDono(
+          {
+            threadId: outro,
+            superficie: "t3",
+            ferramenta: "git push",
+            argumentos: { onde, versao },
+          },
+          {
+            tipo: "publish",
+            descricao: `Enviar para o branch principal «main» de «${onde}» (versão ${versao})`,
+          },
+        );
+      yield* enviar("aaaaaaa");
+      yield* enviar("aaaaaaa", "dev/outro");
+      assert.deepEqual(fechados, []);
+      yield* enviar("bbbbbbb");
+      assert.deepEqual(fechados, ["aviso-1"]);
+      const [velho, , novo] = criados.map(({ action }) =>
+        action?.type === "rule" ? action.requestId : "",
+      );
+      assert.strictEqual(
+        (yield* regras.decidirPedido({ requestId: velho!, decision: "approve" }).pipe(Effect.flip))
+          .reason,
+        "conflict",
+      );
+      yield* regras.decidirPedido({ requestId: novo!, decision: "approve" });
+      assert.strictEqual((yield* enviar("aaaaaaa"))._tag, "Pedir");
+      assert.strictEqual((yield* enviar("bbbbbbb"))._tag, "Permitir");
+    }),
+  );
+});
+
+it.effect("one chat never leaves more than five requests waiting, and keeps the newest", () => {
+  const { criados, fechados, correr } = montar();
+  return correr((regras) =>
+    Effect.gen(function* () {
+      yield* regras.atualizar({ publish: "ask" });
+      yield* regras.pedirAoDono(pr(outro), { tipo: "publish", descricao: "Publicar outra coisa" });
+      for (let n = 0; n < 40; n += 1) yield* regras.decidir(pr(chat, `Versão ${n}`));
+      assert.lengthOf(criados, 41);
+      assert.lengthOf(fechados, 35);
+      assert.notInclude(fechados, "aviso-1");
+      assert.strictEqual((yield* regras.ler).pendingCount, 6);
+      // One that left is asked about again.
+      assert.strictEqual((yield* regras.decidir(pr(chat, "Versão 0")))._tag, "Pedir");
+      assert.lengthOf(criados, 42);
     }),
   );
 });

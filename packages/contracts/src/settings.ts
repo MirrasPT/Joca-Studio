@@ -1749,6 +1749,8 @@ export const ServerSettings = Schema.Struct({
   ),
   // JOCA: COMPUTADOR — agents may see the screen and use mouse and keyboard; each app asks first.
   jocaComputerUseEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // JOCA: PERMISSOES — assistants only ask before publishing, deleting or paying.
+  jocaMinimalApprovals: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // JOCA: COMPUTADOR — apps the owner let agents use; removing one asks again.
   jocaComputerUseApps: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -2545,6 +2547,8 @@ export const ServerSettingsPatch = Schema.Struct({
   // JOCA: COMPUTADOR
   jocaComputerUseEnabled: Schema.optionalKey(Schema.Boolean),
   jocaComputerUseApps: Schema.optionalKey(Schema.Array(Schema.String)),
+  // JOCA: PERMISSOES
+  jocaMinimalApprovals: Schema.optionalKey(Schema.Boolean),
   peerAutoLinkDeclined: Schema.optionalKey(Schema.Array(Schema.String)),
   // JOCA: MEM
   jocaMemoryReviewEvery: Schema.optionalKey(
