@@ -256,6 +256,8 @@ const make = Effect.gen(function* () {
     onProgress?: (downloaded: number) => void,
   ) {
     const request = HttpClientRequest.get(url).pipe(
+      // GitHub gzips small text files, and then Content-Length and Range count compressed bytes.
+      HttpClientRequest.setHeader("Accept-Encoding", "identity"),
       offset > 0 ? HttpClientRequest.setHeader("Range", `bytes=${offset}-`) : (r) => r,
     );
     const response = yield* http.execute(request);
@@ -278,7 +280,10 @@ const make = Effect.gen(function* () {
     }
     const start = resumed ? offset : 0;
     const contentLength = response.headers["content-length"];
+    // A host may compress anyway; the streamed size and the digest still guard the file.
+    const compressed = (response.headers["content-encoding"] ?? "identity") !== "identity";
     if (
+      !compressed &&
       contentLength !== undefined &&
       Number.isFinite(Number(contentLength)) &&
       Number(contentLength) !== model.size - start

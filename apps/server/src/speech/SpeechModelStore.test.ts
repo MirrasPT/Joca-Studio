@@ -42,6 +42,8 @@ const harness = Effect.gen(function* () {
       reason: new HttpClientError.TransportError({ request, cause: new Error("reset") }),
     });
   const status = { current: undefined as number | undefined };
+  // "asked" compresses only when the request allows it, like GitHub; "always" ignores the request.
+  const gzip = { current: "never" as "never" | "asked" | "always" };
   const bodies = {
     current: (
       request: HttpClientRequest.HttpClientRequest,
@@ -69,6 +71,9 @@ const harness = Effect.gen(function* () {
       }
       const body = bodies.current(request);
       const resumed = from > 0;
+      const gzipped =
+        gzip.current === "always" ||
+        (gzip.current === "asked" && request.headers["accept-encoding"] !== "identity");
       return Object.defineProperty(
         HttpClientResponse.fromWeb(
           request,
@@ -79,7 +84,9 @@ const harness = Effect.gen(function* () {
                   "content-range": `bytes ${from}-${bytes.length - 1}/${bytes.length}`,
                   "content-length": String(bytes.length - from),
                 }
-              : { "content-length": String(bytes.length) },
+              : gzipped
+                ? { "content-length": "12", "content-encoding": "gzip" }
+                : { "content-length": String(bytes.length) },
           }),
         ),
         "stream",
@@ -100,6 +107,7 @@ const harness = Effect.gen(function* () {
     fs,
     requests,
     status,
+    gzip,
     bodies,
     transportFailure,
     store,
@@ -109,6 +117,29 @@ const harness = Effect.gen(function* () {
 
 const dependencies = ServerConfig.layerTest("/tmp", { prefix: "speech-model-store-" }).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.effect("downloads a file its host would compress", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    h.bodies.current = () => Stream.succeed(bytes);
+    h.gzip.current = "asked";
+    const installed = yield* h.store.download(h.model);
+    expect(new Uint8Array(yield* h.fs.readFile(installed))).toEqual(bytes);
+    expect(h.requests[0]?.headers["accept-encoding"]).toBe("identity");
+  }).pipe(Effect.scoped, Effect.provide(dependencies)),
+);
+
+it.effect("accepts a file its host compresses regardless, checking size and digest", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    h.gzip.current = "always";
+    h.bodies.current = () => Stream.succeed(new Uint8Array(bytes.length));
+    expect((yield* Effect.exit(h.store.download(h.model)))._tag).toBe("Failure");
+    h.bodies.current = () => Stream.succeed(bytes);
+    const installed = yield* h.store.download(h.model);
+    expect(new Uint8Array(yield* h.fs.readFile(installed))).toEqual(bytes);
+  }).pipe(Effect.scoped, Effect.provide(dependencies)),
 );
 
 it.effect("resumes an interrupted transfer, replaces a corrupt same-size file, and marks it", () =>
