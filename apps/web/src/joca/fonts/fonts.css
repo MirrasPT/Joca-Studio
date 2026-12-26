@@ -1,0 +1,44 @@
+/* Joca Studio T3 — fontes do Joca no pacote (sem pedidos à Google), subconjunto latin.
+   Ficheiros de @fontsource/{jetbrains-mono,playfair-display} 5.3.0. Pesos do Joca Studio:
+   os de desktop/src/main.tsx:20-23 e o Playfair 500 dos títulos (chat/chat.css:128).
+   Licença OFL-1.1 ao lado. */
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("./jetbrains-mono-latin-500-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./playfair-display-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("./playfair-display-latin-500-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("./playfair-display-latin-600-normal.woff2") format("woff2");
+}

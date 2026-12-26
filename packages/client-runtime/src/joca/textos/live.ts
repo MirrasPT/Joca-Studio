@@ -1,0 +1,60 @@
+import type { JocaTexts } from "./tipos.ts";
+
+export const texts: JocaTexts = {
+  exatas: {
+    Man: "Homem",
+    Woman: "Mulher",
+    "Portuguese voice of the voice conversation. It is synthetic: no real person.":
+      "Voz portuguesa da conversa por voz. É sintética: não é de nenhuma pessoa real.",
+    "Voice conversation": "Conversa por voz",
+    "The computer voice runs on your machine, without the internet after the first download.":
+      "A voz do computador corre na tua máquina, sem internet depois de descarregada uma vez.",
+    Pronunciations: "Pronúncias",
+    "The app already says names like GitHub, Claude, Codex, deploy or browser. Add the ones it gets wrong, spelled as they sound in Portuguese.":
+      "A app já diz nomes como GitHub, Claude, Codex, deploy ou browser. Junta os que ela diz mal, escritos como soam em português.",
+    Written: "Como se escreve",
+    "Written, e.g. Kubernetes": "Como se escreve, ex.: Kubernetes",
+    Said: "Como se diz",
+    "Said, e.g. cubernétis": "Como se diz, ex.: cubernétis",
+    "Could not save the pronunciations.": "Não foi possível guardar as pronúncias.",
+    "Downloading the Portuguese voice": "A descarregar a voz portuguesa",
+    "Could not download the Portuguese voice": "Não foi possível descarregar a voz portuguesa",
+    "The system voice reads meanwhile.": "Entretanto lê a voz do sistema.",
+    "Could not set up the end-of-sentence detector":
+      "Não foi possível preparar o detetor de fim de frase",
+    "Sentences close after a 1.6 s pause meanwhile.":
+      "Entretanto as frases fecham com 1,6 s de pausa.",
+    "Could not write out what you said": "Não foi possível passar a texto o que disseste",
+    "I'm running a command.": "Estou a correr um comando.",
+    "I'm changing files.": "Estou a mudar ficheiros.",
+    "I'm searching the files.": "Estou a procurar nos ficheiros.",
+    "I'm searching the internet.": "Estou a procurar na internet.",
+    "I'm reading files.": "Estou a ler ficheiros.",
+    "I have an agent working on it.": "Tenho um agente a tratar disso.",
+    "I'm making a plan.": "Estou a fazer um plano.",
+    "I'm using a tool.": "Estou a usar uma ferramenta.",
+    "I'm still thinking.": "Ainda estou a pensar.",
+    "I'm still working on it.": "Ainda estou a tratar disso.",
+    "Let me check.": "Vou ver.",
+    "I'm on it.": "Já estou nisso.",
+    "Not yet.": "Ainda não.",
+    "It's done.": "Está feito.",
+    "Yes, it's done.": "Sim, está feito.",
+    "It didn't work: there was an error. See the chat.": "Não resultou: houve um erro. Vê no chat.",
+    "The last request ended with an error.": "O último pedido acabou com um erro.",
+    "I stopped.": "Parei.",
+    "I stopped before finishing.": "Parei antes de acabar.",
+    "I need your answer in the chat.": "Preciso da tua resposta no chat.",
+    "I'm not doing anything right now.": "Agora não estou a fazer nada.",
+    "The chat was left before it started.": "Saíste do chat antes de ele começar.",
+    "There is no chat to send this to.": "Não há chat para onde enviar isto.",
+    "There is nowhere to transcribe this.": "Não há onde passar isto a texto.",
+    "The voice machine is not connected.": "A máquina da voz não está ligada.",
+    "Apple Speech is not available.": "O ditado da Apple não está disponível.",
+    "Apple Speech could not transcribe.": "O ditado da Apple não conseguiu passar a texto.",
+  },
+  padroes: {
+    "{0} MB, only this once.": "{0} MB, só desta vez.",
+    "Time now: {0}.": "Agora: {0}.",
+  },
+};

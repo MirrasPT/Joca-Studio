@@ -1,0 +1,42 @@
+import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
+import { rawAsset } from "../rawAsset.ts";
+
+const template = rawAsset("provider/codexAuthCallback.raw.html");
+
+export const codexAuthReturnUrl = providerAuthReturnUrl;
+
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/gu,
+    (character) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!,
+  );
+
+export function codexAuthCallbackPage(
+  success: boolean,
+  returnUrl: string | undefined,
+  nonce: string,
+) {
+  const destination = codexAuthReturnUrl(returnUrl);
+  const title = success ? "You're signed in" : "Sign-in couldn't finish";
+  // JOCA: B3.1 — página servida ao browser: não passa pela camada da marca dos clientes
+  const description = success
+    ? destination
+      ? "Returning to JOCA STUDIO. You're ready to continue."
+      : "Return to JOCA STUDIO to continue. You can close this tab."
+    : "Return to JOCA STUDIO and try signing in again.";
+  const values: Record<string, string> = {
+    title: escapeHtml(title),
+    description,
+    nonce: escapeHtml(nonce),
+    status: success ? "success" : "failure",
+    icon: success ? "m5 12 4 4L19 6" : "m6 6 12 12M6 18 18 6",
+    refresh:
+      success && destination
+        ? `<meta http-equiv="refresh" content="1;url=${escapeHtml(destination)}">`
+        : "",
+    // JOCA: B3.1
+    link: destination ? `<a href="${escapeHtml(destination)}">Return to JOCA STUDIO</a>` : "",
+  };
+  return template.replace(/__([a-z]+)__/g, (_, key: string) => values[key]!);
+}

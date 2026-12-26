@@ -1,0 +1,103 @@
+import type { JocaTexts } from "./tipos.ts";
+export const texts: JocaTexts = {
+  exatas: {
+    "Could not update dictation history": "Não foi possível atualizar o histórico",
+    "Check voice settings on this computer": "Confirma as definições de voz neste computador",
+    "Microphone unavailable": "Microfone indisponível",
+    "Dictation cancelled": "Ditado cancelado",
+    "Starting microphone": "A ligar o microfone",
+    "Esc is in use by another program.": "O Esc está ocupado por outro programa.",
+    "Could not record. Check the microphone.": "Não foi possível gravar. Verifica o microfone.",
+    Dictating: "A ditar",
+    Transcribing: "A transcrever",
+    "No speech heard": "Não ouvi nada",
+    "Could not finish dictation": "Não foi possível acabar o ditado",
+    "Original transcript": "Transcrição original",
+    "Queue confirmation failed": "Falhou a confirmação da fila",
+    "Paste it where you want it.": "Cola-o onde quiseres.",
+    "The recording is in the dictation history.": "A gravação ficou no histórico de ditado.",
+    "Could not start dictation": "Não foi possível iniciar o ditado",
+    "No recording": "Não há gravação",
+    "Voice shortcut unavailable. Choose another in Settings.":
+      "Atalho de voz indisponível. Escolhe outro nas Definições.",
+    "Voice shortcut unavailable": "Atalho de voz indisponível",
+    "Check voice settings": "Verifica as definições de voz",
+    "Could not confirm the paste. Check the box before pasting.":
+      "Não deu para confirmar que colou. Vê a caixa antes de colares.",
+    "Dictation only copies: this installation is missing the part that pastes. Reinstall the app.":
+      "O ditado só copia: falta a esta instalação a peça que cola. Reinstala a app.",
+    "Apply period": "Aplicar prazo",
+    "At regular intervals": "De X em X segundos",
+    "Choose before capturing": "Escolher antes de captar",
+    "Clean up again": "Repetir a limpeza",
+    "Close player": "Fechar leitor",
+    Copied: "Copiado",
+    "Copy again": "Copiar outra vez",
+    "Could not complete the action. Check voice settings.":
+      "Não foi possível concluir a ação. Verifica as definições de voz.",
+    "Could not save dictation settings.": "Não foi possível guardar as definições de ditado.",
+    "Days on this computer. Zero deletes the history and stops saving. What did not reach you stays until you copy or delete it.":
+      "Dias neste computador. Com zero, apagas o histórico e deixas de guardar ditados. O que não te chegou fica até o copiares ou apagares.",
+    "Space for recordings, in MB": "Espaço para as gravações, em MB",
+    "Delete audio, keep text": "Apagar o áudio e manter o texto",
+    "The microphone disconnected. What you said until then was kept.":
+      "O microfone desligou-se. O que disseste até ali ficou guardado.",
+    "The recording stopped early. What you said until then was kept.":
+      "A gravação parou antes do fim. O que disseste até ali ficou guardado.",
+    "Stopped early, words kept": "Parou, mas ficou guardado",
+    "Dictation recovered": "Ditado recuperado",
+    "The text is in the dictation history.": "O texto está no histórico de ditado.",
+    "What you had copied before could not be put back.":
+      "Não deu para repor o que tinhas copiado antes.",
+    "Days to keep": "Dias a guardar",
+    "Delete and turn off": "Apagar e desligar",
+    "Delete dictation": "Apagar ditado",
+    "Dictate in any program": "Ditar em qualquer programa",
+    "Dictation history": "Histórico de ditado",
+    "Your dictations": "Os teus ditados",
+    "Enter program names separated by commas.": "Separa os nomes dos programas com vírgulas.",
+    "Global dictation shortcut": "Atalho para ditar em qualquer programa",
+    "History unavailable": "Histórico indisponível",
+    "Hold to talk or tap twice to start and stop. Esc cancels. Only on this computer.":
+      "Mantém premido enquanto falas ou toca para começar e volta a tocar para parar. Esc cancela. Só neste computador.",
+    "Keep dictations for": "Guardar ditados durante",
+    Listen: "Ouvir",
+    "Maximum screenshots per recording": "Máximo de prints por áudio",
+    "Never capture these programs": "Nunca tirar prints nestes programas",
+    "No matching dictations": "Não há ditados para mostrar",
+    "No text. The recording was not transcribed.": "Sem texto. A gravação não foi transcrita.",
+    "Show older dictations": "Mostrar ditados mais antigos",
+    "The app closed during this recording.": "A app fechou a meio desta gravação.",
+    Transcribe: "Transcrever",
+    "Delete everything": "Apagar tudo",
+    "Delete every dictation and recording in the history?":
+      "Apagar todos os ditados e gravações do histórico?",
+    "This includes the ones that have not reached you. This action cannot be undone.":
+      "Inclui os que ainda não te chegaram. Não dá para voltar atrás.",
+    "Transcribe again": "Transcrever outra vez",
+    "No screenshots": "Nenhum",
+    "Not delivered": "Não entregue",
+    "One screenshot": "Um print",
+    "Only with cleanup enabled. Images go to the selected cleanup service and are discarded afterwards. Password fields are skipped.":
+      "Só com a limpeza ligada. As imagens vão para o serviço de limpeza escolhido e são apagadas a seguir. Não se tiram prints em caixas de palavra-passe.",
+    Pasted: "Colado",
+    "Program name": "Nome do programa",
+    "Remove style": "Remover estilo",
+    "Save style": "Guardar estilo",
+    "Search dictations": "Procurar ditados",
+    "Seconds between screenshots": "Segundos entre prints",
+    "That shortcut is unavailable.": "Este atalho não está disponível.",
+    "Unknown program": "Programa desconhecido",
+    "Only with cleanup enabled. Use the program name shown in history. The request translator stays off.":
+      "Só com a limpeza ligada. Usa o nome do programa que aparece no histórico. O tradutor de pedidos fica desligado.",
+    "When the screen changes (recommended)": "Quando o ecrã muda (recomendado)",
+    "Window screenshots for cleanup": "Prints da janela para a limpeza",
+    "Writing instructions": "Instruções de escrita",
+    "Writing style by program": "Estilo de escrita por programa",
+  },
+  padroes: {
+    "Pasted in {0}": "Colado no {0}",
+    "Using {0} MB. At the limit, the oldest audio is deleted and its text stays. Recordings with no text yet are never deleted by themselves.":
+      "Ocupa {0} MB. Ao chegar ao limite, apaga-se o áudio mais antigo e o texto fica. As gravações ainda sem texto nunca se apagam sozinhas.",
+  },
+};

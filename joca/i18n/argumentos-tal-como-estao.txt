@@ -1,0 +1,171 @@
+# Argumentos que ficam como estão: já vêm traduzidos, ou são de uma pessoa ou de um programa.
+# Uma frase da app que ainda está em inglês não entra aqui: leva `textoDoEcra(…)`.
+# Uma linha por sítio, com a função onde está (`… em função`).
+components/ChatView.tsx <aviso description via copyActiveReference> target.description em ChatView.copyActiveThreadReference
+components/ChatView.tsx <aviso title via copyActiveReference> target.failureTitle em ChatView.copyActiveThreadReference
+components/ChatView.tsx <aviso title via copyActiveReference> target.successTitle em ChatView.copyActiveThreadReference
+components/CommandPalette.logic.ts <paleta description> input.renderDescription(thread, { projectTitle }) em buildThreadActionItems
+components/CommandPalette.logic.ts <paleta description> input.renderDescription?.(project) em buildProjectActionItems
+components/CommandPalette.logic.ts <paleta description> project.workspaceRoot em buildProjectActionItems
+components/CommandPalette.logic.ts <paleta title> nameOf(child) em buildNestedSearchItems
+components/CommandPalette.logic.ts <paleta title> parent.title em buildNestedSearchItems
+components/CommandPalette.logic.ts <paleta title> stem.trimEnd() em buildNestedSearchItems
+components/CommandPalette.tsx <aviso description via copyActiveReference> activeThreadReferenceCopyTarget.description em OpenCommandPaletteDialog.copyActiveThreadReference
+components/CommandPalette.tsx <aviso description via copyActiveReference> target.description em OpenCommandPaletteDialog.run
+components/CommandPalette.tsx <aviso title via copyActiveReference> activeThreadReferenceCopyTarget.failureTitle em OpenCommandPaletteDialog.copyActiveThreadReference
+components/CommandPalette.tsx <aviso title via copyActiveReference> activeThreadReferenceCopyTarget.successTitle em OpenCommandPaletteDialog.copyActiveThreadReference
+components/CommandPalette.tsx <aviso title via copyActiveReference> target.failureTitle em OpenCommandPaletteDialog.run
+components/CommandPalette.tsx <aviso title via copyActiveReference> target.successTitle em OpenCommandPaletteDialog.run
+components/CommandPalette.tsx <paleta description via buildEnvironmentItem> option.environmentId em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description via buildEnvironmentItem> option.environmentId em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description via buildEnvironmentItem> option.status em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description via buildEnvironmentItem> option.status em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description> activeThreadReferenceCopyTarget.description em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description> currentProjectGroup.displayName em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description> getNewProjectRepository(newProjectPublishTarget, newProjectPathPreview) em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description> newProjectPublishTarget.owner em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description> target.description em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta description> wslAddProjectEnvironmentOption.label em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta title> activeThreadReferenceCopyTarget.paletteTitle em OpenCommandPaletteDialog
+components/CommandPalette.tsx <paleta title> target.paletteTitle em OpenCommandPaletteDialog
+components/CommandPalettePortForwardItems.tsx <paleta description> labelOf(environmentId) em useCommandPalettePortForwardItem
+components/CommandPalettePortForwardItems.tsx <paleta description> server.processName em useCommandPalettePortForwardItem
+components/CommandPalettePortForwardItems.tsx <paleta title> `localhost:${forward.localPort}` em useCommandPalettePortForwardItem.forwardedItem
+components/ProjectCloneToastCoordinator.tsx <aviso description> clone.destinationPath em EnvironmentCloneToasts
+components/ProjectCloneToastCoordinator.tsx <aviso description> clone.destinationPath em EnvironmentCloneToasts
+components/ProviderUpdateLaunchNotification.logic.ts <aviso description> settled.flatMap((outcome) => outcome.status === "failed" ? [outcome.line] : [], ) em getProviderUpdateRunToastView
+components/Sidebar.tsx <aviso description via copyThreadReference> threadChipCopyTarget(threadRef, thread.title, appLinkOrigin(), messages).description em Sidebar
+components/Sidebar.tsx <aviso description> thread.title em Sidebar
+components/Sidebar.tsx <aviso title via copyThreadReference> threadChipCopyTarget(threadRef, thread.title, appLinkOrigin(), messages).failureTitle em Sidebar
+components/Sidebar.tsx <aviso title via copyThreadReference> threadChipCopyTarget(threadRef, thread.title, appLinkOrigin(), messages).successTitle em Sidebar
+components/Sidebar.tsx <menu detail> preset.whenLabel em Sidebar
+components/Sidebar.tsx <menu label> preset.label em Sidebar
+components/ThreadNotificationCoordinator.tsx <aviso description via present> state.thread.title em startThreadNotifications.watchEnvironment
+components/ThreadNotificationCoordinator.tsx <notificação body via present> state.thread.title em startThreadNotifications.watchEnvironment
+components/chat/MarkdownFileLink.tsx <menu label> label em showFileContextMenu
+components/chat/MarkdownFileLink.tsx <menu label> openInEditorMenuLabel em showFileContextMenu
+components/chat/MarkdownFileLink.tsx <menu label> revealLabel em showFileContextMenu
+components/chat/McpAppFrame.tsx <confirmação via ask> JSON.stringify(args, null, 2) em McpAppFrame.callTool
+components/chat/McpAppFrame.tsx <confirmação via ask> text em McpAppFrame.sendMessage
+components/chat/ProposedPlanCard.tsx <aviso description> result.value.relativePath em handleSaveToWorkspace
+components/chat/useComposerSend.ts <aviso title> strandedThread.title em useComposerSend.onSend.warnStrandedThreadContext
+components/chat/useComposerSend.ts <aviso title> strandedThread.title em useComposerSend.onSend.warnStrandedThreadContext
+components/chat/useProjectCloneBanner.tsx <aviso title> title em useProjectCloneBanner.runProjectCloneAction
+components/desktop/DesktopWebLinkCoordinator.tsx <aviso description via openLink> url em DesktopWebLinkCoordinator.receiveLink
+components/files/fileSaveSessions.ts <confirmação via acquire> target em createFileSaveSessions.save
+components/files/fileSaveSessions.ts <confirmação via create> target em createFileSaveSessions.acquire
+components/issue/IssuesPage.tsx <aviso description via copyActiveReference> target.description em IssuesPage.onRightPanelKeyDown
+components/issue/IssuesPage.tsx <aviso title via copyActiveReference> target.failureTitle em IssuesPage.onRightPanelKeyDown
+components/issue/IssuesPage.tsx <aviso title via copyActiveReference> target.successTitle em IssuesPage.onRightPanelKeyDown
+components/onboarding/WelcomePage.tsx <aviso description> importWarning em useImportResultToast
+components/preview/PreviewView.tsx <aviso description via reportCopyFailure> failureDescription(error) em PreviewView.showSavedCaptureToast.copyPath
+components/preview/PreviewView.tsx <aviso description> status.description em PreviewView.showSavedCaptureToast.captureToast
+components/preview/PreviewView.tsx <aviso title> status.title em PreviewView.showSavedCaptureToast.captureToast
+components/pullRequest/PullRequestDetailPanel.tsx <aviso title> failureTitle em PullRequestDetailPanel.onError
+components/pullRequest/PullRequestsPage.tsx <aviso description via copyActiveReference> target.description em PullRequestsPage.copyPullRequestFromShortcut
+components/pullRequest/PullRequestsPage.tsx <aviso title via copyActiveReference> target.failureTitle em PullRequestsPage.copyPullRequestFromShortcut
+components/pullRequest/PullRequestsPage.tsx <aviso title via copyActiveReference> target.successTitle em PullRequestsPage.copyPullRequestFromShortcut
+components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx <aviso description via watchGuideRun> watch.reference.number em startGuideRunNotifications.sync
+components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx <aviso description via watchGuideRun> watch.reference.repository em startGuideRunNotifications.sync
+components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx <aviso description via watchGuideRun> watch.title em startGuideRunNotifications.sync
+components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx <aviso description> observedPullRequestTitle(registry, watch.environmentId, watch.reference) em watchGuideRun.onGuide
+components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx <notificação body via watchGuideRun> watch.reference.number em startGuideRunNotifications.sync
+components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx <notificação body via watchGuideRun> watch.reference.repository em startGuideRunNotifications.sync
+components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx <notificação body via watchGuideRun> watch.title em startGuideRunNotifications.sync
+components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx <notificação body> observedPullRequestTitle(registry, watch.environmentId, watch.reference) em watchGuideRun.onGuide
+components/settings/ConnectionsSettings.tsx <confirmação> removalEffect(environment) em ConnectionsSettingsContent.handleRemoveSavedBackend
+components/settings/DeviceSourcesSettings.tsx <aviso description> failed .map((target) => { const result = checked[target.environmentId]; return `${target.label}: ${result?.status === "failed" ? textoDoEcra(result.error) : gt({ context: "connection check result" })`failed`}`; }) em DeviceSourcesSettings.testSsh
+components/settings/DeviceSourcesSettings.tsx <aviso description> patches.flatMap((patch, index) => { const outcome = outcomes[index]; return outcome && outcome._tag === "Failure" ? [`${name(patch.environmentId)}: ${failureMessage(outcome.cause, m)}`] : []; }) em DeviceSourcesSettings.write
+components/settings/ProjectDefaultsSettings.tsx <aviso description> modelDisabledReason(instanceId, model) em ProjectDefaultsSettings
+components/settings/ProjectDefaultsSettings.tsx <aviso description> modelDisabledReason(value.instanceId, value.model) em ProjectDefaultsSettings.setModel
+components/settings/ProjectFaviconPickerDialog.tsx <paleta description> match.path em ProjectFaviconPickerDialog
+components/settings/ProjectSettingsPanel.tsx <confirmação> audios.warning em ProjectDetail.removeMembers
+components/settings/ProjectSettingsPanel.tsx <confirmação> confirmationMessage em ProjectDetail.removeMembers
+components/settings/ScheduledTasksSettings.tsx <aviso title via reportFailure> error.title em ScheduledTaskEditorForm.submit
+components/settings/SettingsPanels.tsx <aviso description> textGenerationModelDisabledReason(instanceId, model) em ThreadsSettingsPanel
+components/settings/SourceControlWritingSettings.tsx <aviso description> reviewGuideModelDisabledReason(instanceId, model) em SourceControlWritingSettingsSection
+components/settings/SourceControlWritingSettings.tsx <aviso description> reviewGuideModelDisabledReason(seed.instanceId, seed.model) em SourceControlWritingSettingsSection
+components/settings/SourceControlWritingSettings.tsx <aviso description> writerModelDisabledReason( defaultModelSelection.instanceId, defaultModelSelection.model, ) em SourceControlWritingSettingsSection
+components/settings/SourceControlWritingSettings.tsx <aviso description> writerModelDisabledReason(instanceId, model) em SourceControlWritingSettingsSection
+components/settings/ThemeSettings.tsx <aviso description> imported.label em ThemeLibrary
+components/settings/VoiceSettingsPanel.tsx <aviso description> modelDisabledReason(next.instanceId, next.model) em CleanupModelRow.setModel
+components/settings/VoiceSettingsPanel.tsx <aviso title> label em useVoiceModels.run
+components/sidebar/SidebarUpdatePill.tsx <aviso title> title em toastUpdateError
+components/sidebar/useUpdateEverything.ts <aviso description via showUpdateEverythingResult> result(await Promise.all(outcome.servers)).failures em useUpdateEverything.run
+components/threadActionMenu.logic.ts <menu detail> preset.whenLabel em snoozeChildren
+components/threadActionMenu.logic.ts <menu label> preset.label em snoozeChildren
+components/threadTitleRegenerationToast.ts <aviso description> failures[0] em titleRegenerationToast
+components/usage/UsageLimits.tsx <confirmação> choice em ResetCredits
+components/usage/UsageLimitsPooled.tsx <confirmação> choice em ActiveSegmentPopover
+fileContextMenu.ts <aviso description> resolveFileContextMenuAbsolutePath(target) em useFileContextMenu.activate
+fileContextMenu.ts <aviso title> editorFailureTitle(editor) em useFileContextMenu.activate
+fileContextMenu.ts <aviso title> editorFailureTitle(editor) em useFileContextMenu.activate
+fileContextMenu.ts <menu label via buildFileContextMenuItems> useAtomValue(configAtom, (config) => isLocalExec && config?.shellRevealInFileManager === true && config.availableEditors.includes("file-manager") ? config.shellRevealInFileManagerKind === undefined ? revealInFileExplorerLabelForOs(config.environment.platform.os, resolve) : revealInFileExplorerLabelForKind(config.shellRevealInFileManagerKind, resolve) : undefined, ) em useFileContextMenu
+fileContextMenu.ts <menu label> EDITOR_LABEL_BY_ID.get(editorId) em buildFileContextMenuItems
+fileContextMenu.ts <menu label> editorId em buildFileContextMenuItems
+hooks/useNewProject.ts <aviso description> result.value.repository.nameWithOwner em useNewProject.publishNewRepository
+hooks/useNewProject.ts <aviso description> workspaceRoot em useNewProject
+hooks/useProjectGroupUpdate.ts <aviso title via reportProjectFailure> failureTitle em useProjectGroupUpdate.updateProjectGroup
+hooks/useScratchProject.ts <aviso title via reportScratchFailure> failureTitle em createScratchProjectActions.openScratchProject
+hooks/useThreadActionMenu.ts <aviso description via copyThreadReference> threadChipCopyTarget(threadRef, thread.title, appLinkOrigin(), m).description em useThreadActionMenu.readMenu.run
+hooks/useThreadActionMenu.ts <aviso description> thread.title em useThreadActionMenu.readMenu.run
+hooks/useThreadActionMenu.ts <aviso title via copyThreadReference> threadChipCopyTarget(threadRef, thread.title, appLinkOrigin(), m).failureTitle em useThreadActionMenu.readMenu.run
+hooks/useThreadActionMenu.ts <aviso title via copyThreadReference> threadChipCopyTarget(threadRef, thread.title, appLinkOrigin(), m).successTitle em useThreadActionMenu.readMenu.run
+hooks/useThreadActions.ts <confirmação> audios.warning em useThreadActions.confirmThreadDeletion
+hooks/useThreadActions.ts <confirmação> findOrphanedWorktreePath(survivingThreads) em useThreadActions.deleteThread
+hooks/useThreadActions.ts <confirmação> formatWorktreePathForDisplay(orphanedWorktreePath) em useThreadActions.deleteThread
+hooks/useThreadActions.ts <confirmação> question em useThreadActions.confirmThreadDeletion
+hooks/useThreadActions.ts <confirmação> text em useThreadActions.requestUnpinConfirmation
+joca/anotar/JocaAnnotate.tsx <confirmação> `Discard ${commented} commented ${commented === 1 ? "zone" : "zones"}?\nTheir comments have not been added to the chat.` em confirmDiscardZones
+joca/assistente/avisos/notificacoes.ts <notificação title via mostrarAviso> notice.title em startAvisosDoJoca
+joca/assistentes/passar.ts <aviso description> textoDoQueFicou(leftOut) em useAvisoDoQueFicou
+joca/avisos/doSistema.ts <notificação body> corpoNoSistema(aviso) em mostrarAviso
+joca/avisos/doSistema.ts <notificação body> corpoNoSistema(aviso) em mostrarAviso
+joca/avisos/doSistema.ts <notificação title via mostrarAviso> aberto.title em ouvirBotoes
+joca/avisos/travar.ts <aviso description> fio.title em travarTudo
+joca/conexoes/PaginaConexoes.tsx <aviso title via avisarSeFalhou> titulo em Conexoes.mudar
+joca/ecra/HostEcra.tsx <aviso description> problemText(event.problem) em JocaScreenHost
+joca/ficheiros/JocaFileExplorer.tsx <aviso description> jocaFilesChangesErrorText(result, changes.length, copy) em Explorer.run
+joca/ficheiros/JocaFileExplorer.tsx <aviso description> jocaFilesErrorText(cause, copy) em Explorer.showFailure
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via run> copy.copy em Explorer.transfer
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via run> copy.cut em Explorer.transfer
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via run> copy.newFile em Explorer
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via run> copy.newFolder em Explorer
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via run> copy.paste em Explorer.paste
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via run> copy.rename em Explorer
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via run> copy.trash em Explorer
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via showFailure> copy.allow em Explorer.setAccess
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via showFailure> copy.copyPath em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via showFailure> copy.machines em Explorer.selectEnvironment
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via showFailure> copy.sendToChat em Explorer.sendToChat
+joca/ficheiros/JocaFileExplorer.tsx <aviso title via showFailure> copy.stopAccess em Explorer.setAccess
+joca/ficheiros/JocaFileExplorer.tsx <aviso title> copy.copiedInstead em Explorer.sendToChat
+joca/ficheiros/JocaFileExplorer.tsx <aviso title> copy.dropFromOutside em Explorer.drop
+joca/ficheiros/JocaFileExplorer.tsx <aviso title> copy.notReady em Explorer.selectEnvironment
+joca/ficheiros/JocaFileExplorer.tsx <aviso title> copy.otherMachineOpen em Explorer.open
+joca/ficheiros/JocaFileExplorer.tsx <aviso title> copy.otherMachinePaste em Explorer.paste
+joca/ficheiros/JocaFileExplorer.tsx <aviso title> copy["app-data"] em Explorer.open
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.copy em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.copyPath em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.cut em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.newFile em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.newFolder em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.openBesideChat em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.openFolder em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.paste em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.rename em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.sendToChat em Explorer.showMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.stopAccess em Explorer.showRootMenu
+joca/ficheiros/JocaFileExplorer.tsx <menu label> copy.trash em Explorer.showMenu
+joca/historico/HistoricoDialog.tsx <aviso description> errorMessage(error) em HistoricoDialogPopup.clearAll
+joca/historico/HistoricoDialog.tsx <aviso description> errorMessage(error) em HistoricoDialogPopup.remove
+joca/inicio/PassosDeLigar.tsx <tradução à mão> exemplo.name em PassoAssistente
+joca/inicio/PassosDeLigar.tsx <tradução à mão> exemplo.name em PassoAssistente
+joca/marcadores/BarraMarcadores.tsx <aviso description via open> node.url em BookmarksBarContent
+joca/marcadores/BarraMarcadores.tsx <aviso description via open> target.url em BookmarksBarContent
+joca/marcadores/BarraMarcadores.tsx <aviso description> url em BookmarksBarContent.open
+joca/marcadores/BarraMarcadores.tsx <aviso title> title em useFailureToast
+joca/notificacoes/CentralNotificacoes.tsx <aviso description via abrirEntrada> entrada.titulo em CentralNotificacoes
+joca/temas/CriarTema.tsx <aviso description> theme.label em CriarTema.save
+joca/virtual/ComputadorDosAssistentes.tsx <aviso title via avisarSeFalhou> titulo em DaMaquina.mandar
+localApi.ts <confirmação> message em createLocalApi.confirm

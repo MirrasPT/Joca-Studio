@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Joca Studio: os áudios por enviar seguem quando há rede, com a app fechada ou depois de reiniciar. -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <application>
+    <service
+      android:name=".JocaEnvioAudioJob"
+      android:exported="true"
+      android:permission="android.permission.BIND_JOB_SERVICE" />
+  </application>
+</manifest>

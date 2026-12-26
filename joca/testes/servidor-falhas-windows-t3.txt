@@ -1,0 +1,263 @@
+# Testes de apps/server que falham no T3 original no Windows (não são desvios do fork).
+# Medido a 2026-12-12 no T3 a24bb3dee8 (v0.1.16-nightly.20261211.6081), worktree limpa, Windows 11, só os ficheiros que falharam no fork.
+# Mais 9 a 2026-12-13 no T3 96c6ba2089 (v0.1.17-nightly.20261213.6158), com apps/server/src do T3 posto por cima no clone.
+# Formato: ficheiro > describe > teste. Comparar uma junção nova: as falhas do fork que não estão aqui são para investigar.
+scripts/migrate-dev-db.test.ts > migrate-dev-db > refuses to drop from the shared database through a symlink or a hard link
+src/cli/install.test.ts > t3 install > asks npx users without a t3 command once per minor release and installs on yes
+src/cli/install.test.ts > t3 install > installs the running runtime, records it, and never replaces another t3
+src/cli/invocation.test.ts > manual server installation ownership > names the launcher that started a downloaded runtime
+src/cli/invocation.test.ts > manual server installation ownership > requires the npm prefix's bin to point to the running package
+src/cli/invocation.test.ts > root CLI commands > keeps a user-installed Node reachable when the command runs under sudo
+src/cli/invocation.test.ts > root CLI commands > names this install's launcher when t3 is not on PATH
+src/cli/pair.test.ts > t3 pair > rejects a server on another protocol before opening its database
+src/cli/project.test.ts > renames and removes a project added through a symlink by its real folder
+src/cli/uninstall.test.ts > t3 uninstall launcher > claims only a launcher that points into this home's runtime tree
+src/cli/up.test.ts > t3 up > keeps service changes and access settings consistent: a failed update keeps service.env match…
+src/cli/up.test.ts > t3 up > keeps service changes and access settings consistent: the local network opens
+src/cli/update.test.ts > t3 update launcher > keeps the runtime a repointed launcher off PATH points at with Windows launcher records
+src/cli/update.test.ts > t3 update launcher > keeps the runtime a repointed launcher off PATH points at with a record cut short after the read
+src/cli/update.test.ts > t3 update launcher > keeps the runtime a repointed launcher off PATH points at with an empty launcher record
+src/cli/update.test.ts > t3 update launcher > keeps the runtime a repointed launcher off PATH points at with an unterminated launcher record
+src/cli/update.test.ts > t3 update launcher > keeps the runtime a repointed launcher off PATH points at with no launcher records
+src/cli/update.test.ts > t3 update launcher > keeps the runtime a repointed launcher off PATH points at with whole launcher records
+src/cli/update.test.ts > t3 update launcher > leaves a plain copy or a foreign symlink alone
+src/cli/update.test.ts > t3 update launcher > updates the version a legacy symlink runs using a symlink to the T3 home
+src/cli/update.test.ts > t3 update launcher > updates the version a legacy symlink runs using the physical T3 home
+src/cloud/CloudLink.test.ts > clears and cancels pending host enrollment on unlink and skips stale host links
+src/cloud/CloudLink.test.ts > unlinks on startup and refuses to link when the policy turns Connect off
+src/cloud/RelayClientLedger.test.ts
+src/cloud/bootService.test.ts > boot service install > does not enable lingering for root under sudo
+src/cloud/bootService.test.ts > boot service install > enables lingering before installing and repairs stopped or disabled services
+src/cloud/bootService.test.ts > boot service install > enables lingering to bring up an unreachable user manager when logind does not know the user
+src/cloud/bootService.test.ts > boot service install > fails before installing files or validating a runtime when lingering needs an administrator
+src/cloud/bootService.test.ts > boot service install > hands the whole install to systemd without changing the running service
+src/cloud/bootService.test.ts > boot service install > install with start=false rewrites files, preserves service.env, and marks a restart pending on linux
+src/cloud/bootService.test.ts > boot service install > installs an older CLI after the newer service was uninstalled on linux
+src/cloud/bootService.test.ts > boot service install > installs, discovers, restarts, and uninstalls with $XDG_CONFIG_HOME empty
+src/cloud/bootService.test.ts > boot service install > installs, discovers, restarts, and uninstalls with $XDG_CONFIG_HOME manager-only
+src/cloud/bootService.test.ts > boot service install > installs, discovers, restarts, and uninstalls with $XDG_CONFIG_HOME manager-unavailable
+src/cloud/bootService.test.ts > boot service install > installs, discovers, restarts, and uninstalls with $XDG_CONFIG_HOME relative
+src/cloud/bootService.test.ts > boot service install > installs, discovers, restarts, and uninstalls with $XDG_CONFIG_HOME relocated
+src/cloud/bootService.test.ts > boot service install > installs, discovers, restarts, and uninstalls with $XDG_CONFIG_HOME shell-only
+src/cloud/bootService.test.ts > boot service install > installs, discovers, restarts, and uninstalls with $XDG_CONFIG_HOME unset
+src/cloud/bootService.test.ts > boot service install > leaves the enclosing project off the launch agent PATH from a subdirectory
+src/cloud/bootService.test.ts > boot service install > pauses only this home's running service for maintenance, even when it fails
+src/cloud/bootService.test.ts > boot service install > preserves a newer version that finishes updating during stop on linux
+src/cloud/bootService.test.ts > boot service install > puts the runtime an update installs on PATH through a symlinked T3 home
+src/cloud/bootService.test.ts > boot service install > queues an in-service restart without stopping the caller, even on handoff failure
+src/cloud/bootService.test.ts > boot service install > refuses an incompatible runtime before stopping or replacing the service
+src/cloud/bootService.test.ts > boot service install > reports failed prerequisite probes without installing: systemctl --user show-environment
+src/cloud/bootService.test.ts > boot service install > reports the installed version across launcher protocols on linux
+src/cloud/bootService.test.ts > boot service install > restart and install leave a service that serves another T3 home alone
+src/cloud/bootService.test.ts > boot service install > restarts without overwriting a pending remote update
+src/cloud/bootService.test.ts > boot service install > waits a bounded time for the user manager lingering starts when it starts after three probes
+src/cloud/pinnedRuntime.test.ts > prunePinnedRuntimes > removes only completed runtimes nothing references
+src/cloud/serviceLauncherClient.test.ts > self-update launchers > leaves unowned install files and PATH symlinks untouched after self-update
+src/cloud/serviceLauncherClient.test.ts > self-update launchers > updates custom install and PATH launchers, including versions older than fromVersion
+src/cloud/serviceLauncherClient.test.ts > waits for a protocol-3 launcher to commit, then moves owned launchers using a service spelling
+src/cloud/serviceLauncherClient.test.ts > waits for a protocol-3 launcher to commit, then moves owned launchers using a symlink to the service home
+src/cloud/userManagerOom.test.ts > leaves the slice alone when oomd is not told to kill
+src/cloud/userManagerOom.test.ts > mirrors the system manager's kill policy onto the user manager's root slice
+src/device/LocalDeviceHost.test.ts > configures supported emulator cameras for imagefile-capable SDK
+src/device/LocalDeviceHost.test.ts > configures supported emulator cameras for old SDK
+src/environment/ServerEnvironment.test.ts > ServerEnvironmentLive > publishes proven install ownership only for manually updated servers
+src/git/GitManager.test.ts > GitManager > createPullRequest opens a named head branch from the worktree it is checked out in
+src/guest/GuestShareService.test.ts > serves an image on the host only when an agent reply the guest sees shows it
+src/mcp/AgentMcpServers.test.ts > lists a server several agents share once, with each file
+src/mcp/toolkits/worktree/handlers.test.ts > t3_worktree_handoff from a Full access thread runs an approved layout command
+src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts > AntigravityAdapterV2 client file system > serves confined reads and leaves edits to the agent's diff tools
+src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts > AntigravityAdapterV2 workspace changes > reads the folders the policy adds until they change or are removed
+src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts > ClaudeAdapterV2 background wake turns > a model change after a Claude Code update > starts the new version, and only for the model change
+src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts > ClaudeAdapterV2 native fork > forks a session from its original directory after the workspace root changes
+src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts > OpenCode2 adapter > keeps turn and steer attachment paths w…
+src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts > OpenCode2 adapter > sends only existing supported images as…
+src/orchestration-v2/CheckpointRestoreSafety.test.ts > counts a task folder's repository worktrees as part of what a restore changes
+src/orchestration-v2/CheckpointRollbackService.taskFolder.test.ts > names the repositories a rewind could not restore: one whose baseline is lost
+src/orchestration-v2/CheckpointRollbackService.taskFolder.test.ts > rewinds a linked project folder's repositories to how each was before the turn
+src/orchestration-v2/ProviderTurnStartWorkspace.test.ts > only recreates missing worktrees one repository and branch deep inside the managed root
+src/orchestration-v2/ThreadLaunchService.test.ts > a thread started through a link below full access gets no worktree from a project's layout command
+src/orchestration-v2/ThreadLaunchService.test.ts > a worktree launch runs setup scripts and layout commands only with full-access permission
+src/orchestration-v2/ThreadLaunchService.test.ts > an agent's launch runs a project's approved layout command only when the thread that asked is in Full access
+src/orchestration-v2/ThreadLaunchService.test.ts > launches from stable with the fetched commit and remote PR base
+src/orchestration-v2/ThreadLaunchService.test.ts > launches from upstream/release with the fetched commit and remote PR base
+src/orchestration-v2/testkit/AcpRegistryReplayFixtures.integration.test.ts > ACP registry replay fixtures > runs acp_elicitation/acpRegistry through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/ClaudeReplayFixtures.integration.test.ts > Claude Agent SDK replay fixtures > runs command_output_streaming/claudeAgent through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs message_steering/pi through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs multi_turn/pi through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs pi_compaction/pi through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs pi_late_extension_output/pi through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs provider_thread_resume/pi through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs simple/pi through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs thread_rollback/pi through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs thread_rollback_after_stop/pi through OrchestratorV2 using deterministic replay
+src/orchestration-v2/testkit/PiReplayFixtures.integration.test.ts > Pi replay fixtures > runs turn_interrupt_mid_tool/pi through OrchestratorV2 using deterministic replay
+src/os-jank.test.ts > falls back to existing CLI dirs when probes return no PATH
+src/peer/handoff/HandoffGit.test.ts > handing a thread's git work to another checkout > fetches the base a bundle builds on, and refuses work over the size limit
+src/peer/handoff/HandoffGit.test.ts > handing a thread's git work to another checkout > resolves relative submodule URLs against the destination remote and suppresses configured hooks during submodule checkout
+src/peer/handoff/HandoffGit.test.ts > handing a thread's git work to another checkout > runs no repository hooks, and its undo keeps a branch someone moved since
+src/preview/PreviewBrowser.test.ts > PreviewBrowser > retains another version when installing 1.2.3
+src/preview/ServerBrowserContexts.test.ts > ServerBrowserContexts > clears a profile by closing its open context before deleting its storage
+src/preview/ServerBrowserContexts.test.ts > ServerBrowserContexts > keeps human profiles persistent without sharing their storage with agents
+src/process/agentScope.test.ts > AgentScope service > Force stop kills a thread's own scope but never a shared Codex scope (OOM policy false)
+src/process/agentScope.test.ts > AgentScope service > Force stop kills a thread's own scope but never a shared Codex scope (OOM policy true)
+src/process/agentScope.test.ts > AgentScope service > keeps shared Codex scopes running without attributing their OOM to the launch thread
+src/process/agentScope.test.ts > AgentScope service > stops leftover processes only in an active agent scope
+src/process/externalLauncher.test.ts > discovers and launches webstorm from a versioned macOS bundle
+src/process/externalLauncher.test.ts > falls back to the PowerShell reveal whe…
+src/process/externalLauncher.test.ts > keeps the PowerShell reveal when the re…
+src/project/AgentSessionScanner.test.ts > AgentSessionScanner > scan > folds linked git worktrees into their checkout and reports real origins
+src/project/worktreeContainer.test.ts > isWorktreeContainer > is true only for a folder of worktrees around metadata that is no checkout
+src/provider/CodexCliAuth.test.ts > completes ChatGPT browser sign-in on the matching login notification
+src/provider/CodexCliAuth.test.ts > explains how to enable device code sign-in when ChatGPT refuses it
+src/provider/CodexCliAuth.test.ts > logs out through Codex after stopping sessions
+src/provider/CodexCliAuth.test.ts > publishes the client callback step and cancel stops the Codex login
+src/provider/CodexCliAuth.test.ts > publishes the server callback step and cancel stops the Codex login
+src/provider/CodexCliAuth.test.ts > publishes the undefined callback step and cancel stops the Codex login
+src/provider/CodexCliAuth.test.ts > signs in with an API key without exposing it on failure
+src/provider/CodexInstallation.test.ts > does not install a cached update the manifest has since withdrawn
+src/provider/CodexInstallation.test.ts > downloads the pinned release when the local CLI is unsupported or broken: {"version":"0.155.9"}
+src/provider/CodexInstallation.test.ts > downloads the pinned release when the local CLI is unsupported or broken: {"version":"0.156.1","appServerFails":true}
+src/provider/CodexInstallation.test.ts > downloads the pinned release when the local CLI is unsupported or broken: {"version":"0.156.1","versionFails":true}
+src/provider/CodexInstallation.test.ts > installs the complete verified package in tools/codex/version and survives a restart
+src/provider/CodexInstallation.test.ts > keeps the managed install when an update fails its published checksum
+src/provider/CodexInstallation.test.ts > preserves the invoked name of script volta-shim launcher symlinks
+src/provider/CodexInstallation.test.ts > probes an installed Codex without the server's AppImage runtime
+src/provider/CodexInstallation.test.ts > protects active process leases and removes the runtime after release
+src/provider/CodexInstallation.test.ts > re-probes a npm bin symlink Codex after a restart only when its payload can change
+src/provider/CodexInstallation.test.ts > rechecks a cached local executable when the shared manifest policy changes
+src/provider/CodexInstallation.test.ts > rechecks compatibility after the local executable is replaced
+src/provider/CodexInstallation.test.ts > recognizes an installed Codex after a temporary local probe failure clears
+src/provider/CodexInstallation.test.ts > requires an update before running an older activated managed installation
+src/provider/CodexInstallation.test.ts > returns a managed install the manifest withdraws to the pinned release
+src/provider/CodexInstallation.test.ts > reuses installed Codex 0.156.0 without downloading or taking ownership of it
+src/provider/CodexInstallation.test.ts > updates a managed install to OpenAI's newest release and never downgrades it
+src/provider/CodexInstallation.test.ts > updates an older supported managed installation to the pinned release on startup
+src/provider/CodexManagedRuntime.test.ts > local Codex additional account shares home state without routing owned tokens through ambient CLI overrides
+src/provider/CodexManagedRuntime.test.ts > managed Codex additional account shares home state without routing owned tokens through ambient CLI overrides
+src/provider/Drivers/ClaudeExecutable.test.ts > claudeProgramReader > follows a bare command name through PATH
+src/provider/Drivers/ClaudeMaintenance.test.ts > ClaudeMaintenance > advertises the installable version for malformed feed
+src/provider/Drivers/ClaudeMaintenance.test.ts > ClaudeMaintenance > advertises the installable version for new native release
+src/provider/Drivers/ClaudeMaintenance.test.ts > ClaudeMaintenance > advertises the installable version for npm install
+src/provider/Drivers/ClaudeMaintenance.test.ts > ClaudeMaintenance > advertises the installable version for stable channel
+src/provider/Drivers/ClaudeMaintenance.test.ts > ClaudeMaintenance > advertises the installable version for unavailable feed
+src/provider/Drivers/ClaudeMaintenance.test.ts > ClaudeMaintenance > bounds stalled feed bodies and skips disabled update checks
+src/provider/Drivers/ClaudeSkills.test.ts > discoverClaudeSkills > merges plugin enablement and selects installs in native registry order
+src/provider/Drivers/CodexDriver.test.ts > CodexDriver > does not rewatch the Codex home when files inside it change
+src/provider/Drivers/CodexDriver.test.ts > CodexDriver > managed catalog keeps its account label and token together: during-probe
+src/provider/Drivers/CodexDriver.test.ts > CodexDriver > managed catalog keeps its account label and token together: unchanged
+src/provider/Drivers/CodexDriver.test.ts > CodexDriver > points a shadow home's bundled marketplace at the shadow CODEX_HOME
+src/provider/Drivers/CodexDriver.test.ts > CodexDriver > probes again once a missing Codex home is created and watched
+src/provider/Drivers/CodexDriver.test.ts > CodexDriver > probes again when auth.json in the Codex home changes
+src/provider/ProviderRegistry.test.ts > ProviderRegistry > ProviderRegistry.layer > re-probes when settings change the codex binaryPath
+src/provider/ProviderRegistry.test.ts > ProviderRegistry > ProviderRegistry.layer > rebuilds only instances missing their CLI when a refresh finds a new login-shell PATH
+src/provider/acp/AntigravityChildWork.test.ts > readAntigravityChildWork > detects unread high-priority inbox wakes and trailing waking SYSTEM_MESSAGE steps
+src/provider/acp/AntigravityChildWork.test.ts > readAntigravityChildWork > reads no transcript outside the child's own profile path
+src/resourceTelemetry/HostResources.test.ts > HostResources.layer > keeps T3 pressure readable while discovery mounts are pending or stalled
+src/review/ReviewService.test.ts > ReviewService > allows a project's tracked folders outside the project folder
+src/review/ReviewService.test.ts > ReviewService > allows previous custom worktree locations but never a filesystem root
+src/serverSettings.test.ts > publishes edits made before the restored settings watch is registered
+src/serverSettings.test.ts > server settings > saves through a symlinked settings file without replacing the link
+src/serviceLauncher.test.ts > service state persistence > adopts a legacy install record without rewriting it
+src/serviceLauncher.test.ts > service state persistence > backs up a delete database and restores its final state
+src/serviceLauncher.test.ts > service state persistence > backs up a wal database and restores its final state
+src/serviceLauncher.test.ts > service state persistence > backs up a wal-crash database and restores its final state
+src/serviceLauncher.test.ts > service state persistence > commits and repoints Task Scheduler only after the trial reports prepared
+src/serviceLauncher.test.ts > service state persistence > commits and repoints launchd only after the trial reports prepared
+src/serviceLauncher.test.ts > service state persistence > commits and repoints systemd after a protocol-3 local upgrade only after the trial reports prepared
+src/serviceLauncher.test.ts > service state persistence > holds its lock while it serves and stops the server over IPC, marker set
+src/serviceLauncher.test.ts > service state persistence > keeps a durable commit through unit failure and retries a failed reload on restart
+src/serviceLauncher.test.ts > service state persistence > keeps a pending update while owned and preserves the owner's writes after interrupted backup cleanup
+src/serviceLauncher.test.ts > service state persistence > keeps a pending update while owned and rolls a failed resumed trial back to the other owner's writes
+src/serviceLauncher.test.ts > service state persistence > recovers a rolled-back update with unit 1.0.0 and preserves an intentional downgrade
+src/serviceLauncher.test.ts > service state persistence > refuses a backup that cannot fit and leaves the server running
+src/serviceLauncher.test.ts > service state persistence > repoints the systemd unit the manager loads when environment.d moves XDG_CONFIG_HOME
+src/serviceLauncher.test.ts > service state persistence > restores the database when a migrating trial exits, with the database a dangling symlink
+src/serviceLauncher.test.ts > service state persistence > restores the database when a migrating trial exits, with the database a file
+src/serviceLauncher.test.ts > service state persistence > restores the database when a migrating trial exits, with the database a symlink
+src/serviceLauncher.test.ts > service state persistence > rolls back invalid trials with the startup environment
+src/serviceLauncher.test.ts > service state persistence > starts no trial when stopped during the pre-update backup
+src/serviceLauncher.test.ts > service state persistence > starts the installed runtime when the service state file is missing
+src/serviceLauncher.test.ts > service state persistence > waits for disk recovery during database probe error without losing the update lifecycle
+src/serviceLauncher.test.ts > service state persistence > waits for disk recovery during failed trial start without losing the update lifecycle
+src/serviceLauncher.test.ts > service state persistence > waits for disk recovery during home probe error without losing the update lifecycle
+src/serviceLauncher.test.ts > service state persistence > waits for disk recovery during log write fails without losing the update lifecycle
+src/serviceLauncher.test.ts > service state persistence > waits for disk recovery during pending update without losing the update lifecycle
+src/serviceLauncher.test.ts > service state persistence > waits for disk recovery during startup without losing the update lifecycle
+src/serviceLauncher.test.ts > service state persistence > waits for disk recovery during trial exit without losing the update lifecycle
+src/serviceLauncher.test.ts > service state persistence > waits for disk recovery during update handoff without losing the update lifecycle
+src/serviceLauncher.test.ts > service state persistence > waits without exiting and restarts once the other owner releases the T3 home
+src/speech/SpeechModelStore.test.ts > fetches a file from its own URL and keeps a repository subfolder out of the store
+src/storageCleanup.test.ts > deleted thread worktrees > removes a deleted No project thread's scratch folder
+src/storageCleanup.test.ts > finishes deleting a task folder after edits in the outer checkout are reverted
+src/storageCleanup.test.ts > keeps a merged task folder whose tracke…
+src/storageCleanup.test.ts > keeps a worktree holding an ignored nested bare
+src/storageCleanup.test.ts > keeps a worktree holding an ignored nested repository
+src/storageCleanup.test.ts > keeps a worktree holding an ignored nested uppercase
+src/storageCleanup.test.ts > keeps nested submodule files protected by the current keep rule
+src/storageCleanup.test.ts > keeps unpushed submodule history after checkout and deinitialization
+src/storageCleanup.test.ts > orphan worktree reports > on a git worktree's dev home, a custom worktrees folder ends kept
+src/storageCleanup.test.ts > orphan worktree reports > on an installed home, a custom worktrees folder ends removed
+src/storageCleanup.test.ts > orphan worktree reports > reports a linked orphan's size without removing its files (annexed)
+src/storageCleanup.test.ts > orphan worktree reports > reports a linked orphan's size without removing its files (direct)
+src/storageCleanup.test.ts > orphan worktree reports > reports a linked orphan's size without removing its files (nested)
+src/storageCleanup.test.ts > orphan worktree reports > uses the worktree-path index and tolerates malformed payloads
+src/storageCleanup.test.ts > removes a merged task folder whose outer repository records a tracked folder as a gitlink
+src/storageCleanup.test.ts > removes a task folder's clean worktrees and keeps the one with uncommitted work
+src/storageCleanup.test.ts > removes clean submodules recursively, including deinitialized repositories
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > applies "any-local-files"
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > applies "tracked-changes"
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > applies "uncommitted-changes"
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > automatically removes an eligible archived thread checkout
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > does not measure a worktree kept for an open provider session
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > keeps a thread's worktree folder that lost its .git link
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > keeps a worktree protected by a missing project root (before-check, symlinked parent spelling)
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > keeps a worktree protected by a missing project root (while-measuring, symlinked parent spelling)
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > keeps an idle No project thread's scratch folder with a Git repository in a subfolder
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > keeps an idle No project thread's scratch folder with a scheduled task
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > keeps an idle No project thread's scratch folder with files under the default keep rule
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > removes a clean worktree past the byte-count entry limit while still catching nested repositories
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > removes an eligible worktree whose ignored files take over 30 seconds to walk
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > removes an idle No project thread's scratch folder past the retention
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > reports submodule inspection truncation cleanly instead of throwing on output overflow
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > rotated logs behind a symlinked home are removed
+src/storageCleanup.test.ts > storage cleanup reports and local file policies > rotated logs behind a symlinked logs folder are kept
+src/textGeneration/CodexTextGeneration.test.ts > CodexTextGeneration > passes Codex a canonical output path when the temp directory is a symlink
+src/usage/UsageService.test.ts > UsageService > answers cold provisional reads from the persisted summary snapshot, omits secrets from its cache key, and invalidates it when rates change
+src/vcs/GitVcsDriver.test.ts > checkpoint bulk staging cleans operation-owned packs after interrupt and can retry
+src/vcs/GitVcsDriver.test.ts > checkpoint bulk staging cleans operation-owned packs after success and can retry
+src/vcs/GitVcsDriver.test.ts > checkpoint bulk staging cleans operation-owned packs after timeout and can retry
+src/vcs/GitVcsDriver.test.ts > lists the fetch and push URLs of a partial clone remote ({"fetchUrl":"https://github.com/pingdotgg/t3code.git","pushUrl":"git@github.com:octocat/t3code.git","lineEnding":"\n"})
+src/vcs/GitVcsDriver.test.ts > restores empty checkpoints without changing paths outside the workspace
+src/vcs/GitVcsDriverCore.test.ts > GitVcsDriver core integration > commit context > keeps other files conflicted through a selected-file commit
+src/vcs/GitVcsDriverCore.test.ts > GitVcsDriver core integration > commit context > rejects selected-file merge commits without mutation (nested, conflict: true, utf8)
+src/vcs/GitVcsDriverCore.test.ts > GitVcsDriver core integration > repository status > commits selected files from a nested project directory
+src/vcs/GitVcsDriverCore.test.ts > GitVcsDriver core integration > structured errors > names a refused key rather than an unreachable remote
+src/vcs/GitVcsDriverCore.test.ts > GitVcsDriver core integration > structured errors > names an untrusted host key rather than an unreachable remote
+src/vcs/GitVcsDriverCore.test.ts > GitVcsDriver core integration > worktree operations > refuses to remove a worktree through a repository that does not own it
+src/vcs/GitVcsDriverCore.test.ts > GitVcsDriver core integration > worktree operations > removes its worktree and branch when cancelled before the claim (linked)
+src/vcs/GitVcsDriverCore.test.ts > GitVcsDriver core integration > worktree operations > removes its worktree and branch when cancelled before the claim (main)
+src/vcs/GitVcsDriverCore.test.ts > pullCurrentBranch > resolves a status waiter when Pull claims its queued fetch
+src/vcs/GitVcsDriverCore.test.ts > runs background Git in its own lane so user commands never queue behind it
+src/watchDirectoryReplacements.test.ts > reports a parent rename event for a replacement: true
+src/watchDirectoryReplacements.test.ts > reports a parent rename event for a same-mode chmod: false
+src/workflows/WorkflowRuntime.test.ts > a load that cannot find a helper counts it among the files it imports
+src/workflows/WorkflowRuntime.test.ts > every file in the folder defines workflows, and a saved file is verified before it runs
+src/workspace/TaskFolders.test.ts > adds a repository to an existing task folder on the thread's branch
+src/workspace/TaskFolders.test.ts > adopts the checkouts a project's own layout command makes, and runs its teardown
+src/workspace/TaskFolders.test.ts > deletes the branch it made when cancelled during a checkout hook
+src/workspace/TaskFolders.test.ts > keeps a checkout that gained work while its folder's remove command waited its turn
+src/workspace/TaskFolders.test.ts > keeps a repository git will not remove and removes the rest
+src/workspace/TaskFolders.test.ts > keeps a worktree while another project's folder lies inside it
+src/workspace/TaskFolders.test.ts > lays a plain wrapper out as links around its repositories' worktrees
+src/workspace/TaskFolders.test.ts > leaves a layout command unrun when its approval is withdrawn while it waits its turn
+src/workspace/TaskFolders.test.ts > leaves a project's layout commands out for a request that may not run them
+src/workspace/TaskFolders.test.ts > removes and restores a thread folder without layout commands nobody approved
+src/workspace/TaskFolders.test.ts > removes what a failed layout command checked out, and refuses a checkout it cannot own
+src/workspace/TaskFolders.test.ts > removes what it created when one repository fails
+src/workspace/TaskFolders.test.ts > runs a project's layout command only once its exact text is approved
+src/workspace/TaskFolders.test.ts > runs the layout command of a project that tracks no other repository, linked worktree=false
+src/workspace/WorkspaceFolders.test.ts > WorkspaceFolders > finds the repositories inside a project folder from disk each time
+src/workspace/WorkspaceFolders.test.ts > WorkspaceFolders > gives a task folder thread its worktrees, never the checkouts they came from
+src/workspace/WorkspaceFolders.test.ts > WorkspaceFolders > reports each tracked folder's state and grants a thread the ones outside
+src/workspace/WorkspaceFolders.test.ts > WorkspaceFolders > scans child repositories and the folders a code-workspace file lists
+src/ws.test.ts > getWorktreeThreadIds finds a thread that stores a symlink alias of the worktree

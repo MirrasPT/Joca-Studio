@@ -1,0 +1,28 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { Argument, Command } from "effect/cli";
+
+/** Single-executable builds lack Node, so they use this subcommand instead of claudeHistoryWorker.mjs. */
+export const claudeHistoryCommand = Command.make("__claude-history", {
+  method: Argument.String("method"),
+  sessionId: Argument.String("session-id"),
+  options: Argument.String("options").pipe(Argument.optional),
+  sdkDirectory: Argument.String("sdk-directory").pipe(Argument.optional),
+}).pipe(
+  Command.unlisted,
+  Command.withHandler(({ method, sessionId, options, sdkDirectory }) =>
+    // Two effects, so an interrupt during the import never starts the worker.
+    Effect.promise(() => import("../claudeHistoryWorker.ts")).pipe(
+      Effect.flatMap(({ runClaudeHistoryWorker }) =>
+        Effect.promise(() =>
+          runClaudeHistoryWorker(
+            method,
+            sessionId,
+            Option.getOrUndefined(options),
+            Option.getOrUndefined(sdkDirectory),
+          ),
+        ),
+      ),
+    ),
+  ),
+);

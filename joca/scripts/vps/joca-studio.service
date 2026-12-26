@@ -1,0 +1,22 @@
+[Unit]
+Description=Joca Studio (VPS, rede privada)
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target wg-quick@wg0.service
+
+[Service]
+User=joca-studio
+Group=joca-studio
+WorkingDirectory=/home/joca-studio
+Environment=PATH=/home/joca-studio/.local/node/bin:/home/joca-studio/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=T3CODE_TELEMETRY_ENABLED=false
+# Tokens dos fornecedores (ex.: CLAUDE_CODE_OAUTH_TOKEN), ficheiro 0600; o «-» deixa arrancar sem ele.
+EnvironmentFile=-/home/joca-studio/.config/joca-studio/segredos.env
+ExecStart=/home/joca-studio/.local/node/bin/node /home/joca-studio/joca-studio/apps/server/dist/bin.mjs serve --host @JS_HOST@ --port @JS_PORT@ --base-dir /home/joca-studio/.joca-studio
+Restart=always
+RestartSec=5
+# Os agentes precisam de sudo (com a palavra-passe do dono) para mexer no sistema:
+# por isso NÃO se usa NoNewPrivileges nem ProtectSystem aqui. A proteção é a palavra-passe.
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

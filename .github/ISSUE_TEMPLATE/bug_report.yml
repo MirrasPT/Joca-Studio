@@ -1,0 +1,41 @@
+name: Bug report
+description: Something is broken, crashes or behaves badly.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One problem per issue. Issues are public: never paste passwords, tokens, keys, pairing links,
+        conversations or other people's data. For a security problem, do not open an issue: use
+        **Report a vulnerability** in the Security tab.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The Joca Studio version, or the commit.
+    validations:
+      required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: Where
+      description: Operating system, desktop app, web, server or phone, and the agent and model if they matter.
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Logs or screenshots
+      description: Only the relevant part, with private data removed.

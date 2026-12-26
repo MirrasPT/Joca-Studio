@@ -1,0 +1,108 @@
+/* Joca Studio — U7: olho da linha ativa (ver OlhoAtividade.tsx).
+   Geometria do símbolo (viewBox 20×11, joca-eye.js:8-11) à largura dos ícones vizinhos (size-4 = 1rem);
+   estado «thinking» do joca-eye.js (pupila r1,5 em órbita 2,0×0,55 a cada 3,4 s) e piscar de 165 ms.
+   Só `transform` em elementos HTML; ritmo em degraus como o brilho do T3 (index.css, live-activity-focus).
+   O estado de animação vem de `observeVisibleAnimation` na linha (fora do ecrã, janela escondida,
+   prefers-reduced-motion → parado). */
+
+[data-joca-olho] {
+  display: none;
+}
+
+html[data-theme-id="joca"] [data-joca-olho-t3] {
+  display: none;
+}
+
+html[data-theme-id="joca"] [data-joca-olho] {
+  --u: calc(1rem / 20);
+  display: block;
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 11);
+  color: var(--joca-accent);
+}
+
+[data-joca-olho-pestanejar] {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: joca-olho-pestanejar 4.6s linear infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+}
+
+[data-joca-olho-pestanejar] > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+[data-joca-olho-pupila] {
+  position: absolute;
+  left: calc(var(--u) * 8.5);
+  top: calc(var(--u) * 4);
+  width: calc(var(--u) * 3);
+  height: calc(var(--u) * 3);
+  border-radius: 50%;
+  background: currentColor;
+  animation: joca-olho-orbita 3.4s steps(5) infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-joca-olho-pestanejar],
+  [data-joca-olho-pupila] {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-joca-olho-pupila] {
+    background: CanvasText;
+  }
+}
+
+/* Fecha em 65 ms, fica 15 ms, abre em 85 ms (joca-eye.js `_lid`), uma vez por ciclo. */
+@keyframes joca-olho-pestanejar {
+  0%,
+  96.4% {
+    transform: scaleY(1);
+  }
+  97.8%,
+  98.2% {
+    transform: scaleY(0.1);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes joca-olho-orbita {
+  0%,
+  100% {
+    transform: translate(calc(var(--u) * 2), 0);
+  }
+  12.5% {
+    transform: translate(calc(var(--u) * 1.414), calc(var(--u) * 0.389));
+  }
+  25% {
+    transform: translate(0, calc(var(--u) * 0.55));
+  }
+  37.5% {
+    transform: translate(calc(var(--u) * -1.414), calc(var(--u) * 0.389));
+  }
+  50% {
+    transform: translate(calc(var(--u) * -2), 0);
+  }
+  62.5% {
+    transform: translate(calc(var(--u) * -1.414), calc(var(--u) * -0.389));
+  }
+  75% {
+    transform: translate(0, calc(var(--u) * -0.55));
+  }
+  87.5% {
+    transform: translate(calc(var(--u) * 1.414), calc(var(--u) * -0.389));
+  }
+}

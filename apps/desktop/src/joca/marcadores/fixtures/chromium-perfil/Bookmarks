@@ -1,0 +1,77 @@
+{
+  "checksum": "00000000000000000000000000000000",
+  "roots": {
+    "bookmark_bar": {
+      "children": [
+        {
+          "date_added": "13370000000000000",
+          "date_last_used": "0",
+          "guid": "aaaaaaaa-0000-4000-8000-000000000001",
+          "id": "5",
+          "name": "Example",
+          "type": "url",
+          "url": "https://example.com/"
+        },
+        {
+          "children": [
+            {
+              "date_added": "13370000000000001",
+              "date_last_used": "0",
+              "guid": "aaaaaaaa-0000-4000-8000-000000000003",
+              "id": "7",
+              "name": "Docs",
+              "type": "url",
+              "url": "https://example.org/docs"
+            },
+            { "id": "8", "name": "Broken", "type": "url" }
+          ],
+          "date_added": "13370000000000002",
+          "date_last_used": "0",
+          "date_modified": "13370000000000003",
+          "guid": "aaaaaaaa-0000-4000-8000-000000000002",
+          "id": "6",
+          "name": "Work",
+          "type": "folder"
+        }
+      ],
+      "date_added": "13370000000000000",
+      "date_last_used": "0",
+      "date_modified": "0",
+      "guid": "0bc5d13f-2cba-5d74-951f-3f233fe6c908",
+      "id": "1",
+      "name": "Bookmarks bar",
+      "type": "folder"
+    },
+    "other": {
+      "children": [
+        {
+          "date_added": "13370000000000004",
+          "date_last_used": "0",
+          "guid": "aaaaaaaa-0000-4000-8000-000000000004",
+          "id": "9",
+          "name": "Later",
+          "type": "url",
+          "url": "https://example.net/later"
+        }
+      ],
+      "date_added": "13370000000000000",
+      "date_last_used": "0",
+      "date_modified": "0",
+      "guid": "82b081ec-3dd3-529c-8475-ab6c344590dd",
+      "id": "2",
+      "name": "Other bookmarks",
+      "type": "folder"
+    },
+    "synced": {
+      "children": [],
+      "date_added": "13370000000000000",
+      "date_last_used": "0",
+      "date_modified": "0",
+      "guid": "4cf2e351-0e85-532b-bb37-df045d8f8d0f",
+      "id": "3",
+      "name": "Mobile bookmarks",
+      "type": "folder"
+    }
+  },
+  "version": 1
+}

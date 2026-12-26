@@ -1,0 +1,141 @@
+import { it as effectIt } from "@effect/vitest";
+import {
+  DEFAULT_BROWSER_PROFILE_ID,
+  INCOGNITO_BROWSER_PROFILE_ID,
+  PreviewCaptureFailure,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import * as PreviewManager from "../../preview/Manager.ts";
+import * as PreviewIpc from "./preview.ts";
+import * as DesktopIpc from "../DesktopIpc.ts";
+import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
+
+const { fromPartition } = vi.hoisted(() => ({
+  fromPartition: vi.fn(() => {
+    throw new Error("Session can only be received when app is ready");
+  }),
+}));
+
+vi.mock("electron", () => ({
+  BrowserWindow: {
+    getAllWindows: vi.fn(() => []),
+  },
+  session: {
+    fromPartition,
+  },
+  webContents: {
+    fromId: vi.fn(() => null),
+  },
+}));
+
+const decodeCaptureFailure = Schema.decodeUnknownEffect(PreviewCaptureFailure);
+
+describe("preview IPC methods", () => {
+  const invokeCapture = (
+    method: typeof PreviewIpc.startRecording | typeof PreviewIpc.captureScreenshot,
+    manager: Partial<PreviewManager.PreviewManager["Service"]>,
+  ) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let listener: DesktopIpc.DesktopIpcHandleListener | undefined;
+        const ipc = DesktopIpc.make(
+          {
+            removeHandler: vi.fn(),
+            handle: (_channel, registered) => {
+              listener = registered;
+            },
+            removeAllListeners: vi.fn(),
+            on: vi.fn(),
+          },
+          () => Effect.succeed(true),
+        );
+        yield* ipc.handle(method);
+        return yield* Effect.promise(async () =>
+          structuredClone(await listener!({ sender: { id: 7 } }, { tabId: "capture-tab" })),
+        );
+      }).pipe(
+        Effect.provideService(
+          PreviewManager.PreviewManager,
+          manager as PreviewManager.PreviewManager["Service"],
+        ),
+        Effect.provideService(DesktopClientSettings.DesktopClientSettings, {
+          get: Effect.succeedNone,
+          set: (settings) => Effect.succeed(settings),
+        }),
+      ),
+    );
+
+  effectIt.effect.each([
+    {
+      cause: new Error("Current display surface not available for capture"),
+      reason: "capture-unavailable",
+      guidance: ["target tab", "unlocked", "display is on", "window is restored"],
+    },
+  ])(
+    "transports a safe $reason screenshot diagnostic through registered IPC",
+    ({ cause, reason, guidance }) =>
+      Effect.gen(function* () {
+        const result = yield* invokeCapture(PreviewIpc.captureScreenshot, {
+          captureScreenshot: (tabId) =>
+            Effect.fail(
+              new PreviewManager.PreviewOperationError({
+                operation: "captureScreenshot.capturePage",
+                tabId,
+                artifactPath: "/private/capture.png",
+                cause,
+              }),
+            ),
+        });
+        expect(result).toEqual({
+          _tag: "PreviewCaptureFailure",
+          reason,
+          stage: "capture-page",
+        });
+        const failure = yield* decodeCaptureFailure(result);
+        for (const phrase of guidance) expect(failure.message).toContain(phrase);
+      }),
+  );
+
+  beforeEach(() => {
+    fromPartition.mockClear();
+  });
+
+  // JOCA: U3 — o perfil por omissão é o «Pessoal», o mesmo em todos os ambientes.
+  it("shares the Pessoal default partition scope across environments and keeps incognito ephemeral", () => {
+    expect(PreviewIpc.resolvePartitionScope("environment::legacy", undefined)).toEqual({
+      scope: "joca:pessoal",
+      persistent: true,
+    });
+    expect(
+      PreviewIpc.resolvePartitionScope("environment::other", DEFAULT_BROWSER_PROFILE_ID),
+    ).toEqual({ scope: "joca:pessoal", persistent: true });
+    expect(
+      PreviewIpc.resolvePartitionScope("environment::legacy", INCOGNITO_BROWSER_PROFILE_ID),
+    ).toEqual({
+      scope: '["environment::legacy","incognito"]',
+      persistent: false,
+      namespace: "profile",
+    });
+  });
+
+  // JOCA: U3 — a session has one loopback route, so another machine's tabs can't share the Pessoal one.
+  it("gives a tunnelled environment its own default partition scope", () => {
+    expect(PreviewIpc.resolvePartitionScope("environment::mac", undefined, true)).toEqual({
+      scope: "environment::mac",
+      persistent: true,
+    });
+    expect(
+      PreviewIpc.resolvePartitionScope("environment::mac", DEFAULT_BROWSER_PROFILE_ID, true),
+    ).toEqual({ scope: "environment::mac", persistent: true });
+    expect(
+      PreviewIpc.resolvePartitionScope("environment::mac", INCOGNITO_BROWSER_PROFILE_ID, true),
+    ).toEqual({
+      scope: '["environment::mac","incognito"]',
+      persistent: false,
+      namespace: "profile",
+    });
+  });
+});

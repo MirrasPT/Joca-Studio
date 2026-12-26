@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Joca Studio (VOZ-PAUSA): o foco de áudio não precisa de permissões. -->
+</manifest>

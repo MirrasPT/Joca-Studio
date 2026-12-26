@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JOCA: ROT — botões e canal das notificações dos avisos do JOCA (JocaAvisos.kt). -->
+<resources>
+  <string name="joca_avisos_aprovar">Aprovar</string>
+  <string name="joca_avisos_recusar">Recusar</string>
+  <string name="joca_avisos_canal">Avisos do JOCA</string>
+  <string name="joca_avisos_so_desta_vez">Só desta vez</string>
+  <string name="joca_avisos_para_sempre">Para sempre</string>
+  <string name="joca_avisos_nao">Não</string>
+  <string name="joca_avisos_correr_agora">Correr agora</string>
+  <string name="joca_avisos_nao_correr">Não correr</string>
+  <string name="joca_avisos_parar">Parar</string>
+  <string name="joca_avisos_continuar">Deixar continuar</string>
+  <string name="joca_avisos_parar_espera">Parar de esperar</string>
+  <string name="joca_avisos_canal_alarmes">Alarmes do JOCA</string>
+</resources>

@@ -1,0 +1,2 @@
+frase-curta.mp3: «Abre o projeto.», dita pela voz local Tiny Voca PT-PT 2.1, voz M02 (José Rui, Apache-2.0),
+com a velocidade 1. Gerada a 2026-12-24.

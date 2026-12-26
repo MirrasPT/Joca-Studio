@@ -1,0 +1,216 @@
+import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import { AsyncResult, Atom } from "effect/reactivity";
+
+// JOCA: ARQ-P
+import { aplicarPedidosDeArquivo, type PedidoDeArquivo } from "./jocaArquivoPendente.ts";
+import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
+import * as EnvironmentShells from "./environmentShells.ts";
+import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./environmentShells.ts";
+
+export interface EnvironmentShellSummary {
+  readonly hasSnapshot: boolean;
+  readonly hasSynchronizingShell: boolean;
+  readonly firstError: string | null;
+}
+
+const EMPTY_ENVIRONMENT_SHELL_SUMMARY: EnvironmentShellSummary = Object.freeze({
+  hasSnapshot: false,
+  hasSynchronizingShell: false,
+  firstError: null,
+});
+
+const EMPTY_SERVER_CONFIGS: ReadonlyMap<EnvironmentId, ServerConfig> = new Map();
+
+function shellSummariesEqual(
+  left: EnvironmentShellSummary,
+  right: EnvironmentShellSummary,
+): boolean {
+  return (
+    left.hasSnapshot === right.hasSnapshot &&
+    left.hasSynchronizingShell === right.hasSynchronizingShell &&
+    left.firstError === right.firstError
+  );
+}
+
+function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
+  if (left.size !== right.size) {
+    return false;
+  }
+  for (const [key, value] of left) {
+    if (right.get(key) !== value) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function createEnvironmentShellSummaryAtom(input: {
+  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
+  readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
+  /** `createWorkspaceConnectionAtoms`'s machines that the workspace does not wait for. */
+  readonly leftOutEnvironmentIdsAtom: Atom.Atom<ReadonlySet<EnvironmentId>>;
+}) {
+  let previousSummary = EMPTY_ENVIRONMENT_SHELL_SUMMARY;
+  return Atom.make((get) => {
+    let hasSnapshot = false;
+    let hasSynchronizingShell = false;
+    let firstError: string | null = null;
+
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      const state = get(input.shellStateValueAtom(environmentId));
+      // Each retry leaves the shell synchronizing. A machine the workspace leaves out is not
+      // waited for; its cached rows still count.
+      if (!get(input.leftOutEnvironmentIdsAtom).has(environmentId)) {
+        hasSynchronizingShell ||= state.status === "synchronizing";
+        if (firstError === null) {
+          firstError = Option.getOrNull(state.error)?.message ?? null;
+        }
+      }
+      if (Option.isNone(state.snapshot)) {
+        continue;
+      }
+      hasSnapshot = true;
+    }
+
+    const next: EnvironmentShellSummary = {
+      hasSnapshot,
+      hasSynchronizingShell,
+      firstError,
+    };
+    if (shellSummariesEqual(previousSummary, next)) {
+      return previousSummary;
+    }
+    previousSummary = next;
+    return previousSummary;
+  }).pipe(Atom.withLabel("environment-shell-summary"));
+}
+
+/** How many chats the lists leave out, across the machines that are on, because they cannot be read. */
+export function createUnreadableThreadsAtom(input: {
+  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
+  readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
+}) {
+  return Atom.make((get) => {
+    let total = 0;
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      const snapshot = Option.getOrNull(get(input.shellStateValueAtom(environmentId)).snapshot);
+      total += snapshot?.unreadableThreads ?? 0;
+    }
+    return total;
+  }).pipe(Atom.withLabel("environment-unreadable-threads"));
+}
+
+export function createEnvironmentServerConfigsAtom(input: {
+  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
+  readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+}) {
+  let previousServerConfigs = EMPTY_SERVER_CONFIGS;
+  return Atom.make((get) => {
+    const next = new Map<EnvironmentId, ServerConfig>();
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      const config = get(input.serverConfigValueAtom(environmentId));
+      if (config !== null) {
+        next.set(environmentId, config);
+      }
+    }
+    if (mapsEqual(previousServerConfigs, next)) {
+      return previousServerConfigs;
+    }
+    previousServerConfigs = next;
+    return previousServerConfigs;
+  }).pipe(Atom.withLabel("environment-server-configs"));
+}
+
+/**
+ * Every shell push replaces the state, so views that gate on load progress read these
+ * primitives instead and stay put while threads stream.
+ */
+function createEnvironmentShellProgressAtoms(
+  stateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>,
+) {
+  return {
+    statusAtom: Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get) => get(stateValueAtom(environmentId)).status).pipe(
+        Atom.withLabel(`environment-shell-status:${environmentId}`),
+      ),
+    ),
+    hasSnapshotAtom: Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get) => Option.isSome(get(stateValueAtom(environmentId)).snapshot)).pipe(
+        Atom.withLabel(`environment-shell-has-snapshot:${environmentId}`),
+      ),
+    ),
+  };
+}
+
+export function createEnvironmentShellAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentShells.EnvironmentShells | R, E>,
+  // JOCA: ARQ-P
+  options?: {
+    readonly pedidosDeArquivoAtom?: (
+      environmentId: EnvironmentId,
+    ) => Atom.Atom<ReadonlyArray<PedidoDeArquivo>>;
+  },
+) {
+  const serverStateAtom = Atom.family((environmentId: EnvironmentId) =>
+    runtime.atom(
+      Stream.unwrap(
+        Effect.map(EnvironmentShells.EnvironmentShells, (shells) => shells.changes(environmentId)),
+      ),
+      {
+        initialValue: EMPTY_SHELL_STATE,
+      },
+    ),
+  );
+  // JOCA: ARQ-P — os pedidos de arquivo por aplicar ficam por cima do que a máquina enviou.
+  const pedidosDeArquivoAtom = options?.pedidosDeArquivoAtom;
+  const stateAtom =
+    pedidosDeArquivoAtom === undefined
+      ? serverStateAtom
+      : Atom.family((environmentId: EnvironmentId) =>
+          Atom.make((get) => {
+            const state = get(serverStateAtom(environmentId));
+            const pedidos = get(pedidosDeArquivoAtom(environmentId));
+            return pedidos.length === 0
+              ? state
+              : AsyncResult.map(state, (value) => aplicarPedidosDeArquivo(value, pedidos));
+          }).pipe(Atom.withLabel(`environment-shell-state-with-archive-requests:${environmentId}`)),
+        );
+
+  const stateValueAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      AsyncResult.getOrElse(get(stateAtom(environmentId)), () => EMPTY_SHELL_STATE),
+    ).pipe(Atom.withLabel(`environment-shell-state-value:${environmentId}`)),
+  );
+
+  const { statusAtom, hasSnapshotAtom } = createEnvironmentShellProgressAtoms(stateValueAtom);
+
+  return {
+    stateAtom,
+    stateValueAtom,
+    commandHistoryAtom: Atom.family((id: EnvironmentId) =>
+      Atom.make((get) => get(stateValueAtom(id)).commandHistory),
+    ),
+    statusAtom,
+    hasSnapshotAtom,
+  };
+}
+
+export {
+  EMPTY_SHELL_STATE,
+  type EnvironmentShellState,
+  type EnvironmentShellStatus,
+  type ShellCommandReceipt,
+  shellSnapshotSequence,
+  ShellSyncError,
+} from "./environmentShells.ts";
+export * as EnvironmentShells from "./environmentShells.ts";
+export * from "./models.ts";
+export * from "./shellCommands.ts";
+export * from "./shellReducer.ts";
+export * from "./shellPullRequests.ts";
+export * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
+export * from "./snapshots.ts";
+export * from "./steadyShells.ts";

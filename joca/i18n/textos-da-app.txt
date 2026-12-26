@@ -1,0 +1,123 @@
+# Sítios da web que mostram um valor com nome de conteúdo, mas cujo texto é da app.
+# Um sítio novo entra aqui se o texto for da app; se for da pessoa, marca-se com data-joca-sem-traducao.
+components/ConfirmDialogHost.tsx <AlertDialogTitle> copy.title
+components/DevReplayHost.tsx <Button> scenario.name
+components/GitActionsControl.tsx <DialogTitle> pendingDefaultBranchActionCopy?.title
+components/PageEmptyState.tsx <h2> title
+components/PageEmptyState.tsx <h3> title
+components/PageEmptyState.tsx <span> title
+components/RightPanelTabs.tsx <div> content
+components/ThreadStatusIndicators.tsx <span> presentation.text
+components/auth/ConnectAgentSurface.tsx <StandalonePageHeader> title
+components/chat/ComposerBannerStack.tsx <NoticeText> item.title
+components/chat/ComposerCodeBlockLanguagePicker.tsx <span> entry.label
+components/chat/ComposerControlsBar.tsx <div> def.content
+components/chat/ComposerModelEffort.tsx <SharedTooltipTrigger> content
+components/chat/ComposerModelEffort.tsx <button> content
+components/chat/LinkedThreadPane.tsx <AlertTitle> failure.title
+components/chat/MessagesTimeline.tsx <div> row.title
+components/chat/MessagesTimeline.tsx <span> content
+components/chat/QueuedRunsControl.tsx <Button> title
+components/chat/QueuedRunsControl.tsx <SharedTooltipTrigger> title
+components/chat/ThreadActivityBanners.tsx <PopoverTrigger> presentation.title
+components/chat/ThreadDetailsSection.tsx <h3> title
+components/chat/ThreadDetailsSection.tsx <section> title
+components/chat/ThreadFindBar.tsx <span> announcement.text
+components/chat/VoiceInputErrorPill.tsx <Button> action.text
+components/device/DeviceToolsPanel.tsx <h3> props.title
+components/onboarding/WelcomeAgentSetup.tsx <Button> method.name
+components/onboarding/WelcomePage.tsx <h2> title
+components/onboarding/WelcomePage.tsx <p> note
+components/permissions/PermissionChecklist.tsx <p> permission.title
+components/promptLinks/HostedPromptLinkLanding.tsx <StandalonePageHeader> title
+components/promptLinks/NewThreadLinkView.tsx <EmptyTitle> title
+components/pullRequest/PullRequestCodeTab.tsx <div> body
+components/pullRequest/PullRequestDetailLayout.tsx <PullRequestMetaLine> author
+components/pullRequest/PullRequestDetailLayout.tsx <div> title
+components/pullRequest/PullRequestDiffUnavailableState.tsx <EmptyTitle> title
+components/pullRequest/PullRequestSummaryTab.tsx <section> title
+components/pullRequest/PullRequestSummaryTab.tsx <span> title
+components/pullRequest/PullRequestTimelineTab.tsx <span> event.title
+components/pullRequest/PullRequestsUnavailableState.tsx <EmptyTitle> title
+components/settings/AddEnvironmentDialog.tsx <span> input.title
+components/settings/EnvironmentsMapDetails.tsx <h4> title
+components/settings/EnvironmentsMapDetails.tsx <span> savedBackendStatus(environment, m).text
+components/settings/FoldedSettingsSection.tsx <CollapsibleTrigger> title
+components/settings/FoldedSettingsSection.tsx <span> title
+components/settings/IssueTrackerSettings.tsx <span> failure.text
+components/settings/LinkMachineSelect.tsx <AlertTitle> notice.title
+components/settings/LinkedEnvironmentsSettings.tsx <SettingsSection> search.title
+components/settings/LoadBalancingSettings.tsx <FoldedSettingsSection> title
+components/settings/ProviderAuthenticationSection.tsx <SelectItem> method.name
+components/settings/ProviderAuthenticationSection.tsx <SelectValue> auth?.methods?.find((method) => method.id === methodId)?.name
+components/settings/ProviderInstanceCard.tsx <PopoverPopup> versionAdvisory.title
+components/settings/ProviderInstanceCard.tsx <SharedTooltipTrigger> versionAdvisory.title
+components/settings/ProviderInstanceCard.tsx <p> versionAdvisory.title
+components/settings/ProviderSettingsPanel.tsx <EmptyDescription> connectionStatusTitle(environment.connection, m)
+components/settings/PullRequestRoutingSettings.tsx <FoldedSettingsSection> title
+components/settings/SavedEnvironmentRows.tsx <TooltipTrigger> status.text
+components/settings/ScheduledTasksSettings.tsx <Label> title
+components/settings/ScheduledTasksSettings.tsx <p> note
+components/settings/ScheduledTasksSettings.tsx <span> connectionStatusTitle(environment.connection, messages)
+components/settings/SecretProviderDialog.tsx <p> issues.name
+components/settings/SettingsPanels.tsx <SettingsRow> setting("days-before-auto-settle").title
+components/settings/SnapShotSetupDialog.tsx <h3> accessCopy.title
+components/settings/SourceControlSettings.tsx <SettingsSection> title
+components/settings/ThemeSettings.tsx <h3> setting("color-scheme").title
+components/settings/ThemeSettings.tsx <h3> setting("theme").title
+components/settings/ToolsSettingsPanel.tsx <SettingsSection> title
+components/settings/TypographySettings.tsx <SettingsRow> title
+components/settings/VoiceSettingsPanel.tsx <SettingsSearchTarget> props.title
+components/settings/VoiceSettingsPanel.tsx <h3> props.title
+components/settings/settingsLayout.tsx <h2> title
+components/settings/settingsLayout.tsx <h3> title
+components/sidebar/SidebarProviderUpdatePill.tsx <span> displayedView.title
+components/sidebar/SidebarThreadHostPressure.tsx <TriangleAlertIcon> note
+components/sidebar/SidebarThreadHostPressure.tsx <div> note
+components/sidebar/SidebarUpdatePill.tsx <button> idleTooltip?.title
+components/sidebar/SidebarUpdatePill.tsx <div> idleTooltip.title
+components/sidebar/SidebarUpdatePill.tsx <span> idleTooltip?.title
+components/sidebar/SidebarUpdateReleaseNotes.tsx <div> getDesktopUpdateCardTitle(state, m)
+components/sidebar/UpdateEverythingDialog.tsx <AlertDialogTitle> title
+components/sidebar/UpdateEverythingDialog.tsx <p> note
+components/ui/picker-row-content.tsx <span> title
+components/ui/qr-code.tsx <svg> title
+components/ui/standalone-page.tsx <h1> title
+components/ui/wizard.tsx <DialogTitle> title
+components/workflows/WorkflowDefinitionEditor.tsx <p> title
+components/workflows/WorkflowInbox.tsx <span> phase.text
+components/workflows/WorkflowRunFeed.tsx <li> item.body
+components/workflows/WorkflowsEmpty.tsx <EmptyTitle> title
+joca/assistente/DefinicaoProatividade.tsx <Switch> nome
+joca/assistente/DefinicaoProatividade.tsx <span> niveis[nivel].nome
+joca/assistente/DefinicaoProatividade.tsx <span> nome
+joca/assistente/SemAssistente.tsx <SettingsRow> title
+joca/assistente/memoria/PainelMemoria.tsx <div> alvoTitulo(props.file, messages)
+joca/assistente/memoria/PainelMemoria.tsx <h3> alvoTitulo(props.file, messages)
+joca/assistente/memoria/PainelMemoria.tsx <section> alvoTitulo(props.file, messages)
+joca/assistentes/CriarAssistente.tsx <p> problema.texto
+joca/assistentes/PaginaDoAssistente.tsx <EmptyDescription> texto(maquina)
+joca/assistentes/PaginaDoAssistente.tsx <p> texto
+joca/assistentes/PaginaDoAssistente.tsx <p> texto(maquina)
+joca/avisos/definicoes.tsx <label> nome
+joca/ecra/definicoes.tsx <SettingsRow> row.title
+joca/ficheiros/ExplorerDialogs.tsx <AlertDialogTitle> props.title
+joca/ficheiros/ExplorerDialogs.tsx <DialogTitle> props.title
+joca/ficheiros/ExplorerDialogs.tsx <Input> props.copy.name
+joca/ficheiros/ExplorerSidebar.tsx <button> props.note
+joca/ficheiros/ExplorerSidebar.tsx <div> props.name
+joca/ficheiros/ExplorerToolbar.tsx <Button> props.name
+joca/ficheiros/ExplorerToolbar.tsx <SharedTooltipTrigger> props.name
+joca/gasto/GastoDoAssistente.tsx <SettingsRow> planTitle(summary.plan, gt)
+joca/gasto/GastoDoAssistente.tsx <span> planTitle(plan, gt)
+joca/gasto/definicoes.tsx <SettingsRow> planTitle(summary.plan, gt)
+joca/inicio/Imagens.tsx <span> bot.nome
+joca/inicio/Imagens.tsx <span> item.name
+joca/inicio/PassosDeLigar.tsx <SettingsRow> exemplo.name
+joca/permissoes/CartaoDePermissao.tsx <p> title
+joca/permissoes/CartaoDePermissao.tsx <section> title
+joca/rotinas/VerificacaoDaTarefa.tsx <div> texto(gt`Address`, "url", { placeholder: "https://", type: "url" })
+joca/rotinas/VerificacaoDaTarefa.tsx <div> texto(gt`Stalled for (minutes)`, "stalledMinutes", { type: "number" })
+joca/temas/CriarTema.tsx <li> note
+joca/tradutor/definicoes.tsx <SelectTrigger> title
+joca/tradutor/definicoes.tsx <SettingsRow> title

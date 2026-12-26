@@ -1,0 +1,129 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  html,
+  body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+    user-select: none;
+  }
+  svg {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .halo {
+    fill: none;
+    stroke: #ffffff;
+    stroke-width: 7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .traco {
+    fill: none;
+    stroke: #ff4500;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .rotulo {
+    position: fixed;
+    box-sizing: border-box;
+    max-width: 280px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #ff4500;
+    color: #ffffff;
+    font:
+      600 13px/1.35 system-ui,
+      sans-serif;
+    overflow-wrap: anywhere;
+  }
+</style>
+<svg id="formas"></svg>
+<div id="rotulos"></div>
+<script>
+  const SVG = "http://www.w3.org/2000/svg";
+  const formas = document.getElementById("formas");
+  const rotulos = document.getElementById("rotulos");
+
+  function forma(nome, atributos, classe) {
+    const elemento = document.createElementNS(SVG, nome);
+    for (const chave in atributos) elemento.setAttribute(chave, atributos[chave]);
+    if (classe) elemento.setAttribute("class", classe);
+    formas.appendChild(elemento);
+    return elemento;
+  }
+  // Primeiro a branco e mais grosso, para se ver em cima de qualquer fundo.
+  function contornada(nome, atributos) {
+    forma(nome, atributos, "halo");
+    forma(nome, atributos, "traco");
+  }
+  // `janela`: a janela desenhada; a etiqueta fica por cima dela, e sempre dentro do ecrã.
+  function rotulo(texto, x, y, janela) {
+    const caixa = document.createElement("div");
+    caixa.className = "rotulo";
+    caixa.textContent = texto;
+    if (janela) caixa.style.maxWidth = Math.max(160, Math.min(280, janela.width)) + "px";
+    rotulos.appendChild(caixa);
+    const { width, height } = caixa.getBoundingClientRect();
+    if (janela) {
+      x = Math.max(janela.x, Math.min(x, janela.x + janela.width - width));
+      y = Math.max(janela.y, Math.min(y, janela.y + janela.height - height));
+    }
+    caixa.style.left = Math.max(4, Math.min(x, innerWidth - width - 4)) + "px";
+    caixa.style.top = Math.max(4, Math.min(y, innerHeight - height - 4)) + "px";
+  }
+
+  function mostrar(tracos) {
+    formas.textContent = "";
+    rotulos.textContent = "";
+    for (const { kind, pontos, nome, texto, janela } of tracos) {
+      const [a, b = a] = pontos;
+      const x = Math.min(a.x, b.x);
+      const y = Math.min(a.y, b.y);
+      const largura = Math.abs(b.x - a.x);
+      const altura = Math.abs(b.y - a.y);
+      const nota = texto === undefined ? undefined : nome + ": " + texto;
+      if (kind === "cursor") {
+        forma("path", {
+          d: `M${a.x} ${a.y}v18l5 -4.5l3.5 8l3.5 -1.6l-3.5 -7.8h7z`,
+          fill: "#ff4500",
+          stroke: "#ffffff",
+          "stroke-width": 1.5,
+          "stroke-linejoin": "round",
+        });
+        rotulo(nome, a.x + 14, a.y + 22);
+        continue;
+      }
+      if (kind === "box") contornada("rect", { x, y, width: largura, height: altura, rx: 6 });
+      if (kind === "circle") {
+        contornada("ellipse", {
+          cx: x + largura / 2,
+          cy: y + altura / 2,
+          rx: largura / 2,
+          ry: altura / 2,
+        });
+      }
+      if (kind === "arrow") {
+        const angulo = Math.atan2(b.y - a.y, b.x - a.x);
+        const ponta = (desvio) =>
+          `${b.x - 14 * Math.cos(angulo + desvio)} ${b.y - 14 * Math.sin(angulo + desvio)}`;
+        contornada("path", {
+          d: `M${a.x} ${a.y}L${b.x} ${b.y}M${ponta(0.45)}L${b.x} ${b.y}L${ponta(-0.45)}`,
+        });
+      }
+      if (nota !== undefined) {
+        if (kind === "note") rotulo(nota, a.x, a.y - 30, janela);
+        else if (kind === "arrow") rotulo(nota, a.x - 8, a.y - 30, janela);
+        else rotulo(nota, x, y - 30, janela);
+      }
+    }
+  }
+</script>

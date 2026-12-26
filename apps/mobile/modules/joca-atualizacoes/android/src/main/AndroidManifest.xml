@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Joca Studio (M-ATUAL): abrir o instalador do Android com o APK da versão nova. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- Joca Studio (ATUALIZAR): a app atualiza-se a si própria sem toque (Android 12+, PackageInstaller.SessionParams#setRequireUserAction). -->
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+</manifest>

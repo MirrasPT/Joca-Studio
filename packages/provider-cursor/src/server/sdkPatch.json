@@ -1,0 +1,155 @@
+{
+  "version": "1.5.5",
+  "files": {
+    "dist/bundled/index.js": {
+      "from": "2add6f3e5f4c999639cf09eac59887991e4a563b735c64d4f453c6629fa56d1c",
+      "to": "468d676278f405b1027cad96e191ecff82dd19d8091ef38eabc7e3cb3348dbac",
+      "insert": [
+        [
+          5393210,
+          "const __t3b=globalThis[Symbol.for(\"@cursor/sdk.backgroundShell\")];if(typeof __t3b===\"function\")try{__t3b({conversationId:e.conversationId,toolCallId:e.toolCallId,command:e.command,description:e.description,shell:r})===!0&&(r.__t3kept=!0)}catch{}"
+        ],
+        [
+          5393644,
+          "const __t3b=globalThis[Symbol.for(\"@cursor/sdk.backgroundShell\")];if(typeof __t3b===\"function\")try{__t3b({conversationId:e.conversationId,toolCallId:e.toolCallId,command:e.command,description:e.description,shell:t})===!0&&(t.__t3kept=!0)}catch{}"
+        ],
+        [5394557, "__t3kept||t."],
+        [6288801, ",allowParentRules:e.includeParentRules!==false"],
+        [
+          6292226,
+          "__t3ParentRules(roots) {\n  const windows = process.platform === \"win32\";\n  const parents = new Map();\n  const addParents = (root) => {\n    for (let dir = wLt(root); dir !== root; root = dir, dir = wLt(root)) {\n      parents.set(A4(dir, windows), dir);\n    }\n  };\n  roots.forEach(root => addParents(oWr(root)));\n  const ready = Promise.all(roots.map(root => Rgt(root, windows))).then(resolved => {\n    resolved.forEach(root => { if (root) addParents(oWr(root)); });\n  });\n  return async (file) => {\n    await ready;\n    const path = A4(oWr(file), windows);\n    for (const [parent, directory] of parents) {\n      const prefix = parent + \"/\";\n      if (!path.startsWith(prefix)) continue;\n      const rule = path.slice(prefix.length);\n      if (rule !== \"AGENTS.md\" && rule !== \"CLAUDE.md\" && rule !== \"CLAUDE.local.md\" &&\n          !rule.startsWith(\".cursor/rules/\")) continue;\n      // Resolve the ancestor directory, then require the file to stay at its declared location.\n      const [actual, ancestor] = await Promise.all([Rgt(file, windows), Rgt(directory, windows)]);\n      return ancestor !== undefined && actual === ancestor + \"/\" + rule;\n    }\n    return false;\n  };\n}\nfunction "
+        ],
+        [6292233, "const parentRules=e.allowParentRules?__t3ParentRules(e.allowedRoots):null;"],
+        [6292471, "||!!(parentRules&&await parentRules(i.fullPath))"],
+        [6296115, ",sparsePluginClones:!0"],
+        [6297023, ",sparsePluginClones:!0"],
+        [
+          6303969,
+          "const __t3phase=e=>{try{globalThis[Symbol.for(\"@cursor/sdk.startupPhase\")]?.(e)}catch{}};"
+        ],
+        [6304166, "(e.plugins||e.pluginBootstrap)&&__t3phase(\"plugins\");"],
+        [6304463, "(e.mcp&&__t3phase(\"mcp\"),"],
+        [6304468, ")"],
+        [6304520, "("],
+        [6304527, "&&__t3phase(\"hooks\"),e.hooks)"],
+        [6304573, "(e.localExtensibility&&__t3phase(\"skills\"),"],
+        [6304621, ")"],
+        [6304962, "__t3phase(\"connecting\");"],
+        [
+          6558035,
+          "&&t.resume==null&&t.latestCheckpointRef&&t.latestCheckpointRef.blobId!==t.startCheckpointRef?.blobId)return await this.sendImpl({resume:!0},{...e,local:e.local&&{...e.local,force:void 0}},()=>{},t.turnNumber);if(t"
+        ],
+        [6572663, ",__t3read={cached:false}"],
+        [6572756, ",__t3read"],
+        [6573291, ",__t3read"],
+        [6574365, "!r)__t3read.cached=c!==void 0;if("],
+        [6574445, "(r&&__t3read.cached&&a.failures===0||"],
+        [6574482, ")"]
+      ]
+    },
+    "dist/cjs/977.js": {
+      "from": "eb0be7c5923a00911e69aa276cf74c36572c97716d231cab6f5102bb933178d3",
+      "to": "7564617670034b6fb3aa6b43fff057ea956c61d207983badb0314590e87b2674",
+      "insert": [
+        [1003610, ",allowParentRules:e.includeParentRules!==false"],
+        [
+          1007289,
+          "__t3ParentRules(roots) {\n  const windows = process.platform === \"win32\";\n  const parents = new Map();\n  const addParents = (root) => {\n    for (let dir = i.dirname(root); dir !== root; root = dir, dir = i.dirname(root)) {\n      parents.set(xF(dir, windows), dir);\n    }\n  };\n  roots.forEach(root => addParents(i.resolve(root)));\n  const ready = Promise.all(roots.map(root => PF(root, windows))).then(resolved => {\n    resolved.forEach(root => { if (root) addParents(i.resolve(root)); });\n  });\n  return async (file) => {\n    await ready;\n    const path = xF(i.resolve(file), windows);\n    for (const [parent, directory] of parents) {\n      const prefix = parent + \"/\";\n      if (!path.startsWith(prefix)) continue;\n      const rule = path.slice(prefix.length);\n      if (rule !== \"AGENTS.md\" && rule !== \"CLAUDE.md\" && rule !== \"CLAUDE.local.md\" &&\n          !rule.startsWith(\".cursor/rules/\")) continue;\n      // Resolve the ancestor directory, then require the file to stay at its declared location.\n      const [actual, ancestor] = await Promise.all([PF(file, windows), PF(directory, windows)]);\n      return ancestor !== undefined && actual === ancestor + \"/\" + rule;\n    }\n    return false;\n  };\n}\nfunction "
+        ],
+        [1007301, "parentRules=e.allowParentRules?__t3ParentRules(e.allowedRoots):null;const "],
+        [1007490, "("],
+        [1007510, "||!!(parentRules&&await parentRules(e.fullPath)))"],
+        [1043278, ",sparsePluginClones:!0"],
+        [1044212, ",sparsePluginClones:!0"],
+        [
+          1051682,
+          "const __t3phase=e=>{try{globalThis[Symbol.for(\"@cursor/sdk.startupPhase\")]?.(e)}catch{}};"
+        ],
+        [1051880, "(e.plugins||e.pluginBootstrap)&&__t3phase(\"plugins\");"],
+        [1052176, "(e.mcp&&__t3phase(\"mcp\"),"],
+        [1052181, ")"],
+        [1052233, "("],
+        [1052240, "&&__t3phase(\"hooks\"),e.hooks)"],
+        [1052286, "(e.localExtensibility&&__t3phase(\"skills\"),"],
+        [1052333, ")"],
+        [1052677, "__t3phase(\"connecting\");"],
+        [
+          1196581,
+          "const __t3b=globalThis[Symbol.for(\"@cursor/sdk.backgroundShell\")];if(typeof __t3b===\"function\")try{__t3b({conversationId:e.conversationId,toolCallId:e.toolCallId,command:e.command,description:e.description,shell:r})===!0&&(r.__t3kept=!0)}catch{}"
+        ],
+        [
+          1197019,
+          "const __t3b=globalThis[Symbol.for(\"@cursor/sdk.backgroundShell\")];if(typeof __t3b===\"function\")try{__t3b({conversationId:e.conversationId,toolCallId:e.toolCallId,command:e.command,description:e.description,shell:t})===!0&&(t.__t3kept=!0)}catch{}"
+        ],
+        [1197937, "__t3kept||t."]
+      ]
+    },
+    "dist/cjs/index.js": {
+      "from": "37154476cf85a93b551652be873dd309a490ff098b419165f09fbef71708407f",
+      "to": "962eacbdfd4b0c1d0a8dc3540ce3e7de53ed6f0ee267de518296b59aadbd7911",
+      "insert": [
+        [
+          2796138,
+          "r&&r.resume==null&&r.latestCheckpointRef&&r.latestCheckpointRef.blobId!==r.startCheckpointRef?.blobId)return await this.sendImpl({resume:!0},{...t,local:t.local&&{...t.local,force:void 0}},()=>{},r.turnNumber);if("
+        ],
+        [2813457, ",__t3read={cached:false}"],
+        [2814202, ",__t3read"],
+        [2814749, ",__t3read"],
+        [2816853, "!e)__t3read.cached=void 0!==c;if("],
+        [2816939, "!(e&&__t3read.cached&&a.failures===0)&&"]
+      ]
+    },
+    "dist/esm/977.js": {
+      "from": "4f492bd5661a2e4e71d4d9ad162d84fb3e41a5c1e1e1a1fa43252e9fcda1a784",
+      "to": "655b07ebd03013a8cda15e2151cde36ecc183d1554c5988dd3532401f9164372",
+      "insert": [
+        [1004277, ",allowParentRules:e.includeParentRules!==false"],
+        [
+          1007956,
+          "__t3ParentRules(roots) {\n  const windows = process.platform === \"win32\";\n  const parents = new Map();\n  const addParents = (root) => {\n    for (let dir = i.dirname(root); dir !== root; root = dir, dir = i.dirname(root)) {\n      parents.set(SF(dir, windows), dir);\n    }\n  };\n  roots.forEach(root => addParents(i.resolve(root)));\n  const ready = Promise.all(roots.map(root => CF(root, windows))).then(resolved => {\n    resolved.forEach(root => { if (root) addParents(i.resolve(root)); });\n  });\n  return async (file) => {\n    await ready;\n    const path = SF(i.resolve(file), windows);\n    for (const [parent, directory] of parents) {\n      const prefix = parent + \"/\";\n      if (!path.startsWith(prefix)) continue;\n      const rule = path.slice(prefix.length);\n      if (rule !== \"AGENTS.md\" && rule !== \"CLAUDE.md\" && rule !== \"CLAUDE.local.md\" &&\n          !rule.startsWith(\".cursor/rules/\")) continue;\n      // Resolve the ancestor directory, then require the file to stay at its declared location.\n      const [actual, ancestor] = await Promise.all([CF(file, windows), CF(directory, windows)]);\n      return ancestor !== undefined && actual === ancestor + \"/\" + rule;\n    }\n    return false;\n  };\n}\nfunction "
+        ],
+        [1007968, "parentRules=e.allowParentRules?__t3ParentRules(e.allowedRoots):null;const "],
+        [1008157, "("],
+        [1008177, "||!!(parentRules&&await parentRules(e.fullPath)))"],
+        [1043945, ",sparsePluginClones:!0"],
+        [1044879, ",sparsePluginClones:!0"],
+        [
+          1052349,
+          "const __t3phase=e=>{try{globalThis[Symbol.for(\"@cursor/sdk.startupPhase\")]?.(e)}catch{}};"
+        ],
+        [1052547, "(e.plugins||e.pluginBootstrap)&&__t3phase(\"plugins\");"],
+        [1052843, "(e.mcp&&__t3phase(\"mcp\"),"],
+        [1052848, ")"],
+        [1052900, "("],
+        [1052907, "&&__t3phase(\"hooks\"),e.hooks)"],
+        [1052953, "(e.localExtensibility&&__t3phase(\"skills\"),"],
+        [1053000, ")"],
+        [1053344, "__t3phase(\"connecting\");"],
+        [
+          1197148,
+          "const __t3b=globalThis[Symbol.for(\"@cursor/sdk.backgroundShell\")];if(typeof __t3b===\"function\")try{__t3b({conversationId:e.conversationId,toolCallId:e.toolCallId,command:e.command,description:e.description,shell:r})===!0&&(r.__t3kept=!0)}catch{}"
+        ],
+        [
+          1197586,
+          "const __t3b=globalThis[Symbol.for(\"@cursor/sdk.backgroundShell\")];if(typeof __t3b===\"function\")try{__t3b({conversationId:e.conversationId,toolCallId:e.toolCallId,command:e.command,description:e.description,shell:t})===!0&&(t.__t3kept=!0)}catch{}"
+        ],
+        [1198504, "__t3kept||t."]
+      ]
+    },
+    "dist/esm/index.js": {
+      "from": "de20b3b418c56aa4d06fb5e0d4f2c1972091f726957fb7752cd228911a6e5436",
+      "to": "a3ae65b934bc8cc18c511ff17ea1b2b8fc69888842698fb4008f908d30db70b2",
+      "insert": [
+        [
+          2799664,
+          "r&&r.resume==null&&r.latestCheckpointRef&&r.latestCheckpointRef.blobId!==r.startCheckpointRef?.blobId)return await this.sendImpl({resume:!0},{...t,local:t.local&&{...t.local,force:void 0}},()=>{},r.turnNumber);if("
+        ],
+        [2816992, ",__t3read={cached:false}"],
+        [2817737, ",__t3read"],
+        [2818284, ",__t3read"],
+        [2820388, "!e)__t3read.cached=void 0!==u;if("],
+        [2820474, "!(e&&__t3read.cached&&a.failures===0)&&"]
+      ]
+    }
+  }
+}

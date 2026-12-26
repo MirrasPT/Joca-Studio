@@ -1,0 +1,12 @@
+Voice clips for the local read-aloud models that imitate a speaker
+
+LibriTTS-R (Koizumi et al., 2023), CC BY 4.0
+https://www.openslr.org/141/
+https://creativecommons.org/licenses/by/4.0/
+
+Each clip is one utterance, unmodified apart from conversion to 24 kHz 16-bit mono WAV.
+
+audio-t3-2026.11.17-voice-female-1.wav  LibriTTS-R 6313_66129_000048_000000
+audio-t3-2026.11.17-voice-female-2.wav  LibriTTS-R 5895_34622_000017_000002
+audio-t3-2026.11.17-voice-male-1.wav    LibriTTS-R 2803_154320_000001_000003
+audio-t3-2026.11.17-voice-male-2.wav    LibriTTS-R 3752_4944_000042_000001

@@ -1,0 +1,72 @@
+/* Joca Studio (app de telemóvel): estilos nossos, importados por `global.css` depois dos temas gerados. */
+/* Dono: frente «nativo + forma e letra» (fontes, raios, títulos das Definições). */
+
+/*
+ * Letra e forma do Joca na app inteira (decisão do dono, 2026-11-16: a letra não depende do tema).
+ *
+ * Fontes dos valores (nada a olho):
+ *  - letra: `apps/web/src/joca/design.css:60-62` (Inter texto, JetBrains Mono código, Playfair títulos);
+ *  - raios: `design.css:37-42` (`--joca-r-sm 8 · field 10 · md 16 · lg 20 · bento 24`);
+ *  - rótulos de grupo e títulos das Definições: `design.css:205-222`.
+ *
+ * Nomes das famílias = contrato `src/joca/fonts.ts` (PostScript lido dos TTF). O CSS não importa TS:
+ * mudar lá obriga a mudar aqui.
+ *
+ * Porque `:root` fora de `@layer`: o `@theme` do `global.css` vem depois deste import e ganharia a
+ * outro `@theme`; as variáveis de `:root` sem camada escrevem-se por cima das do tema (o Uniwind
+ * fica com a última declaração de cada variável).
+ */
+:root {
+  /* Texto: Inter nos três pesos que o T3 usa (`font-sans`, `font-t3-medium`, `font-t3-bold`). */
+  --font-sans: "Inter-Regular";
+  --font-medium: "Inter-Medium";
+  --font-bold: "Inter-Bold";
+  /* Peso 800 dos títulos das Definições e dos rótulos (design.css:210, 221). */
+  --joca-font-extrabold: "Inter-ExtraBold";
+  /* Títulos: Playfair 500 (`empty-title`/`dialog-title`/`sheet-title`, design.css:185-193). */
+  --joca-font-display: "PlayfairDisplay-Medium";
+
+  /*
+   * Raios. A escala do telemóvel é a do Tailwind 4 com 1 rem = 14 px (`metro.config.js`, `polyfills.rem`):
+   * sm 3,5 · md 5,25 · lg 7 · xl 10,5 · 2xl 14 · 3xl 21. Mapeamento = o da web do Joca para as mesmas
+   * classes (design.css:44-54: sm 8 · md 10 · xl 16 · 2xl 20 · 3xl 24), para o mesmo componente ter o
+   * mesmo raio no telemóvel e no desktop. O lg da web (12) não é token do Joca: fica no --joca-r-field
+   * (10), o token mais perto que não inverte a escala. `rounded-full` e os `rounded-[…]` não mudam.
+   */
+  --radius-sm: 8px; /* --joca-r-sm */
+  --radius-md: 10px; /* --joca-r-field */
+  --radius-lg: 10px; /* --joca-r-field */
+  --radius-xl: 16px; /* --joca-r-md */
+  --radius-2xl: 20px; /* --joca-r-lg */
+  --radius-3xl: 24px; /* --joca-r-bento */
+}
+
+/*
+ * Código: JetBrains Mono 400. O `global.css` põe o `--font-mono` por plataforma numa `@layer theme`
+ * que vem depois deste import (e o Uniwind fica com a última), por isso troca-se a classe: uma regra
+ * sem camada ganha ao utilitário do Tailwind, que está na camada `utilities`.
+ */
+.font-mono {
+  font-family: "JetBrainsMono-Regular";
+}
+
+/* Peso 800 com a família própria (no nativo o peso não sintetiza a partir do Bold). */
+@utility font-joca-extrabold {
+  font-family: var(--joca-font-extrabold);
+}
+
+/* Títulos em Playfair (vazio, folhas, diálogos): para os ecrãs que tenham título do Joca. */
+@utility font-joca-display {
+  font-family: var(--joca-font-display);
+}
+
+/*
+ * Rótulo de grupo do Joca: 10 px, 800, maiúsculas, 0,1 em (= 1 px a 10 px) (design.css:205-213).
+ * Usar `joca-rotulo font-joca-extrabold` sem `textRole`: a família vai à parte porque o `cn` só tira o
+ * `font-sans` do `AppText` quando a classe começa por `font-`.
+ */
+@utility joca-rotulo {
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}

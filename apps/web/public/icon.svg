@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="JOCA">
+  <!-- Afinação óptica para 16 e 32 px (grelha de 16; a 32 cada unidade = 2 px). Medidas em px a 16:
+       quadrado 16, raio 3.5.
+       anel exterior: eixo rx6.5 ry3.5, traço 1 (era 0.75 px na proposta) -> caixa 14x8, x 1..15, y 4..12 (87.5% da largura).
+       anel interior: eixo rx4 ry1.5, traço 1 -> por fora 9x4, buraco 7x2 (mais largo que a proporção 20x11 para os buracos não fecharem).
+       pupila: r1.25 -> 2.5 px (era 1.75 px na proposta).
+       folgas: 1.5 px entre anéis nas pontas, 1 px em cima e em baixo. -->
+  <rect width="16" height="16" rx="3.5" fill="#080808"/>
+  <ellipse cx="8" cy="8" rx="6.5" ry="3.5" fill="none" stroke="#ff4500" stroke-width="1"/>
+  <ellipse cx="8" cy="8" rx="4" ry="1.5" fill="none" stroke="#ff4500" stroke-width="1"/>
+  <circle cx="8" cy="8" r="1.25" fill="#ff4500"/>
+</svg>

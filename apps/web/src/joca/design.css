@@ -1,0 +1,484 @@
+/*
+ * Joca Studio — frente «design2» (A6.4): a forma, a letra e a casca do Joca por cima do T3.
+ *
+ * Todos os valores vêm do Joca Studio antigo (`Joca-Studio/desktop/src/tokens.css`, medidos do
+ * `App.css` do JOCA OS) e do CSS dos componentes de lá; a linha de cada um está ao lado. Nada aqui
+ * foi escolhido a olho. As CORES por papel do T3 vivem em `joca/theme/joca.json`; isto só lê os
+ * tokens que o T3 não tem papel para (vazio, cartão, brilho de destaque) e dá a forma.
+ *
+ * Âmbito: só com o tema «Joca» escolhido (`html[data-theme-id="joca"]`, a mesma convenção que o
+ * T3 usa para o `t3-chat` no `index.css`). Outro tema → o T3 fica como é.
+ *
+ * Seletores: os ganchos estáveis do T3 (`THEME_CSS_HOOKS`, `packages/shared/src/themeCss.ts`) e
+ * os `data-slot` dos componentes base (`components/ui/*`). Sem nomes de classe do T3.
+ * Estas regras não estão em camada (`@layer`): ganham aos utilitários do Tailwind, que estão.
+ */
+
+/* ── Tokens do Joca ──────────────────────────────────────────────────────── */
+
+html[data-theme-id="joca"] {
+  /* tokens.css:21-91 (escuro) */
+  --joca-on-surface: #ffffff;
+  --joca-void: #080808; /* --bg-void */
+  --joca-surface-main: #171717; /* --surface-main: o fundo de cada cartão */
+  --joca-surface-panel: #151515; /* --surface-panel */
+  --joca-bg-input: #111111; /* --bg-input */
+  --joca-accent: #ff4500;
+  --joca-accent-text: #ff4500;
+  --joca-accent-soft: rgba(255, 69, 0, 0.08);
+  --joca-accent-border: rgba(255, 69, 0, 0.22);
+  --joca-border-bento: color-mix(in srgb, var(--joca-on-surface) 8%, transparent);
+  --joca-border-bento-strong: color-mix(in srgb, var(--joca-on-surface) 13%, transparent);
+  --joca-shadow-bento:
+    0 24px 56px rgba(0, 0, 0, 0.28),
+    inset 0 1px color-mix(in srgb, var(--joca-on-surface) 3.5%, transparent);
+
+  /* Raios: tokens.css:62-64, 91, 252, 254 */
+  --joca-r-sm: 8px;
+  --joca-r-field: 10px;
+  --joca-r-md: 16px;
+  --joca-r-lg: 20px;
+  --joca-r-bento: 24px;
+  --joca-r-pill: 999px;
+  /* A casca: tokens.css:305-306 (`--app-pad`/`--app-gap`, as duas costuras medem o mesmo).
+     14 px no Joca; 13 px a pedido do dono (17 nov: «cerca de 5 %» mais justo). */
+  --joca-app-pad: 13px;
+
+  /*
+   * A escala de raios do T3 sai toda de `--radius` (index.css:289-294: sm R-4, md R-2, lg R,
+   * xl R+4, 2xl R+8, 3xl R+12). Com R = 12 px cai em cima da escala do Joca:
+   * sm 8 (--r-sm) · md 10 (--r-field) · xl 16 (--r-md) · 2xl 20 (--r-lg) · 3xl 24 (--radius-bento).
+   * Só o lg (12) não tem token do Joca; campos e menus que o usam levam o raio certo abaixo.
+   * O compositor é `rounded-2xl` nas três camadas (`ComposerSurface.tsx`) → 20 px = --r-lg,
+   * o raio do `.compositor` do Joca (chat/chat.css:748-754), sem tocar no T3.
+   */
+  --radius: 12px;
+  /* Linhas e controlos compactos do T3 (barra, paleta): o `.item` do Joca usa --r-sm
+     (app.css:441-466). O T3 tem 0,5 rem, que com a raiz a 15 px daria 7,5 px. */
+  --control-radius: var(--joca-r-sm);
+
+  /* Letra: tokens.css:57-60. «Inter Variable» é o Inter que o T3 já empacota (`main.tsx:4`). */
+  --font-sans: "Inter Variable", "Inter", -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+  --joca-font-display: "Playfair Display", Georgia, serif;
+}
+
+/* tokens.css:127-170 (claro). O texto de destaque é #9a3412 (7,31:1 sobre branco). */
+html[data-theme-id="joca"]:not(.dark) {
+  --joca-on-surface: #000000;
+  --joca-void: #f6f5f2;
+  --joca-surface-main: #ffffff;
+  --joca-surface-panel: #f1f0ec;
+  --joca-bg-input: #ffffff;
+  --joca-accent-text: #9a3412;
+  --joca-accent-soft: rgba(255, 69, 0, 0.08);
+  --joca-accent-border: rgba(255, 69, 0, 0.3);
+  --joca-border-bento: rgba(0, 0, 0, 0.08);
+  --joca-border-bento-strong: rgba(0, 0, 0, 0.15);
+  --joca-shadow-bento:
+    0 20px 48px rgba(0, 0, 0, 0.09),
+    inset 0 1px color-mix(in srgb, var(--joca-on-surface) 4%, transparent);
+}
+
+/*
+ * Laranja no claro (manual JOCA v1, decisão de 16 nov): botões e preenchimentos a #ff4500 nos dois
+ * temas (`messageAction` do `joca.json` → `--primary`); o T3 usa a mesma cor para texto pequeno
+ * (`text-primary`: ligações, rótulos, badges), e #ff4500 sobre branco dá 3,44:1 («nunca texto
+ * pequeno», manual). Esse texto fica no #9a3412 (7,31:1). Exceção à regra «sem nomes de classe»:
+ * é o utilitário do Tailwind, não há gancho estável que separe texto de preenchimento.
+ */
+html[data-theme-id="joca"]:not(.dark) .text-primary,
+html[data-theme-id="joca"]:not(.dark) .hover\:text-primary:hover,
+html[data-theme-id="joca"]:not(.dark) .group:hover .group-hover\:text-primary {
+  color: var(--joca-accent-text);
+}
+
+/* ── A casca: cartões sobre o vazio (app.css:93-118 do Joca) ─────────────────
+ *
+ * A linha do título (a barra de 52 px do T3, onde estão os semáforos do macOS e os botões fixos
+ * do canto) fica sobre o vazio; os cartões começam por baixo dela. Assim nada do que o T3 posiciona
+ * em `fixed` no topo sai do sítio. Só a partir do `md` (abaixo disso a barra é uma gaveta). No Windows
+ * (`.wco`) os botões nativos são transparentes e ficam nessa linha, sobre o vazio, por isso vale igual.
+ */
+@media (min-width: 768px) {
+  html[data-theme-id="joca"] [data-slot="sidebar-wrapper"],
+  html[data-theme-id="joca"] [data-slot="sidebar-inner"] {
+    background: var(--joca-void);
+  }
+
+  /* Sem a linha do T3 entre a barra e a conversa: os cartões já separam. O `[data-app-sidebar]`
+     ganha à cor de borda que o index.css dá a todos os temas (mesma força, lida depois). */
+  html[data-theme-id="joca"] [data-slot="sidebar-container"],
+  html[data-theme-id="joca"] [data-slot="sidebar-container"][data-app-sidebar] {
+    border-color: transparent;
+  }
+
+  /* O cartão da barra: o `.sidebar` do Joca é um `.cartao` com um tingido de destaque a 1,5 %
+     no topo que desce até ao --surface-main (app.css:140-145). */
+  html[data-theme-id="joca"] [data-slot="sidebar-inner"]::before {
+    content: "";
+    position: absolute;
+    inset: var(--workspace-topbar-height) 0 var(--joca-app-pad) var(--joca-app-pad);
+    border: 1px solid var(--joca-border-bento);
+    border-radius: var(--joca-r-bento);
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--joca-accent) 1.5%, transparent) 0%,
+      var(--joca-surface-main) 100%
+    );
+    box-shadow: var(--joca-shadow-bento);
+    pointer-events: none;
+  }
+
+  /* O conteúdo da barra entra no cartão: a folga do T3 mais a costura do Joca. */
+  html[data-theme-id="joca"] [data-slot="sidebar-inner"] [data-slot="sidebar-group"],
+  html[data-theme-id="joca"] [data-slot="sidebar-inner"] [data-slot="sidebar-footer"] {
+    padding-left: calc(var(--sidebar-content-inset) + var(--joca-app-pad));
+  }
+
+  html[data-theme-id="joca"] [data-slot="sidebar-inner"] [data-slot="sidebar-footer"] {
+    padding-bottom: calc(var(--sidebar-content-inset) + var(--joca-app-pad));
+  }
+
+  /* O lado da conversa: o cabeçalho fica no vazio, a conversa é o cartão. */
+  html[data-theme-id="joca"] [data-slot="sidebar-inset"] {
+    --background: var(--joca-void);
+    background: var(--joca-void);
+  }
+
+  html[data-theme-id="joca"] [data-workspace-area="conversation"] {
+    --background: var(--joca-surface-main);
+    margin: 0 var(--joca-app-pad) var(--joca-app-pad);
+    overflow: hidden;
+    border: 1px solid var(--joca-border-bento);
+    border-radius: var(--joca-r-bento);
+    background: var(--joca-surface-main);
+    box-shadow: var(--joca-shadow-bento);
+  }
+
+  /* O painel da direita é o 3.º cartão irmão (tokens.css:276-298: «TRES cartoes irmaos, nao dois
+     com um dentro»; app.css:300-309). A barra de separadores fica no vazio, como os cabeçalhos. */
+  html[data-theme-id="joca"] [data-workspace-area="panel"] {
+    border-color: transparent;
+    background: var(--joca-void);
+  }
+
+  html[data-theme-id="joca"] [data-right-panel-surface-content] {
+    --background: var(--joca-surface-main);
+    margin: 0 var(--joca-app-pad) var(--joca-app-pad) 0;
+    overflow: hidden;
+    border: 1px solid var(--joca-border-bento);
+    border-radius: var(--joca-r-bento);
+    background: var(--joca-surface-main);
+    box-shadow: var(--joca-shadow-bento);
+  }
+
+  /* A gaveta do terminal, por baixo da conversa: mais um cartão, com a mesma costura. */
+  html[data-theme-id="joca"] [data-thread-terminal-drawer] {
+    margin: 0 var(--joca-app-pad) var(--joca-app-pad);
+    overflow: hidden;
+    border: 1px solid var(--joca-border-bento);
+    border-radius: var(--joca-r-bento);
+  }
+
+  /*
+   * As pegas de arrastar ocupam a costura inteira (pedido do dono, 17 nov). No T3 a pega do painel
+   * da direita tem 4 px colados à borda do painel (`RightPanelResizeHandle.tsx`) e a da barra 16 px
+   * centrados na borda dela (`SidebarRail`); com os cartões do Joca o vazio entre eles é a margem da
+   * conversa, e só a ponta junto a um dos cartões agarrava. Aqui a pega é exatamente o vazio, e a
+   * linha de pairar fica a meio dele. Não pisa a barra de deslocamento da conversa: fica fora do cartão.
+   */
+  html[data-theme-id="joca"] [data-preview-panel-mode="inline"] > [role="separator"] {
+    /* +1 px: a borda esquerda do painel (transparente) também é costura. */
+    left: calc(-1 * var(--joca-app-pad) - 1px);
+    width: calc(var(--joca-app-pad) + 1px);
+  }
+
+  html[data-theme-id="joca"] [data-preview-panel-mode="inline"] > [role="separator"] > span {
+    left: 50%;
+  }
+
+  html[data-theme-id="joca"]
+    [data-slot="sidebar"][data-side="left"][data-state="expanded"]
+    [data-slot="sidebar-rail"] {
+    right: calc(-1 * var(--joca-app-pad) - 1px);
+    width: var(--joca-app-pad);
+    translate: none;
+  }
+
+  html[data-theme-id="joca"]
+    [data-slot="sidebar"][data-side="left"][data-state="expanded"]
+    [data-slot="sidebar-rail"]::after {
+    left: calc(50% - 1px);
+  }
+
+  /* O compositor flutua por cima do fundo do cartão: sobe a costura para não pisar a borda. */
+  html[data-theme-id="joca"] [data-workspace-area="composer"] {
+    /* A sobreposição do compositor é irmã do cartão da conversa, não filha: sem isto herdava o
+       vazio do `sidebar-inset` e o vidro da faixa de baixo (`composer-context-strip`, que pinta
+       `var(--background)` a 80 %) saía uma tira escura de ponta a ponta. Fica com o fundo do
+       cartão por cima do qual flutua. */
+    --background: var(--joca-surface-main);
+    padding-bottom: var(--joca-app-pad);
+  }
+
+  /* A faixa do contexto (checkout, ramo, modo de acesso) acaba com os cantos do compositor. */
+  html[data-theme-id="joca"] [data-slot="composer-context-strip"] {
+    border-bottom-left-radius: var(--joca-r-lg);
+    border-bottom-right-radius: var(--joca-r-lg);
+  }
+}
+
+/* ── Letra ───────────────────────────────────────────────────────────────── */
+
+/* O serifado só em títulos: `.chat-vazio-titulo` (chat/chat.css:123-130) e o título do modal
+   (`.mp-topo h2`, scope/sidebar.css:734-741), ambos com peso 500. */
+html[data-theme-id="joca"] [data-slot="empty-title"],
+html[data-theme-id="joca"] [data-slot="dialog-title"],
+html[data-theme-id="joca"] [data-slot="sheet-title"] {
+  font-family: var(--joca-font-display);
+  font-weight: 500;
+}
+
+/* Título do chat vazio «O que devemos construir em <projeto>?» = `.chat-vazio-titulo` do Joca.
+   O T3 não lhe dá `data-slot`; o gancho é o `data-inline` que só o `DraftHeroProjectHeading.tsx` põe
+   (o contentor do título). A cópia escondida (`span[aria-hidden]`) é a régua que decide se o título
+   cabe numa linha: leva a mesma letra, senão mede com o Inter e o Playfair (mais largo) transborda. */
+html[data-theme-id="joca"] [data-inline] > h1,
+html[data-theme-id="joca"] [data-inline] > span[aria-hidden] > span {
+  font-family: var(--joca-font-display);
+  font-weight: 500;
+}
+
+/* Rótulos de grupo das listas: o `.comandos` do Joca (chat/comandos.css:74-77). */
+html[data-theme-id="joca"] [data-slot="command-group-label"],
+html[data-theme-id="joca"] [data-slot="autocomplete-group-label"],
+html[data-theme-id="joca"] [data-slot="select-label"] {
+  font-size: 10px; /* --fs-micro (0,625 rem com a raiz de 16 px do Joca) */
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Títulos de secção das Definições = `.settings-bloco-cabeca` do Joca (settings/settings.css:173-181):
+   --fs-md (0,8125 rem com a raiz de 16 px do Joca = 13 px), peso 800. A cor (--text-bright) já é a do
+   papel `text` do tema (`text-foreground`); sem espaçamento nem maiúsculas na fonte. O gancho
+   `data-joca-settings-title` está no `h2` do `SettingsSection` (settingsLayout.tsx, A6.6). */
+html[data-theme-id="joca"] [data-joca-settings-title] {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+/* O texto que se escreve no compositor: peso 500 (`.compositor textarea`, chat/chat.css:812-814). */
+html[data-theme-id="joca"] .composer-tiptap {
+  font-weight: 500;
+}
+
+/* ── Botões: cápsulas (`.toolkit-create-row button` do JOCA OS, chat/chat.css:526-560) ── */
+
+html[data-theme-id="joca"] [data-slot="button"]:not([data-slot="group"] > *),
+html[data-theme-id="joca"] [data-slot="button"]:not([data-slot="group"] > *)::before {
+  border-radius: var(--joca-r-pill);
+}
+
+/* ── Campos: --r-field (tokens.css:252, `.fb-search-input`) ────────────────── */
+
+html[data-theme-id="joca"] [data-slot="input-control"],
+html[data-theme-id="joca"] [data-slot="input-control"]::before,
+html[data-theme-id="joca"] [data-slot="textarea-control"],
+html[data-theme-id="joca"] [data-slot="textarea-control"]::before,
+html[data-theme-id="joca"] [data-slot="select-trigger"],
+html[data-theme-id="joca"] [data-slot="select-trigger"]::before {
+  border-radius: var(--joca-r-field);
+}
+
+/* ── Menus e caixas flutuantes: cartão pequeno (--r-md) com a sombra do bento ──
+   (`.comandos`, chat/comandos.css:28-33; `.toolkit-create-card` 16 px) */
+
+html[data-theme-id="joca"] [data-slot="menu-popup"],
+html[data-theme-id="joca"] [data-slot="popover-popup"],
+html[data-theme-id="joca"] [data-slot="select-popup"],
+html[data-theme-id="joca"] [data-slot="combobox-popup"],
+html[data-theme-id="joca"] [data-slot="autocomplete-popup"] {
+  border-radius: var(--joca-r-md);
+  box-shadow: var(--joca-shadow-bento);
+}
+
+html[data-theme-id="joca"] [data-slot="popover-popup"]::before {
+  border-radius: var(--joca-r-md);
+}
+
+/* ── Diálogos: o modal do Joca (`.mp`, scope/sidebar.css:701-713; fundo do `.mp-fundo`) ── */
+
+html[data-theme-id="joca"] [data-slot="dialog-backdrop"] {
+  background: rgba(0, 0, 0, 0.58);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+@media (min-width: 640px) {
+  /* Os de imagem e vídeo (variante «media») são transparentes: o cartão colava o X ao canto. */
+  html[data-theme-id="joca"] [data-slot="dialog-popup"]:not([data-variant="media"]),
+  html[data-theme-id="joca"] [data-slot="alert-dialog-popup"],
+  html[data-theme-id="joca"] [data-slot="command-dialog-popup"] {
+    border-color: var(--joca-border-bento-strong);
+    border-radius: var(--joca-r-bento);
+    background:
+      radial-gradient(circle at 16% 0%, var(--joca-accent-soft), transparent 34%),
+      var(--joca-surface-panel);
+    box-shadow: var(--joca-shadow-bento);
+  }
+
+  /* O rodapé tem fundo: acompanha o canto de baixo do cartão. */
+  html[data-theme-id="joca"] [data-slot="dialog-footer"] {
+    border-bottom-left-radius: calc(var(--joca-r-bento) - 1px);
+    border-bottom-right-radius: calc(var(--joca-r-bento) - 1px);
+  }
+}
+
+/* ── Compositor: a caixa do Joca (`.compositor`, chat/chat.css:748-754 e 792-795) ──
+   Fundo --bg-input com borda on-surface 8 %; com foco, borda de destaque e anel de 3 px. */
+
+html[data-theme-id="joca"] [data-slot="composer-shell"] {
+  --chat-composer-glass-surface: var(--joca-bg-input);
+  --chat-composer-outline: var(--joca-border-bento);
+}
+
+html[data-theme-id="joca"] [data-slot="composer-shell"]:focus-within {
+  --chat-composer-outline: var(--joca-accent-border);
+}
+
+html[data-theme-id="joca"] [data-slot="composer-shell"]:focus-within [data-slot="composer-host"] {
+  box-shadow: 0 0 0 3px var(--joca-accent-soft);
+}
+
+/* ── Conversa ──────────────────────────────────────────────────────────────── */
+
+/* A bolha do dono: destaque a 7 %, borda a 15 %, raio --r-md (`.turno` + `.turno-owner`,
+   chat/chat.css:165-176 e 214-217). */
+html[data-theme-id="joca"] [data-user-message-bubble] {
+  border: 1px solid color-mix(in srgb, var(--joca-accent) 15%, transparent);
+  border-radius: var(--joca-r-md);
+  background: color-mix(in srgb, var(--joca-accent) 7%, transparent);
+}
+
+/* ── Barra: a linha escolhida (`.item[aria-current]`, app.css:487-492) ──────────
+   O fundo vem do papel `sidebarRowActive`; a borda a 15 % e a sombra a 4 % vão aqui, como anel
+   à volta da linha inteira (nunca uma barra à esquerda). */
+html[data-theme-id="joca"] [data-thread-item] [data-sidebar-row] {
+  border-radius: var(--joca-r-sm);
+}
+
+html[data-theme-id="joca"] [data-thread-item] [aria-current]:not([aria-current="false"]) {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--joca-accent) 15%, transparent),
+    0 4px 12px color-mix(in srgb, var(--joca-accent) 4%, transparent);
+}
+
+/* ── Pedidos de aprovação do agente (U9) ──────────────────────────────────────
+ * Pedido do dono (17 nov): «os botões de recusar e aprovar estão muito pequeninos». No T3 são
+ * ligações de texto (`InlineButton`) numa linha da conversa (`TimelinePendingApprovalRow.tsx`) e no
+ * cartão dos subagentes (`ChildThreadApprovals.tsx`). Aqui: o pedido é um cartão com a borda de
+ * destaque, e as ações descem para uma linha própria como cápsulas — Aprovar primária no laranja das
+ * ações (`--message-action` #ff4500, texto branco: regra D-BRANCO), Recusar secundária com borda e texto
+ * cheio, «Mais» (sessão, sempre, cancelar) terciária. 36 px no rato, 44 px no toque (alvo WCAG 2.5.5).
+ * Ganchos: `data-v2-item-type="approval_request"` (só o pedido pendente o põe), `data-approval-card`,
+ * `data-approval-actions`, `data-approval-decision`, `data-approval-more` (JOCA: U9 nos ficheiros).
+ */
+html[data-theme-id="joca"] [data-v2-item-type="approval_request"],
+html[data-theme-id="joca"] [data-approval-card] {
+  padding: calc(var(--spacing) * 3);
+  border: 1px solid var(--joca-accent-border);
+  border-radius: var(--joca-r-md);
+  background: var(--joca-accent-soft);
+}
+
+/* As ações numa linha própria, por baixo de «A aguardar aprovação»; o «·» do T3 sai. */
+html[data-theme-id="joca"] [data-approval-actions] {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  margin-top: calc(var(--spacing) * 1);
+}
+
+html[data-theme-id="joca"] [data-approval-actions] > span[aria-hidden="true"] {
+  display: none;
+}
+
+html[data-theme-id="joca"] [data-approval-actions] [data-approval-decision],
+html[data-theme-id="joca"] [data-approval-actions] [data-approval-more] {
+  min-height: 36px;
+  justify-content: center;
+  gap: calc(var(--spacing) * 1.5);
+  padding: 0 calc(var(--spacing) * 4);
+  border: 1px solid transparent;
+  border-radius: var(--joca-r-pill);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  html[data-theme-id="joca"] [data-approval-actions] [data-approval-decision],
+  html[data-theme-id="joca"] [data-approval-actions] [data-approval-more] {
+    min-height: 44px;
+  }
+}
+
+/* Primária: Aprovar (e qualquer «aceitar» que o fornecedor ponha fora do menu). */
+html[data-theme-id="joca"] [data-approval-actions] [data-approval-decision="accept"] {
+  border-color: var(--message-action);
+  background: var(--message-action);
+  color: var(--message-action-foreground);
+}
+
+html[data-theme-id="joca"] [data-approval-actions] [data-approval-decision="accept"]:hover {
+  border-color: var(--message-action-hover);
+  background: var(--message-action-hover);
+}
+
+/* Secundária: Recusar — botão a sério, não uma ligação cinzenta. */
+html[data-theme-id="joca"]
+  [data-approval-actions]
+  [data-approval-decision]:not([data-approval-decision="accept"]) {
+  border-color: var(--joca-border-bento-strong);
+  background: var(--joca-surface-main);
+  color: var(--foreground);
+}
+
+html[data-theme-id="joca"]
+  [data-approval-actions]
+  [data-approval-decision]:not([data-approval-decision="accept"]):hover {
+  background: var(--accent);
+}
+
+/* Terciária: «Mais» (permitir nesta sessão, sempre, cancelar a volta). */
+html[data-theme-id="joca"] [data-approval-actions] [data-approval-more] {
+  padding: 0 calc(var(--spacing) * 3);
+  color: var(--muted-foreground);
+}
+
+html[data-theme-id="joca"] [data-approval-actions] [data-approval-more]:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+/* ── D-BRANCO: branco sobre o laranja ─────────────────────────────────────────
+ * Decisão do dono (20 nov, substitui a de 16 nov «texto #080808»): sobre o laranja (#ff4500 e o
+ * hover #ff6b35) o texto e os ícones são sempre brancos, nos dois temas; o contraste baixo (3,44:1
+ * com #ff4500) está aceite. O texto e os ícones vêm do token (`messageActionForeground` do
+ * `joca/theme/joca.json` → `--primary-foreground`). Estas três peças do T3 pintam a bolinha com
+ * `--background`, que no escuro é #171717 sobre a calha laranja: passam ao mesmo token.
+ *  - interruptor (`ui/switch.tsx`, `data-slot="switch-thumb"`, ligado = `data-checked`);
+ *  - interruptor dentro dos menus (`ui/menu.tsx`, variante `switch`: o indicador e a bolinha não
+ *    têm `data-slot`, daí o caminho pelos filhos);
+ *  - ponto «hoje» no dia escolhido do calendário (`ui/calendar.tsx`, classe `today`).
+ */
+html[data-theme-id="joca"] [data-slot="switch-thumb"][data-checked],
+html[data-theme-id="joca"] [data-slot="menu-checkbox-item"][data-checked] > [data-checked] > span,
+html[data-theme-id="joca"] [data-slot="calendar"] [data-selected]:not(.range-middle) > *::after {
+  background-color: var(--primary-foreground);
+}

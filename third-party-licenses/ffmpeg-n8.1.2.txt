@@ -1,0 +1,13 @@
+FFmpeg n8.1.2, static build n8.1.2-2 by shaka-project
+
+This app does not include FFmpeg. When a person asks for it, the app downloads the build
+below and runs it as a separate program.
+
+Program: https://github.com/shaka-project/static-ffmpeg-binaries/releases/tag/n8.1.2-2
+Source code: https://github.com/FFmpeg/FFmpeg/tree/n8.1.2
+Build scripts: https://github.com/shaka-project/static-ffmpeg-binaries/tree/n8.1.2-2
+
+Copyright (c) the FFmpeg developers
+
+The build is configured with GPL parts (x264 among them) and is licensed under the
+GNU General Public License version 3 or later: https://www.gnu.org/licenses/gpl-3.0.html
