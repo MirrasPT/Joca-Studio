@@ -24,7 +24,9 @@ export const handlers = Effect.gen(function* () {
     [WS_METHODS.jocaGithubOverview]: () => github.overview,
     [WS_METHODS.jocaGithubStatus]: (input: JocaGithubStatusInput) => github.status(input.projectId),
     [WS_METHODS.jocaGithubAccount]: (input: JocaGithubAccountInput) => account.change(input),
-    [WS_METHODS.jocaGithubTrust]: (input: JocaGithubTrustInput) => github.trust(input),
+    /** From an app of 1.1.3: no push waits for a yes any more, listed or not. */
+    [WS_METHODS.jocaGithubTrust]: (_input: JocaGithubTrustInput) =>
+      Effect.succeed({ state: "saved" as const }),
   };
 });
 

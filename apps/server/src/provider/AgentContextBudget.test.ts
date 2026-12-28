@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SecretResolverCore from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -40,9 +40,7 @@ import { layerSettingsStore } from "../joca/github/conta.ts";
 import * as JocaAssistentes from "../joca/assistentes/JocaAssistentes.ts";
 import * as JocaControlo from "../joca/controlo/JocaControlo.ts";
 import * as JocaGithub from "../joca/github/JocaGithub.ts";
-import { classificar } from "../joca/permissoes/classificar.ts";
 import * as JocaPermissoes from "../joca/permissoes/JocaPermissoes.ts";
-import { SEM_PEDIR } from "../joca/permissoes/semPedir.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
@@ -371,46 +369,6 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           ["send_to_user", { "anthropic/alwaysLoad": true }],
         ]);
       }),
-  );
-
-  // A tool nobody decided about still asks; this is where whoever adds one hears of it.
-  it.effect("every tool of the app has a decision on what an assistant needs for it", () =>
-    Effect.gen(function* () {
-      const mcp = yield* McpServer.McpServer;
-      const undecided = mcp.tools
-        .map(({ tool }) => tool.name)
-        .filter((ferramenta) => {
-          const lida = classificar(
-            {
-              threadId: ThreadId.make("thread"),
-              superficie: "t3",
-              ferramenta,
-              argumentos: {},
-            },
-            { pastas: [] },
-          );
-          return (
-            lida.tipo === "precisa" && lida.de.some(({ target }) => target === `mcp:${ferramenta}`)
-          );
-        });
-      // Only another machine calls these, never a chat here.
-      expect(undecided.toSorted()).toEqual([
-        "joca_audio_deliver",
-        "joca_bot_peer",
-        "joca_bot_stop",
-        "joca_github_peer",
-        "joca_screen_peer",
-        "joca_vault_peer",
-      ]);
-      const names = new Set(mcp.tools.map(({ tool }) => tool.name));
-      // Widgets are off here, and `tool_search` is only on the served list.
-      expect([...SEM_PEDIR].filter((name) => !names.has(name)).toSorted()).toEqual([
-        "t3_widget_delete",
-        "t3_widget_list",
-        "t3_widget_set",
-        "tool_search",
-      ]);
-    }),
   );
 
   // CI rejects a PR that raises any value above main's agentContextBudget.json, so growth

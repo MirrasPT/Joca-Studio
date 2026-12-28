@@ -1,5 +1,4 @@
 import {
-  EnvironmentId,
   type JocaGithubAccountInput,
   type JocaGithubProjectStatus,
   ProjectId,
@@ -8,15 +7,10 @@ import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  branchesWritten,
   checkGithubProjects,
   connectGithub,
-  type GithubMachine,
   githubProjectSummary,
   type JocaGithubOutcome,
-  machinesWithoutChoice,
-  mainBranchesChange,
-  mainBranchesEntry,
 } from "./jocaGithub.ts";
 
 const waiting = {
@@ -63,63 +57,6 @@ describe("connecting GitHub", () => {
     });
     expect(result).toBeNull();
     expect(github.asked).toEqual(["start", "cancel"]);
-  });
-});
-
-describe("a project's main branches", () => {
-  it("reads one name per line, commas and all, and refuses what could not be a branch", () => {
-    expect(branchesWritten("main\n linha,principal \nmain")).toEqual(["main", "linha,principal"]);
-    expect(branchesWritten(" ")).toBeNull();
-    expect(branchesWritten("main\n-f")).toBeNull();
-  });
-
-  it("names what stops being protected, and protects again what is written back", () => {
-    const project = {
-      protectedBranches: ["main", "master"],
-      releasedBranches: ["old"],
-      repositoryKey: "github.com/dev/app",
-    };
-    expect(mainBranchesChange(project, ["main", "fase-3"], [])).toEqual({
-      removed: ["master"],
-      value: { protect: ["main", "fase-3"], release: ["old", "master"] },
-    });
-    expect(mainBranchesChange(project, ["main", "master", "old"], [])).toEqual({
-      removed: [],
-      value: { protect: ["main", "master", "old"], release: [] },
-    });
-    // An agent protected one more while the list was open: nobody took that one out.
-    const choices = mainBranchesEntry(
-      project.repositoryKey,
-      { protect: ["production"], release: [] },
-      [],
-      "2026-01-01T00:00:00.000Z",
-    );
-    const mac = { environmentId: EnvironmentId.make("mac"), name: "Mac", choices };
-    expect(mainBranchesChange(project, ["main"], [mac])).toEqual({
-      removed: ["master"],
-      value: { protect: ["main", "production"], release: ["old", "master"] },
-    });
-  });
-
-  it("saves over the newest choice, and names the machines still without it", () => {
-    const machine = (name: string, choices: GithubMachine["choices"]) => ({
-      environmentId: EnvironmentId.make(name),
-      name,
-      choices,
-    });
-    const value = { protect: ["main"], release: [] };
-    const older = mainBranchesEntry("github.com/dev/app", value, [], "2026-01-01T00:00:00.000Z");
-    const machines = [machine("Mac", older), machine("PC", null)];
-    const newer = mainBranchesEntry(
-      "github.com/dev/app",
-      value,
-      machines,
-      "2025-01-01T00:00:00.000Z",
-    );
-    expect(machinesWithoutChoice("github.com/dev/app", machines)).toEqual(["PC"]);
-    expect(
-      machinesWithoutChoice("github.com/dev/app", [machine("Mac", newer), machine("PC", older)]),
-    ).toEqual(["PC"]);
   });
 });
 

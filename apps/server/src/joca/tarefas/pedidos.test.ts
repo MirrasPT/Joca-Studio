@@ -3,16 +3,12 @@
 import * as NodeHttp from "node:http";
 import * as NodeZlib from "node:zlib";
 import { assert, it } from "@effect/vitest";
-import { JocaConnectionId, ThreadId } from "@t3tools/contracts";
+import { JocaConnectionId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
 
-import { dizOsArgumentos } from "../avisos/pedido.ts";
-import { naLingua } from "../permissoes/cartao.ts";
-import { classificar } from "../permissoes/classificar.ts";
 import { enderecoDoPedido, type Ligacao } from "./ligacao.ts";
-import { apagaNoServico } from "./pedido.ts";
 import { consultarTarefas, pedirAoServico, pedirTarefas, TetoDaResposta } from "./pedidos.ts";
 
 /** A local server for one test; its address. */
@@ -225,115 +221,4 @@ it("never follows an encoded dot or slash out of the path", () => {
   }
   // A value after «?» may hold any of them.
   assert.strictEqual(enderecoDoPedido(raiz, "/tasks?q=a%2Fb"), `${raiz}/tasks?q=a%2Fb`);
-});
-
-/** The card of a `DELETE`, as the permission hook writes it. */
-const cartaoDeApagar = (path: string) => {
-  const lida = classificar(
-    {
-      threadId: ThreadId.make("t"),
-      superficie: "t3",
-      ferramenta: "tasks_request",
-      argumentos: { method: "DELETE", path },
-    },
-    { pastas: [] },
-  );
-  return lida.tipo === "precisa" ? lida.de[0]!.descricao : "";
-};
-
-it.live("names the task a deletion is about, when it was already read", () =>
-  Effect.gen(function* () {
-    let pedidos = 0;
-    const servico = yield* servidor((request, response) => {
-      pedidos++;
-      response.end(
-        JSON.stringify(
-          request.url === "/me/tasks"
-            ? {
-                data: {
-                  overdue: [{ id: "01ABC", title: "Comprar leite" }],
-                  today: [],
-                  week: [],
-                  later: [],
-                },
-              }
-            : request.url?.endsWith("/labels") === true
-              ? { data: [{ id: 7, title: "Etiqueta velha" }] }
-              : { data: [{ id: 7, title: `Rever «${FICHA}»` }] },
-        ),
-      );
-    });
-    // With nothing connected the card reads the names kept under «tasks».
-    const ligacao = { ...ligadoA(servico), id: JocaConnectionId.make("tasks") };
-    assert.notInclude(cartaoDeApagar("/tasks/01ABC"), "Comprar leite");
-    yield* consultarTarefas(ligacao);
-    yield* pedirAoServico(ligacao, "GET", "/projects/3/tasks?page=2", undefined);
-    // What is under the tasks and is none of them names nothing.
-    yield* pedirAoServico(ligacao, "GET", "/tasks/labels", undefined);
-
-    const cartao = cartaoDeApagar("/tasks/01ABC");
-    assert.strictEqual(
-      cartao,
-      "Apagar a tarefa «Comprar leite» no serviço «tarefas»: «DELETE /tasks/01ABC».",
-    );
-    assert.strictEqual(
-      naLingua(cartao, "en"),
-      "Delete the task «Comprar leite» in «tarefas»: «DELETE /tasks/01ABC».",
-    );
-    assert.include(cartaoDeApagar("/tasks/7"), "a tarefa «Rever '[ficha]'»");
-    // Something inside a task is not the task.
-    assert.notInclude(cartaoDeApagar("/tasks/01ABC/comments/7"), "a tarefa");
-    assert.strictEqual(pedidos, 3);
-  }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
-);
-
-it("counts as deleting what a batch body or the query says to delete", () => {
-  for (const [method, path, body] of [
-    ["POST", "/batch", [{ method: "DELETE", path: "/tasks/1" }]],
-    ["POST", "/tasks/1", { action: "delete" }],
-    ["PATCH", "/batch", { ops: [{ op: "removeMany" }] }],
-    ["POST", "/batch", { delete: [1, 2] }],
-    ["GET", "/tasks/1?action=delete", undefined],
-    ["GET", "/tasks/1?delete=1", undefined],
-    ["GET", "/tasks/1?a=1&do=%44elete", undefined],
-    ["POST", "/tasks/1?action=delete", undefined],
-    ["PATCH", "/tasks/1?delete=true", undefined],
-    ["GET", "/graphql?query=mutation%7BdeleteTask%28id:1%29%7D", undefined],
-    ["GET", "/graphql?query=mutation+%7B+deleteTask%28id:1%29+%7D", undefined],
-  ] as const) {
-    assert.isTrue(apagaNoServico(method, path, body), `${method} ${path}`);
-  }
-  for (const [method, path, body] of [
-    ["POST", "/tasks", { title: "Delete the old logs", deletedAt: null }],
-    ["POST", "/tasks/1", { status: "removed", show_deleted: false }],
-    ["GET", "/tasks?q=como+apagar+delete&filter=deleted", undefined],
-    // What a read searches for is text, even when it is a single word.
-    ["GET", "/tasks?q=remove", undefined],
-    ["GET", "/tasks?page=2&search=delete", undefined],
-    ["GET", "/tasks?query=%64elete", undefined],
-    ["POST", "/tasks?q=remove", undefined],
-    ["GET", "/graphql?query=%7Btasks%7Btitle%7D%7D", undefined],
-  ] as const) {
-    assert.isFalse(apagaNoServico(method, path, body), `${method} ${path}`);
-  }
-});
-
-it("knows the card of a call says all of it, unless it cut some", () => {
-  const diz = (argumentos: Record<string, unknown>, lingua: "pt" | "en") => {
-    const lida = classificar(
-      { threadId: ThreadId.make("t"), superficie: "t3", ferramenta: "tasks_request", argumentos },
-      { pastas: [] },
-    );
-    const cartao = lida.tipo === "precisa" ? lida.de[0]!.descricao : "";
-    return dizOsArgumentos(naLingua(cartao, lingua), argumentos);
-  };
-  for (const lingua of ["pt", "en"] as const) {
-    assert.isTrue(diz({ method: "GET", path: "/tasks?q=1" }, lingua));
-    assert.isTrue(diz({ method: "POST", path: "/tasks", body: { title: "Leite", n: 2 } }, lingua));
-    assert.isTrue(diz({ method: "DELETE", path: "/tasks/9" }, lingua));
-    assert.isFalse(diz({ method: "GET", path: `/tasks?q=${"a".repeat(200)}` }, lingua));
-    assert.isFalse(
-      diz({ method: "POST", path: "/tasks", body: { notes: "a".repeat(200) } }, lingua),
-    );
-  }
 });

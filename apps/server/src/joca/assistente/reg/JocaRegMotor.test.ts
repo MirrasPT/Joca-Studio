@@ -147,7 +147,7 @@ const montar = (trabalhadores?: ReadonlyArray<JocaWorker>) => {
         mudancas: Stream.never,
       }),
       Layer.mock(JocaRegras)({}),
-      Layer.mock(JocaPermissoes.JocaPermissoes)({ tetoDoModo: JocaPermissoes.tetoDoModo }),
+      Layer.mock(JocaPermissoes.JocaPermissoes)({}),
       Layer.mock(JocaAssistentes.JocaAssistentes)({
         autoridadeDoFio: () => Effect.succeed({ tipo: "nenhuma" }),
       }),

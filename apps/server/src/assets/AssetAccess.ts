@@ -260,6 +260,8 @@ export type ResolvedAsset =
         | "file-preview"
         | "isolated"
         | typeof StillRenderIntent.Type;
+      /** An isolated page that may have the files it uses from its own folder. */
+      readonly withPageFiles?: true;
       readonly mcpAppDocumentProof?: string;
     }
   | {
@@ -362,7 +364,7 @@ const canonicalPath = Effect.fn("AssetAccess.canonicalPath")(function* (filePath
   );
 });
 
-const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(function* (
+export const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(function* (
   filePath: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -1251,6 +1253,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
           mimeType,
           file,
           ...(claims.renderIntent !== undefined ? { renderIntent: claims.renderIntent } : {}),
+          ...(claims.renderIntent === "isolated" ? { withPageFiles: true } : {}),
           ...(claims.download ? { download: true, fileName: path.basename(canonicalFile) } : {}),
         } satisfies ResolvedAsset)
       : null;
@@ -1267,6 +1270,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
           kind: "file",
           path: exactWorkspaceFile,
           ...(claims.renderIntent !== undefined ? { renderIntent: claims.renderIntent } : {}),
+          ...(claims.renderIntent === "isolated" ? { withPageFiles: true } : {}),
         } satisfies ResolvedAsset)
       : null;
   }

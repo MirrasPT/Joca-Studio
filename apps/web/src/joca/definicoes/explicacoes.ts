@@ -464,16 +464,11 @@ export const EXPLICACOES = {
     resposta:
       "How much the assistant talks to you without being asked: when a worker finishes or gets stuck, when a routine finds something, and how many times per hour at most.",
   },
-  jocaRules: {
-    pergunta: "What are the assistant’s rules?",
-    resposta:
-      "What the assistant may do on its own and what needs your approval first. How much it may spend with each card is set in Passwords and cards.",
-  },
   // JOCA: COMPUTADOR
   jocaComputerUse: {
     pergunta: "What is computer use?",
     resposta:
-      "Agents read your open windows as text, and only take a screenshot when the text is not enough, so it costs few tokens. They click and type in the background where the app allows. Each app asks for your permission the first time, and Joca Studio itself is never read. On first use it installs Cua Driver, an open-source helper.",
+      "Agents read your open windows as text, and only take a screenshot when the text is not enough, so it costs few tokens. They click and type in the background where the app allows. In a chat below Full access, each app asks for your permission the first time. Joca Studio itself is never read. On first use it installs Cua Driver, an open-source helper.",
   },
   jocaNotices: {
     pergunta: "What are the assistant’s notices?",

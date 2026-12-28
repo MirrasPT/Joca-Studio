@@ -1,6 +1,5 @@
 // Que programas o computador deixa abrir e conduzir, seja qual for a resposta da pessoa: o nome
 // conta sempre da mesma forma, os terminais ficam de fora e alguns pedem de cada vez.
-import { eGestorDePasswords } from "@t3tools/shared/jocaPartilha";
 
 // Windows ignores dots and spaces at the end of a file name: `cmd.` runs `cmd`.
 const semFim = (nome: string) => nome.trim().replace(/[.\s]+$/, "");
@@ -66,7 +65,7 @@ const PALAVRAS_DE_TERMINAL = new Set([
 const NOMES_DE_TERMINAL =
   /powershell|command prompt|windows terminal|git (?:bash|cmd)|native tools|linha de comandos|prompt de comando|s[ií]mbolo del sistema|invite de commandes|eingabeaufforderung|prompt dei comandi/;
 
-/** Typing into one would walk past the Permissions: the agent has a terminal of its own. */
+/** Typing into one would walk past the chat's access mode: the agent has a terminal of its own. */
 export const eTerminal = (programa: string): boolean => {
   const nome = normalizarPrograma(programa);
   return PALAVRAS_DE_TERMINAL.has(nome) || NOMES_DE_TERMINAL.test(nome);
@@ -102,15 +101,10 @@ const DEFINICOES = new Set([
   "gestor de tarefas",
   "activity monitor",
   "monitor de atividade",
-  "passwords",
-  "palavras-passe",
-  "credential manager",
-  "gestor de credenciais",
   "configurações",
   "painel de controle",
   "editor do registro",
   "gerenciador de tarefas",
-  "gerenciador de credenciais",
   // The file manager and «Run»: an address bar or a box that starts any program, a terminal too.
   "explorer",
   "file explorer",
@@ -120,10 +114,10 @@ const DEFINICOES = new Set([
   "run",
 ]);
 
-/** System settings, the registry, the task manager, password managers: asked every single time. */
+/** System settings, the registry, the task manager: asked every single time below Full access. */
 export const pedeSempre = (programa: string): boolean => {
   const nome = normalizarPrograma(programa);
-  return DEFINICOES.has(nome) || /joca[\s_-]?studio/.test(nome) || eGestorDePasswords(nome);
+  return DEFINICOES.has(nome) || /joca[\s_-]?studio/.test(nome);
 };
 
 /** Never opened by an agent: its address bar starts anything by name. */

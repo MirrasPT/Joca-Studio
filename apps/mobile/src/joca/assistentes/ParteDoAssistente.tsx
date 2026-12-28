@@ -15,7 +15,6 @@ import { GastoDoAssistente } from "../gasto/GastoDoAssistente";
 import { MemoriaDoAssistente } from "../memoria/SeccaoMemoria";
 import { JocaAssistantAccounts } from "../permissoes/Contas";
 import { JocaDoneAlone } from "../permissoes/FezSozinho";
-import { JocaPermissionList } from "../permissoes/ListaDePermissoes";
 import { SeccaoDasRotinas } from "../rotinas/SeccaoDasRotinas";
 import { OpcoesDeProatividade } from "../proatividade/OpcoesDeProatividade";
 import { NaoEstaCa } from "./NaoEstaCa";
@@ -68,8 +67,6 @@ function Conteudo(props: { readonly item: JocaListedAssistant; readonly part: Pa
         return <Rotinas item={item} />;
       case "proactivity":
         return <Proatividade item={item} bloqueado={motivo !== null} />;
-      case "permissions":
-        return <JocaPermissionList {...alvo} />;
       case "accounts":
         return <JocaAssistantAccounts {...alvo} />;
       case "spend":
@@ -79,8 +76,7 @@ function Conteudo(props: { readonly item: JocaListedAssistant; readonly part: Pa
     }
   };
   // These are read from the machine as they are: with it off, there is nothing to show.
-  const soLigada =
-    part === "permissions" || part === "accounts" || part === "spend" || part === "done-alone";
+  const soLigada = part === "accounts" || part === "spend" || part === "done-alone";
   return (
     <>
       <Text className="text-sm text-foreground-muted">{item.assistant.name}</Text>

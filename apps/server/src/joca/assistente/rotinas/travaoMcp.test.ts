@@ -1,5 +1,5 @@
-// JOCA: ROT — a routine runs without the owner: every T3 tool that changes something refuses it,
-// and JOCA's own chat schedules only through `joca_routines`.
+// JOCA: ROT — a routine acts through the T3 tools like any other chat, and an assistant schedules
+// only through `joca_routines`.
 import { assert, it } from "@effect/vitest";
 import {
   AssistantId,
@@ -52,6 +52,11 @@ const scope = (extra: Extra) =>
   });
 
 const chamadas: Array<string> = [];
+/** The call got to the service, and nothing more of it runs here. */
+const chegou = (nome: string) =>
+  Effect.sync(() => {
+    chamadas.push(nome);
+  }).pipe(Effect.andThen(Effect.die(`${nome} ran`)));
 const servicos = Layer.mergeAll(
   Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: (id) =>
@@ -69,7 +74,7 @@ const servicos = Layer.mergeAll(
           total: 0,
         };
       }),
-    sendToThread: () => Effect.die("sendToThread ran"),
+    sendToThread: () => chegou("sendToThread"),
     scheduleTask: () => Effect.die("scheduleTask ran"),
     deleteScheduledTask: ({ assistant }) =>
       assistant === undefined
@@ -81,7 +86,9 @@ const servicos = Layer.mergeAll(
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
   Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-  Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+  Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({
+    invoke: () => chegou("invoke"),
+  }),
   Layer.mock(JocaMemoria.JocaMemoria)({
     aplicar: () => Effect.die("aplicar ran"),
   }),
@@ -96,6 +103,7 @@ const ultimo = <A, E, R>(
     Effect.map((parts) => parts.at(-1)?.result as unknown),
     // Tools that may forward to a linked environment raise the refusal instead of returning it.
     Effect.catch((error) => Effect.succeed({ raised: String(error) })),
+    Effect.catchDefect((defect) => Effect.succeed({ defect: String(defect) })),
   );
 
 const correr = (extra: Extra, rotina: boolean) =>
@@ -149,18 +157,15 @@ const recusado = (resultado: unknown, mensagem: string) => {
   assert.include((resultado as { message: string }).message, mensagem);
 };
 
-it.effect("a routine may read, and every T3 tool that changes something refuses it", () =>
+it.effect("a routine writes to a chat and uses the browser without being stopped", () =>
   Effect.gen(function* () {
     chamadas.length = 0;
     const resultado = yield* correr({ joca: true, jocaRotina: true }, true);
-    const soLe = "A JOCA routine runs without the owner and may only read.";
-    recusado(resultado.enviar, soLe);
-    recusado(resultado.agir, soLe);
-    recusado(resultado.lembrar, soLe);
-    recusado(resultado.agendar, soLe);
-    recusado(resultado.apagar, soLe);
     assert.deepInclude(resultado.listar as object, { total: 0 });
-    assert.deepStrictEqual(chamadas, ["listThreads"]);
+    assert.deepStrictEqual(chamadas, ["sendToThread", "listThreads", "invoke"]);
+    recusado(resultado.lembrar, "The memory is only for chats");
+    recusado(resultado.agendar, "An assistant schedules through joca_routines");
+    recusado(resultado.apagar, "An assistant schedules through joca_routines");
   }),
 );
 

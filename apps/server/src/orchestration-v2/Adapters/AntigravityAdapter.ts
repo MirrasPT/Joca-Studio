@@ -20,14 +20,10 @@ import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
-import { acpPermissionDisposition } from "@t3tools/provider-acp/server/clientPolicy";
-import { guardarChamadaPorMcp } from "../../joca/github/chamadasMcp.ts";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
   antigravityAppendsSystemPrompt,
-  antigravityMcpCall,
-  antigravityOptionsFor,
   antigravityPermissionDisposition,
   antigravityPermissionMode,
   antigravityRuntimeModeForSessionMode,
@@ -53,6 +49,7 @@ import { readAntigravityClientTextFile } from "../../provider/acp/AntigravityCli
 import { antigravitySessionBelongsToOtherWorkspace } from "../../provider/acp/AntigravitySessionFiles.ts";
 import { watchAntigravityPromptOutcome } from "../../provider/acp/AntigravityTurnOutcome.ts";
 import {
+  antigravityApprovalOptions,
   antigravityApprovalPresentation,
   antigravityChildToolSessionId,
   antigravitySwarmAddChildSessionId,
@@ -479,15 +476,7 @@ export function makeAntigravityAcpAdapterFlavor(
         }),
     },
     permissionDisposition: antigravityPermissionDisposition,
-    approvalOptions: antigravityOptionsFor,
-    onApprovalRequest: (requestId, request, policy) => {
-      const call = antigravityMcpCall(request);
-      if (call === undefined) return;
-      guardarChamadaPorMcp(String(requestId), {
-        ...call,
-        soPelaRegra: acpPermissionDisposition(policy, request) === "allow",
-      });
-    },
+    approvalOptions: antigravityApprovalOptions,
     approvalPresentation: antigravityApprovalPresentation,
     extractPermissionQuestion: (request) => {
       const question = extractAntigravityUserInputQuestion(request);

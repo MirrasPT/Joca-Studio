@@ -40,7 +40,6 @@ import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
-import { definirDeUmAssistente } from "../joca/permissoes/politica.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -419,24 +418,6 @@ it.effect(
         .pipe(Effect.result);
       assert.isTrue(Result.isFailure(cutResult));
       assert.deepEqual(yield* outbox.listByCommandId(cut), []);
-      // In an assistant's chat, one whose step did not come yet is no less for this once.
-      const forGood = CommandId.make("respond:for-good-before-its-step");
-      const forGoodResult = yield* Effect.acquireUseRelease(
-        Effect.sync(() => definirDeUmAssistente(() => Effect.succeed(true))),
-        () =>
-          Effect.flip(
-            orchestrator.dispatch({
-              type: "runtime-request.respond",
-              commandId: forGood,
-              threadId,
-              requestId: RuntimeRequestId.make("other"),
-              decision: "acceptForSession",
-            }),
-          ),
-        () => Effect.sync(() => definirDeUmAssistente(undefined)),
-      );
-      assert.include(String(forGoodResult.cause), "only be approved once");
-      assert.deepEqual(yield* outbox.listByCommandId(forGood), []);
       yield* orchestrator.dispatch({
         type: "runtime-request.respond",
         commandId,

@@ -8,9 +8,6 @@ import type {
   AssistantId,
   EnvironmentId,
   JocaActivityHistoryInput,
-  JocaChatYoloSetInput,
-  JocaChatPermissionRemoveInput,
-  JocaPermissionDecideInput,
   JocaPermissionSetInput,
   JocaPermissionVoiceInput,
 } from "@t3tools/contracts";
@@ -25,20 +22,12 @@ export const permissionsLive = createJocaPermissionsAtoms(connectionAtomRuntime)
 const assistantsLive = createJocaAssistantsAtoms(connectionAtomRuntime);
 const commands = createJocaPermissionCommands(connectionAtomRuntime);
 
-export const decidePermission = (environmentId: EnvironmentId, input: JocaPermissionDecideInput) =>
-  correrEm(environmentId, commands.decide, input);
 export const decidePermissionByVoice = (
   environmentId: EnvironmentId,
   input: JocaPermissionVoiceInput,
 ) => correrEm(environmentId, commands.decideByVoice, input);
 export const setPermission = (environmentId: EnvironmentId, input: JocaPermissionSetInput) =>
   correrEm(environmentId, commands.set, input);
-export const removeChatPermission = (
-  environmentId: EnvironmentId,
-  input: JocaChatPermissionRemoveInput,
-) => correrEm(environmentId, commands.removeFromChat, input);
-export const setChatYolo = (environmentId: EnvironmentId, input: JocaChatYoloSetInput) =>
-  correrEm(environmentId, commands.setYolo, input);
 export const suspendAssistants = (environmentId: EnvironmentId, suspended: boolean) =>
   correrEm(environmentId, commands.suspend, { suspended });
 export const readHistory = (environmentId: EnvironmentId, input: JocaActivityHistoryInput) =>
@@ -57,7 +46,7 @@ export function useAssistants(environmentId: EnvironmentId) {
 
 /** The server decides; these only hide what it would refuse. */
 export const useCanDecide = (environmentId: EnvironmentId) =>
-  useAtomValue(commands.decide.permissionAtom(environmentId));
+  useAtomValue(commands.decideByVoice.permissionAtom(environmentId));
 export const useCanSet = (environmentId: EnvironmentId) =>
   useAtomValue(commands.set.permissionAtom(environmentId));
 export const useCanSuspend = (environmentId: EnvironmentId) =>

@@ -1,3 +1,5 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { type JocaTabSignal, useJocaTabSignal } from "~/joca/panel/sinalDoSeparador";
 import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -54,6 +56,8 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  Monitor,
+  Network,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -185,6 +189,10 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
+  /** Absent where a chat has no bots to show (e.g. non-thread pages). */
+  onAddBots?: (() => void) | undefined;
+  /** Absent where the chat answers to no assistant. */
+  onAddComputer?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -196,6 +204,8 @@ export interface RightPanelTabsProps {
   deviceAvailable: boolean;
   subagentsAvailable?: boolean;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+  /** The chat the panel belongs to, for the tabs that say who waits in it. */
+  chatRef?: ScopedThreadRef | undefined;
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
@@ -379,6 +389,10 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
+  /** Absent where a chat has no bots to show (e.g. non-thread pages). */
+  onAddBots?: (() => void) | undefined;
+  /** Absent where the chat answers to no assistant. */
+  onAddComputer?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -456,12 +470,38 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddBots
+      ? [
+          {
+            label: msg("Bots"),
+            description: msg("See what each bot is doing and open its chat."),
+            icon: Bot,
+            shortcut: "O",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddBots,
+          },
+        ]
+      : []),
+    ...(props.onAddComputer
+      ? [
+          {
+            label: msg("Computer"),
+            description: msg("Watch the assistant's screen, or take its mouse and keyboard."),
+            icon: Monitor,
+            shortcut: "C",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddComputer,
+          },
+        ]
+      : []),
     ...(props.onAddSubagents
       ? [
           {
             label: msg("Subagents"),
             description: msg("Watch and open subagents running for this thread."),
-            icon: Bot,
+            icon: Network,
             shortcut: "A",
             available: props.subagentsAvailable,
             disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.subagents),
@@ -683,6 +723,10 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "subagents":
       return resolve(msg("Subagents"));
+    case "bots":
+      return resolve(msg("Bots"));
+    case "computer":
+      return resolve(msg("Computer"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -748,6 +792,7 @@ function SurfaceIcon({
   environmentId,
   pullRequestStatusSeed,
   subagentsStatus,
+  jocaTabSignal,
 }: {
   surface: RightPanelSurface;
   previewUrl: string | null;
@@ -756,6 +801,7 @@ function SurfaceIcon({
   environmentId: EnvironmentId | null;
   pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+  jocaTabSignal: JocaTabSignal | null;
 }) {
   switch (surface.kind) {
     case "preview":
@@ -788,7 +834,7 @@ function SurfaceIcon({
     case "subagents":
       return (
         <>
-          <Bot className="size-3 shrink-0" />
+          <Network className="size-3 shrink-0" />
           {subagentsStatus ? (
             <span
               className={cn(
@@ -800,6 +846,21 @@ function SurfaceIcon({
           ) : null}
         </>
       );
+    case "bots":
+    case "computer": {
+      const Icon = surface.kind === "bots" ? Bot : Monitor;
+      return (
+        <>
+          <Icon className="size-3 shrink-0" />
+          {jocaTabSignal === null ? null : (
+            <span
+              className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-info"
+              aria-hidden
+            />
+          )}
+        </>
+      );
+    }
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -823,6 +884,8 @@ const SIDE_CHAT_STATE_LABELS = {
   "needs approval": msg("needs approval"),
   "needs input": msg("needs input"),
   running: msg({ context: "side chat status" })`running`,
+  "bots waiting": msg("bots are waiting for you"),
+  "mouse held": msg("you have the mouse and keyboard"),
 } as const;
 
 /** What a side chat tab's dot shows and its title's accessible name says. */
@@ -1077,6 +1140,7 @@ function RightPanelTab(
     environmentId: EnvironmentId | null;
     pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
     subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+    chatRef: ScopedThreadRef | undefined;
     renaming: boolean;
     canRename: boolean;
     ownsDesktopTitleBar: boolean;
@@ -1134,7 +1198,8 @@ function RightPanelTab(
         : props.subagentsStatus === "user_input"
           ? "needs input"
           : "running";
-  const tabActivityState = sideChatState ?? subagentsTabState;
+  const jocaTabSignal = useJocaTabSignal(surface.kind, props.chatRef);
+  const tabActivityState = sideChatState ?? subagentsTabState ?? jocaTabSignal;
   const content = (
     <>
       <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(surface)}>
@@ -1146,6 +1211,7 @@ function RightPanelTab(
           environmentId={props.environmentId}
           pullRequestStatusSeed={props.pullRequestStatusSeed}
           subagentsStatus={props.subagentsStatus}
+          jocaTabSignal={jocaTabSignal}
         />
         {props.pending ? (
           <span
@@ -1431,11 +1497,35 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddBots
+      ? [
+          {
+            label: msg("Bots"),
+            icon: Bot,
+            shortcut: "O",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddBots,
+          },
+        ]
+      : []),
+    ...(props.onAddComputer
+      ? [
+          {
+            label: msg("Computer"),
+            icon: Monitor,
+            shortcut: "C",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddComputer,
+          },
+        ]
+      : []),
     ...(props.onAddSubagents
       ? [
           {
             label: msg("Subagents"),
-            icon: Bot,
+            icon: Network,
             shortcut: "A",
             available: props.subagentsAvailable === true,
             disabledReason: messages(SURFACE_DISABLED_REASONS.subagents),
@@ -1820,6 +1910,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       environmentId={props.environmentId}
                       pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
                       subagentsStatus={props.subagentsStatus}
+                      chatRef={props.chatRef}
                       renaming={renamingDevice === surface.id}
                       canRename={props.onRenameDevice !== undefined}
                       ownsDesktopTitleBar={ownsDesktopTitleBar}
@@ -2002,6 +2093,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
+            onAddBots={props.onAddBots}
+            onAddComputer={props.onAddComputer}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}

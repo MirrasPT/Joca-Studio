@@ -158,7 +158,9 @@ describe("blocoDaProatividade", () => {
     const bloco = blocoDaProatividade("passive");
     expect(bloco.startsWith('<joca_proatividade nivel="passive">')).toBe(true);
     expect(bloco).toContain("só respondes ao que o dono pergunta");
-    expect(blocoDaProatividade("proactive")).toContain("Nunca fazes nada sem volta");
+    expect(blocoDaProatividade("proactive")).toContain(
+      "O que ele não pediu não envias, não publicas, não apagas nem pagas.",
+    );
   });
 });
 

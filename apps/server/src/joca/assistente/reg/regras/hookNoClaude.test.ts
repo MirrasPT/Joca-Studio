@@ -31,17 +31,6 @@ describe("makeClaudeQueryOptions with JOCA's rules", () => {
     });
   });
 
-  it("hears the end of every command, also one that failed or was refused", () => {
-    const onPostToolUse: HookCallback = () => Promise.resolve({});
-    const { hooks } = ClaudeAdapter.makeClaudeQueryOptions({ ...base, onPostToolUse });
-    for (const evento of ["PostToolUse", "PostToolUseFailure", "PermissionDenied"] as const) {
-      assert.deepEqual(hooks?.[evento]?.at(-1), {
-        matcher: "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
-        hooks: [onPostToolUse],
-      });
-    }
-  });
-
   it("leaves the options as T3 builds them without it", () => {
     assert.deepStrictEqual(ClaudeAdapter.makeClaudeQueryOptions({ ...base, onStop }).hooks, {
       Stop: [{ hooks: [onStop] }],

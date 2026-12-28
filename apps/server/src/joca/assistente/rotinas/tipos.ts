@@ -113,7 +113,7 @@ export type RespostaDeDecisao =
   | { readonly _tag: "Falhou"; readonly detalhe: string; readonly fonte: FonteDeDecisao };
 
 export type DecisaoDaPorta =
-  | { readonly _tag: "Seguir"; readonly soLe?: boolean }
+  | { readonly _tag: "Seguir" }
   // `falhou`, in words for the person: the check could not look, so the work was not done.
   | {
       readonly _tag: "Saltar";
@@ -121,10 +121,8 @@ export type DecisaoDaPorta =
       readonly falhou?: string;
       /** Not now: ends when the assistant does, and the run is tried again then. */
       readonly espera?: Effect.Effect<void>;
-      readonly soLe?: boolean;
     }
-  // `soLe`: this run asks before it changes anything, whatever the task has saved.
-  | { readonly _tag: "Enviar"; readonly prompt: string; readonly soLe?: boolean };
+  | { readonly _tag: "Enviar"; readonly prompt: string };
 
 /** Never fails. */
 export type PortaDasRotinas = (
@@ -210,16 +208,3 @@ export interface ResultadoDaPorta {
   readonly ultimo: { readonly camada: "check" | "decision" | "joca"; readonly resumo: string };
   readonly bloqueio: "missing-credential" | null;
 }
-
-export interface PedidoAoVerificador {
-  readonly nome: string;
-  readonly instrucoes: string;
-  readonly confirmadaEm: string;
-  /** The assistant's own folder, whose name can read as a phone number. */
-  readonly pasta?: string;
-  readonly acao: { readonly tipo: string; readonly descricao: string; readonly app?: string };
-}
-
-export type VeredictoDoVerificador =
-  | { readonly _tag: "Travar"; readonly motivo: string }
-  | { readonly _tag: "PedirAoDono" };

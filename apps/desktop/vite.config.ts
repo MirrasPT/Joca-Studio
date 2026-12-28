@@ -10,6 +10,7 @@ const domTests = [
   "src/preview/PickPreload.test.ts",
   // JOCA: U3
   "src/joca/cofre/convidado.test.ts",
+  "src/joca/janela/janela.test.ts",
 ];
 
 // Install only bundle externals; the server bundle already carries its dependency tree.

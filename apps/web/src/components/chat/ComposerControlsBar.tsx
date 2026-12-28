@@ -31,7 +31,6 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
-import { useYoloMode } from "../../joca/permissoes/modoYolo";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -60,7 +59,7 @@ export function ComposerControlsBar(props: {
   permissionsShownInStrip: boolean;
   compatibleRuntimeMode: RuntimeMode;
   defaultRuntimeMode: RuntimeMode | undefined;
-  compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption<RuntimeMode>>;
+  compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
   composerControlsCollapsed: boolean;
   composerControlsHidden: boolean;
@@ -135,15 +134,7 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
-  const picker = useYoloMode({
-    environmentId,
-    threadId: routeKind === "server" ? routeThreadRef.threadId : null,
-    runtimeMode: compatibleRuntimeMode,
-    options: compatibleRuntimeModeOptions,
-    onChange: handleRuntimeModeChange,
-    closePicker: () => onModelPickerOpenChange(false),
-  });
-  const accessMatchesDefault = picker.mode === defaultRuntimeMode;
+  const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
     accessDisplay,
     showModeBlock,
@@ -154,7 +145,6 @@ export function ComposerControlsBar(props: {
   } = resolveComposerControlsOwnership({
     matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
     collapsed: composerControlsCollapsed,
-    alwaysNamed: picker.mode === "yolo",
     measuredHiddenBlockCount,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
@@ -183,13 +173,13 @@ export function ComposerControlsBar(props: {
           id: "mode",
           content: (
             <ComposerFooterModeControls
-              runtimeMode={picker.mode}
-              runtimeModeOptions={picker.options}
+              runtimeMode={compatibleRuntimeMode}
+              runtimeModeOptions={compatibleRuntimeModeOptions}
               size={controlSize}
               hidden={composerControlsHidden || restingHiddenBlockCount > 0}
               accessDisplay={accessDisplay}
               emphasized={!accessMatchesDefault}
-              onRuntimeModeChange={picker.onChange}
+              onRuntimeModeChange={handleRuntimeModeChange}
             />
           ),
         },
@@ -240,9 +230,9 @@ export function ComposerControlsBar(props: {
       footer={
         <ComposerPickerFooter
           traits={traitsInput}
-          runtimeMode={picker.mode}
-          runtimeModeOptions={picker.options}
-          onRuntimeModeChange={picker.onChange}
+          runtimeMode={compatibleRuntimeMode}
+          runtimeModeOptions={compatibleRuntimeModeOptions}
+          onRuntimeModeChange={handleRuntimeModeChange}
         />
       }
       terminalOpen={terminalOpen}
@@ -313,13 +303,13 @@ export function ComposerControlsBar(props: {
           )}
         >
           <CompactComposerControlsMenu
-            runtimeMode={picker.mode}
-            runtimeModeOptions={picker.options}
+            runtimeMode={compatibleRuntimeMode}
+            runtimeModeOptions={compatibleRuntimeModeOptions}
             size={controlSize}
             hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
-            onRuntimeModeChange={picker.onChange}
+            onRuntimeModeChange={handleRuntimeModeChange}
           />
         </div>
       </>

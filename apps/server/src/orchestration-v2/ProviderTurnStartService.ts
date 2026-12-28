@@ -1541,11 +1541,12 @@ export const layer: Layer.Layer<
         const error = resolvedPolicy.failure;
         if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
         yield* settleStartFailure({
-          signal: "runtime-mode-above-ceiling",
-          title:
-            error.providerNotForAssistants === true
-              ? "This model doesn't work in assistants yet"
-              : "Thread mode is above the policy limit",
+          ...(error.assistantsStopped === true
+            ? { signal: "assistants-stopped", title: "Everything is stopped" }
+            : {
+                signal: "runtime-mode-above-ceiling",
+                title: "Thread mode is above the policy limit",
+              }),
           error,
           message: error.message,
         });
@@ -3150,7 +3151,6 @@ export const layer: Layer.Layer<
         startedModes: {
           runtimeMode: projection.thread.runtimeMode,
           interactionMode: projection.thread.interactionMode,
-          ...(resolvedRuntimePolicy.engineDecides === true ? { engineDecides: true } : {}),
         },
       };
       const runningRootNode: OrchestrationV2ExecutionNode = {

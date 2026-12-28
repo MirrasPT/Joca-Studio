@@ -12,6 +12,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
+import { definirPoliticaDosAssistentes } from "../joca/permissoes/politica.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
@@ -312,3 +316,47 @@ it.layer(layerWithCeiling)("runtime mode ceiling", (it) => {
     }),
   );
 });
+
+it.live(
+  "with everything stopped, a message to an assistant on Codex says so and starts nothing",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const assistant = ThreadId.make("thread:stopped-assistant");
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          definirPoliticaDosAssistentes((threadId) =>
+            Effect.succeed(threadId === assistant ? { parado: true, environment: {} } : null),
+          ),
+        ),
+        () => Effect.sync(() => definirPoliticaDosAssistentes(undefined)),
+      );
+      yield* createThread(assistant);
+      // The person's message goes in, so nothing they wrote is lost.
+      yield* orchestrator.dispatch(sendMessage(assistant, "stopped"));
+      const failed = yield* orchestrator.streamStoredEventsFrom({ threadId: assistant }).pipe(
+        Stream.filterMap(({ event }) =>
+          event.type === "turn-item.updated" && event.payload.type === "error"
+            ? Result.succeed(event.payload)
+            : Result.failVoid,
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      assert.equal(failed.title, "Everything is stopped");
+      assert.equal(
+        failed.failure.message,
+        "Everything is stopped, so this chat did not start. Press Resume in Settings → Assistants, then send the message again.",
+      );
+      const { providerTurns } = yield* orchestrator.getThreadRecords(assistant, ["providerTurns"]);
+      assert.lengthOf(providerTurns, 0);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "assistants-stopped" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        ),
+      ),
+    ),
+);

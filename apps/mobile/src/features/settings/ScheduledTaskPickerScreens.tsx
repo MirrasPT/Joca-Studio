@@ -17,8 +17,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import { useSearchToolbarInset } from "../../components/ui/useBarInset";
-import { useSoOsDosAssistentes } from "../../joca/permissoes/AvisoDeLeitura";
-import { useAssistentes } from "../../joca/rotinas/assistentes";
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
 import {
   useDestinationThreadShells,
@@ -52,13 +50,7 @@ export function ScheduledTaskModelPickerRouteScreen() {
     () => buildModelOptions(config, selectedModel, undefined, projectId),
     [config, selectedModel, projectId],
   );
-  const { assistentes } = useAssistentes(editor?.environmentId ?? null);
-  const soOsDosAssistentes = useSoOsDosAssistentes();
-  // A new one always gets an assistant once there is one; an older one may have none.
-  const deAssistente =
-    editor !== null &&
-    (editor.draft.assistantId !== "" || (editor.draft.task === null && assistentes.length > 0));
-  const providerGroups = groupByProvider(deAssistente ? soOsDosAssistentes(models) : models);
+  const providerGroups = useMemo(() => groupByProvider(models), [models]);
 
   if (!editor) return <MissingTaskDraft />;
 

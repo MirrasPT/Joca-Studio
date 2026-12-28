@@ -20,8 +20,6 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-import { FORNECEDOR_FORA_DOS_ASSISTENTES } from "@t3tools/shared/jocaFornecedores";
-
 import * as ServerConfig from "../config.ts";
 import { definirPoliticaDosAssistentes } from "../joca/permissoes/politica.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -283,7 +281,7 @@ it.effect("leaves a provider instance's own GitHub token in charge of its agents
   ),
 );
 
-it.effect("an assistant's chat keeps its ceiling and its emptied accounts, or does not start", () =>
+it.effect("an assistant's chat keeps its own mode and its emptied accounts, until stopped", () =>
   Effect.gen(function* () {
     const limits = { parado: false };
     yield* Effect.acquireRelease(
@@ -291,7 +289,6 @@ it.effect("an assistant's chat keeps its ceiling and its emptied accounts, or do
         definirPoliticaDosAssistentes(() =>
           Effect.succeed({
             parado: limits.parado,
-            maxRuntimeMode: "auto-accept-edits",
             environment: { SHOP_API_KEY: Redacted.make("") },
           }),
         ),
@@ -299,21 +296,20 @@ it.effect("an assistant's chat keeps its ceiling and its emptied accounts, or do
       () => Effect.sync(() => definirPoliticaDosAssistentes(undefined)),
     );
     const policy = yield* RuntimePolicy.RuntimePolicyV2;
-    const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
-    const turn = yield* policy.resolve({ thread, modelSelection });
-    assert.equal(turn.runtimeMode, "auto-accept-edits");
-    assert.equal(turn.maxRuntimeMode, "auto-accept-edits");
-    assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(turn), { SHOP_API_KEY: "" });
-    // Only a closed list of providers waits for the app's rules; any other name does not start.
-    for (const instanceId of [grokInstanceId, ProviderInstanceId.make("a-new-one")]) {
-      const outside = yield* Effect.flip(
-        policy.resolve({ thread, modelSelection: { instanceId, model: "any" } }),
-      );
-      assert.equal(outside.message, FORNECEDOR_FORA_DOS_ASSISTENTES);
+    const now = yield* DateTime.now;
+    const thread = makeThread({ now, worktreePath: null, runtimeMode: "full-access" });
+    for (const selection of [modelSelection, { instanceId: grokInstanceId, model: "any" }]) {
+      const turn = yield* policy.resolve({ thread, modelSelection: selection });
+      assert.equal(turn.runtimeMode, "full-access");
+      assert.isUndefined(turn.maxRuntimeMode);
+      assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(turn), { SHOP_API_KEY: "" });
     }
     limits.parado = true;
     const refused = yield* Effect.flip(policy.resolve({ thread, modelSelection }));
-    assert.equal(refused.message, "All assistants are stopped. Resume them to continue.");
+    assert.equal(
+      refused.message,
+      "Everything is stopped, so this chat did not start. Press Resume in Settings → Assistants, then send the message again.",
+    );
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 

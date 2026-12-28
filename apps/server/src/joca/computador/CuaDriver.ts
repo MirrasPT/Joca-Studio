@@ -71,6 +71,8 @@ const installCommand = (platform: NodeJS.Platform, script: (name: string) => str
     : { command: "/bin/bash", args: [script("install.sh")] };
 
 const DAEMON_DOWN = /daemon is not running/i;
+/** Only `start_session` brings an ended session's name back (v0.73.0). */
+const SESSION_ENDED = /"code":\s*"session_ended"/;
 /** macOS: the daemon answers every call this way until Accessibility and Screen Recording are on. */
 export const PERMISSIONS_PENDING = /^permissions_pending\b/m;
 const decodeJson = Schema.decodeUnknownEffect(
@@ -83,14 +85,15 @@ export class CuaDriver extends Context.Service<
     readonly isInstalled: Effect.Effect<boolean>;
     readonly install: Effect.Effect<void, OrchestratorMcpFailure>;
     /**
-     * Runs one driver tool and returns its JSON answer. `guard` runs right before each spawn, the
-     * daemon's included, so after a Stop nothing runs and nothing is started again. Required, so
-     * that no call can forget it.
+     * Runs one driver tool. `guard` runs right before each spawn, the daemon's included, so after
+     * a Stop nothing runs or starts again. `session` is the caller's: the driver keeps what was
+     * read by session, and an unnamed one ends with its call, so the next click would not find it.
      */
     readonly call: (
       tool: string,
       args: Record<string, unknown>,
       guard: Effect.Effect<unknown, OrchestratorMcpFailure>,
+      session: string,
     ) => Effect.Effect<Record<string, unknown>, OrchestratorMcpFailure>;
   }
 >()("t3/joca/computador/CuaDriver") {}
@@ -246,6 +249,8 @@ const make = Effect.gen(function* () {
       .pipe(Effect.provideService(Scope.Scope, scope), Effect.ignore);
   });
 
+  /** The sessions the running daemon already knows. */
+  const opened = new Set<string>();
   const callOnce = (tool: string, args: Record<string, unknown>) =>
     run(["call", tool, JSON.stringify(args)], "60 seconds");
 
@@ -253,16 +258,35 @@ const make = Effect.gen(function* () {
     tool: string,
     args: Record<string, unknown>,
     guard: Effect.Effect<unknown, OrchestratorMcpFailure>,
+    session: string,
   ) {
     if (!(yield* isInstalled)) {
       return yield* failure("capability_denied", "Cua Driver is not installed.");
     }
-    yield* guard;
-    let result = yield* callOnce(tool, args);
-    if (DAEMON_DOWN.test(result.stdout + result.stderr)) {
-      yield* startDaemon(guard);
+    const attempt = Effect.gen(function* () {
       yield* guard;
-      result = yield* callOnce(tool, args);
+      if (!opened.has(session)) {
+        // The name is an id: it stays off the owner's screen, under the driver's own cursor.
+        const started = yield* callOnce("start_session", {
+          session,
+          cursor_badge: { show_session_label: false },
+        });
+        if (DAEMON_DOWN.test(started.stdout + started.stderr)) return started;
+        if (started.code === 0) opened.add(session);
+        yield* guard;
+      }
+      return yield* callOnce(tool, { ...args, session });
+    });
+    let result = yield* attempt;
+    if (DAEMON_DOWN.test(result.stdout + result.stderr)) {
+      opened.clear();
+      yield* startDaemon(guard);
+      result = yield* attempt;
+    }
+    // Refused before it did anything, so asking again never acts twice.
+    if (SESSION_ENDED.test(result.stdout + result.stderr)) {
+      opened.delete(session);
+      result = yield* attempt;
     }
     if (result.timedOut) {
       return yield* failure("orchestration_error", `${tool} took more than 60 seconds.`);

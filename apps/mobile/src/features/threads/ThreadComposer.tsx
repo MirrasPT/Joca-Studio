@@ -168,7 +168,6 @@ import { jocaAudioOpensToAtom } from "../../joca/audio/maquina";
 import type { JocaPrepared } from "@t3tools/client-runtime/state/joca-compositor";
 import { JocaComposerActions, prepareJocaSend } from "../../joca/compositor/registo";
 import { jocaDaApp } from "../../joca/i18n/daApp";
-import { useChatYolo, YOLO_LABEL } from "../../joca/permissoes/modoYolo";
 
 export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
@@ -309,7 +308,6 @@ function SendActionButton(props: {
 
 export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
   const gt = useGT();
-  const yolo = useChatYolo(props.environmentId, props.isDraft ? null : props.selectedThread.id);
   const messages = useMessages();
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const projects = useProjects();
@@ -1007,16 +1005,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
-  const yoloMark = yolo?.on ? (
-    <ComposerInlineControl
-      size={usesLargeControls ? "large" : "regular"}
-      label={YOLO_LABEL}
-      selected
-      showChevron={false}
-      onPress={openSettings}
-    />
-  ) : null;
-
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
@@ -1231,7 +1219,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     minWidth:
                       compactEditor.isExpanded ||
                       stripAttachments.length > 0 ||
-                      yoloMark !== null ||
                       compactControl !== null
                         ? 0
                         : INLINE_EDITOR_MIN_WIDTH,
@@ -1430,7 +1417,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   className="min-w-0 shrink flex-row items-center"
                   entering={compactEditor.toolbarControlsEntering}
                 >
-                  {yoloMark}
                   {compactControl}
                   {modelControl}
                 </Animated.View>

@@ -55,6 +55,15 @@ export const jocaControlMode = (
     ? "separate"
     : (owner.modes[threadId] ?? "separate");
 
+/** The agent asked to work together and the owner has not picked since. */
+export const jocaControlAsksTogether = (
+  owner: JocaControlOwner,
+  session: JocaControlSession,
+): boolean =>
+  jocaControlMode(owner, session) === "separate" &&
+  session.asked?.mode === "together" &&
+  session.asked.clicks === (owner.clicks?.[session.threadId] ?? 0);
+
 export const JOCA_CONTROL_OWNER_FILE = "joca-controlo.json";
 
 /** The emergency stop until the person picks another. */

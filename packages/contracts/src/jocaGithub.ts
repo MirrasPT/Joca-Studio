@@ -4,7 +4,6 @@ import { IsoDateTime, ProjectId } from "./baseSchemas.ts";
 import { JocaGitBranch, JocaTrustedPush } from "./jocaGithubSettings.ts";
 
 export {
-  JOCA_TRUSTED_PUSHES_MAX,
   JocaGitBranch,
   JocaMainBranches,
   jocaMainBranchesKey,
@@ -15,14 +14,7 @@ export {
 export const JocaGithubStatusInput = Schema.Struct({ projectId: ProjectId });
 export type JocaGithubStatusInput = typeof JocaGithubStatusInput.Type;
 
-export const JocaGithubOperation = Schema.Literals([
-  "push",
-  "pull",
-  "merge",
-  "publish",
-  "delete",
-  "protect",
-]);
+export const JocaGithubOperation = Schema.Literals(["push", "pull", "merge", "publish", "delete"]);
 
 /** What a sync does, besides the project, which is the calling thread's. */
 export const JocaGithubSyncFields = {
@@ -36,7 +28,7 @@ export const JocaGithubSyncFields = {
   /** The same id answers the same finished action again instead of repeating it. */
   requestId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
     description:
-      "New for each new piece of work. Reuse it only to repeat the same call, after an approval or a lost answer: it never sends commits made since.",
+      "New for each new piece of work. Reuse it only to repeat the same call after a lost answer: it never sends commits made since.",
   }),
 };
 export const JocaGithubSyncInput = Schema.Struct({
@@ -46,7 +38,7 @@ export const JocaGithubSyncInput = Schema.Struct({
 export type JocaGithubSyncInput = typeof JocaGithubSyncInput.Type;
 
 export const JocaGithubSyncResult = Schema.Struct({
-  state: Schema.Literals(["done", "needs-approval"]),
+  state: Schema.Literal("done"),
   detail: Schema.String,
 });
 export type JocaGithubSyncResult = typeof JocaGithubSyncResult.Type;
@@ -91,7 +83,7 @@ export const JocaGithubProjectStatus = Schema.Struct({
   protectedBranches: Schema.Array(Schema.String),
   /** Main branches the person took out by hand. */
   releasedBranches: Schema.Array(Schema.String),
-  /** False when GitHub did not say which branch is the default one, so sending asks. */
+  /** False only from a server before 1.1.4, where sending then asked. */
   mainKnown: Schema.Boolean,
   /** Read only when asked about one project. */
   machines: Schema.Array(JocaGithubMachine),
@@ -102,19 +94,6 @@ export type JocaGithubProjectStatus = typeof JocaGithubProjectStatus.Type;
 export const JocaGithubOverview = Schema.Struct({
   account: Schema.NullOr(Schema.String),
   projects: Schema.Array(JocaGithubProjectStatus),
-  /**
-   * The last check before a push, in Git itself, is off: pushes inside a script are not seen. Null
-   * while it is on; absent from a server that does not say.
-   */
-  pushCheckOff: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        /** The Git that is too old for it; null when something else kept it from starting. */
-        gitVersion: Schema.NullOr(Schema.String),
-        neededVersion: Schema.String,
-      }),
-    ),
-  ),
 });
 export type JocaGithubOverview = typeof JocaGithubOverview.Type;
 

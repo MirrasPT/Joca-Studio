@@ -18,7 +18,6 @@ import { lerSemeadas, listarRotinas, pastaDoJoca } from "../assistente/rotinas/f
 import { comAssistenteDeTeste } from "../assistentes/testkit.ts";
 import {
   desligarLigacao,
-  registarAnulador,
   guardarLigacao,
   idDaLigacao,
   lerLigacao,
@@ -122,8 +121,8 @@ const passouTudo = Effect.gen(function* () {
     id: ID,
     nome: "Gestor",
     dominio: "tarefas.example.com",
-    comandos: ["gestor-tarefas"],
   });
+  assert.deepStrictEqual(ligacao.comandos, ["gestor-tarefas"]);
 });
 
 const fichaGuardada = Effect.flatMap(ServerSecretStore.ServerSecretStore, (cofre) =>
@@ -223,22 +222,19 @@ it.effect("never moves a connection to another address, nor lets an old permissi
           'p1', ${assistantId}, 'access', ${`connection:${ID}`}, 'allow', 'request', 'x', 'x'
         )
       `;
-      // The permission service ends what was asked for this connection, and for no other.
-      const anulados: Array<ReadonlyArray<string>> = [];
-      const tirar = registarAnulador((alvos) => Effect.sync(() => void anulados.push(alvos)));
-      yield* desligarLigacao.pipe(Effect.ensuring(Effect.sync(tirar)));
+      yield* desligarLigacao;
       yield* ligar(dali);
-      assert.deepStrictEqual(anulados, [[`connection:${ID}`, `tasks-write:${ID}`]]);
       assert.deepStrictEqual(
         yield* sql`SELECT target FROM assistant_permissions WHERE revoked_at IS NULL`,
         [],
       );
       assert.deepStrictEqual(ligacaoVisivel()?.dominio, "outro.example.com");
       // The programs come back with their own address only.
-      assert.deepStrictEqual(ligacaoVisivel()?.comandos, []);
+      const programas = Effect.map(lerLigacao, (lida) => Option.getOrThrow(lida).comandos);
+      assert.isUndefined(yield* programas);
       yield* desligarLigacao;
       yield* ligar(daqui);
-      assert.deepStrictEqual(ligacaoVisivel()?.comandos, ["gestor-tarefas"]);
+      assert.deepStrictEqual(yield* programas, ["gestor-tarefas"]);
       yield* desligarLigacao;
     }),
   ),

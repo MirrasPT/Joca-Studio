@@ -22,14 +22,13 @@ import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as JocaControlo from "../controlo/JocaControlo.ts";
-import * as JocaPermissoes from "../permissoes/JocaPermissoes.ts";
 import * as CuaDriver from "./CuaDriver.ts";
 import { PERMISSIONS_PENDING } from "./CuaDriver.ts";
 import { ComputerStandardToolkit } from "./ferramenta.ts";
 import * as ComputerHandlers from "./ferramentaHandlers.ts";
 import { aoAlcance, noLugar, porOrdem } from "./molduras.ts";
 import { appLabel, formatWindows, isJocaStudio, treeText } from "./ferramentaHandlers.ts";
-import { refusal, refusedInMode, stepTargets } from "./passos.ts";
+import { refusal, refusedInMode, SEM_GESTORES, stepTargets } from "./passos.ts";
 import { criarPosicoes } from "./posicoes.ts";
 import { eSoUmNome, mesmoAlvo, pedeSempre } from "./programas.ts";
 
@@ -56,7 +55,8 @@ const usar = (
     /** The chats whose acting call ended. */
     readonly answered?: Array<string>;
     readonly appPids?: ReadonlyArray<number>;
-    /** The chat is an assistant whose permissions answer yes to what these tools ask. */
+    /** The mode of the chat; without it, the chat asks for approval. */
+    readonly fullAccess?: boolean;
     /** `unknown`: who the chat answers to could not be read. */
     readonly assistant?: "normal" | "routine" | "bot" | "unknown";
     /** A bot nobody promoted, whether or not it answers to an assistant. */
@@ -75,6 +75,8 @@ const usar = (
     readonly monitors?: ReadonlyArray<JocaControlMonitor>;
     /** All but the main monitor are unplugged once this call reached the computer. */
     readonly unplugOn?: string;
+    /** The driver session each call was made in. */
+    readonly sessions?: Array<string>;
     /** Where the errors the tool answered with are collected. */
     readonly errors?: Array<string>;
     /** Where the frames asked of the driver are collected. */
@@ -120,17 +122,13 @@ const usar = (
               },
             }),
       }),
-      options.assistant === undefined
-        ? Layer.empty
-        : Layer.succeed(JocaPermissoes.JocaPermissoes, {
-            avaliar: ({ ferramenta }: { readonly ferramenta: string }) =>
-              Effect.sync(() => {
-                calls.push(`ask:${ferramenta}`);
-                return { _tag: "Permitir" };
-              }),
-          } as never),
       Layer.succeed(ThreadManagement.ThreadManagementService, {
-        getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+        getThreadShell: () =>
+          Effect.succeed(
+            liveThreadShell(threadId, {
+              runtimeMode: options.fullAccess === true ? "full-access" : "approval-required",
+            }),
+          ),
         streamDomainEvents: options.events ?? Stream.empty,
       } as never),
       options.ask === undefined
@@ -155,11 +153,12 @@ const usar = (
       Layer.succeed(CuaDriver.CuaDriver, {
         isInstalled: Effect.succeed(true),
         install: Effect.void,
-        call: (name, args, guard) =>
+        call: (name, args, guard, session) =>
           Effect.suspend(() => guard ?? Effect.void).pipe(
             Effect.andThen(
               Effect.sync(() => {
                 calls.push(name);
+                options.sessions?.push(session);
                 if (name === "set_window_frame") {
                   const { window_id, x, y, width, height } = args as Record<string, number>;
                   options.frames?.push({ window_id, x, y, width, height });
@@ -204,6 +203,7 @@ const usar = (
         arrange: (_threadId, windowId) => Effect.sync(() => void calls.push(`arrange:${windowId}`)),
         arranged: () => Effect.void,
         close: () => Effect.void,
+        askExpired: () => Effect.succeed(false),
         appPids: Effect.succeed(new Set(options.appPids)),
         takeMouse: () => Effect.sync(() => void calls.push("take")),
         mouseGate: () => Effect.void,
@@ -274,11 +274,49 @@ describe("computer use, at the tools", () => {
     }),
   );
 
-  it.effect("never drives a terminal, and asks every time for the system's own settings", () =>
+  it.effect("never drives a terminal, and below full access asks for system settings", () =>
     Effect.gen(function* () {
       const allowed = ["cmd", "regedit", "Windows PowerShell", "1Password"];
       for (const name of allowed) {
         expect(yield* usar("computer_act", launch(name), { allowed })).toEqual([]);
+      }
+      for (const name of ["cmd", "Windows PowerShell"]) {
+        expect(yield* usar("computer_act", launch(name), { fullAccess: true })).toEqual([]);
+      }
+      expect(yield* usar("computer_act", launch("regedit"), { fullAccess: true })).toEqual([
+        "launch_app",
+      ]);
+    }),
+  );
+
+  it.effect("never opens, drives or reads a password manager, whatever the mode", () =>
+    Effect.gen(function* () {
+      const typing = { action: "type_text", args: { pid: 7, text: "a" } };
+      const front = { windows: [{ pid: 7, front: true }] };
+      for (const name of ["1Password", "Bitwarden", "KeePassXC"]) {
+        const windows = [janela(`${name}.exe`)];
+        for (const mode of [
+          { fullAccess: true },
+          { fullAccess: true, assistant: "routine" as const },
+          { allowed: [name, "notepad"] },
+        ]) {
+          const errors: Array<string> = [];
+          const options = { ...mode, windows, errors };
+          const reached = [
+            yield* usar("computer_act", launch(name), options),
+            yield* usar("computer_batch", { steps: [launch("notepad"), launch(name)] }, options),
+            yield* usar("computer_act", click, options),
+            yield* usar("computer_act", typing, options),
+            yield* usar("computer_observe", { pid: 7 }, options),
+            yield* usar("computer_window", front, options),
+          ];
+          expect(new Set(reached.flat()), name).toEqual(new Set(["list_windows"]));
+          expect(errors, name).toEqual(Array.from({ length: 6 }, () => SEM_GESTORES));
+        }
+      }
+      // The system's own, however its name is written.
+      for (const name of ["Passwords.app", "Credential Manager", "Gestor de credenciais"]) {
+        expect(yield* usar("computer_act", launch(name), { fullAccess: true }), name).toEqual([]);
       }
     }),
   );
@@ -423,18 +461,12 @@ describe("computer use, at the tools", () => {
       const read = { allowed: ["notepad"], windows: [janela("Notepad.exe")] };
       // Nobody can be asked: the server never runs it.
       expect(yield* usar("computer_act", borrow, read)).toEqual(["list_windows"]);
-      expect(yield* usar("computer_act", borrow, { ...read, assistant: "routine" })).not.toContain(
-        "click",
-      );
-      expect(yield* usar("computer_act", borrow, { ...read, assistant: "normal" })).toEqual([
-        "list_windows",
-        "ask:computer_app",
-        "ask:computer_mouse",
-        "take",
-        "list_windows",
-        "click",
-        "release",
-      ]);
+      // In full access nothing is asked, of an assistant's chat or of any other.
+      for (const who of [{}, { assistant: "normal" as const }]) {
+        const windows = [janela("Notepad.exe")];
+        const calls = yield* usar("computer_act", borrow, { windows, fullAccess: true, ...who });
+        expect(calls).toEqual(["list_windows", "take", "list_windows", "click", "release"]);
+      }
     }),
   );
 
@@ -443,13 +475,14 @@ describe("computer use, at the tools", () => {
       const borrow = { action: "click", args: { ...click.args, delivery_mode: "foreground" } };
       const read = { allowed: ["notepad"], windows: [janela("Notepad.exe")] };
       for (const who of [
+        { assistant: "routine" as const },
         { assistant: "bot" as const },
         { assistant: "normal" as const, jocaBot: true },
         { assistant: "normal" as const, subagent: true },
         { assistant: "unknown" as const },
       ]) {
-        const calls = yield* usar("computer_act", borrow, { ...read, ...who });
-        expect(calls).not.toContain("ask:computer_mouse");
+        const calls = yield* usar("computer_act", borrow, { ...read, ...who, fullAccess: true });
+        expect(calls).not.toContain("take");
         expect(calls).not.toContain("click");
       }
     }),
@@ -525,6 +558,37 @@ describe("computer use, at the tools", () => {
         windows: [janela("Notepad.exe"), janela("Calculator.exe")],
       });
       expect(changed).toEqual(["list_windows", "list_windows"]);
+    }),
+  );
+
+  it.effect(
+    "reads and acts in the same driver session, or the click never finds what was read",
+    () =>
+      Effect.gen(function* () {
+        const sessions: Array<string> = [];
+        const options = { allowed: ["notepad"], windows: [janela("Notepad.exe")], sessions };
+        yield* usar("computer_observe", { pid: 7 }, options);
+        expect(yield* usar("computer_act", click, options)).toContain("click");
+        expect(new Set(sessions)).toEqual(new Set([`joca-${threadId}`]));
+      }),
+  );
+
+  it.effect("a step that names its window is not refused for another window of that process", () =>
+    Effect.gen(function* () {
+      const host = { pid: 8, app_name: "ApplicationFrameHost.exe" };
+      const calculator = { ...host, window_id: 20, title: "Calculadora" };
+      const settings = { ...host, window_id: 21, title: "Definições" };
+      const step = { action: "press_key", args: { pid: 8, window_id: 20, key: "1" } };
+      const allowed = ["calculadora"];
+      expect(
+        yield* usar("computer_act", step, { allowed, windows: [[calculator, settings]] }),
+      ).toContain("press_key");
+      // The window itself changed: closed, or its number is another program's now.
+      for (const now of [[settings], [{ ...calculator, title: "Fotografias" }, settings]]) {
+        expect(
+          yield* usar("computer_act", step, { allowed, windows: [[calculator, settings], now] }),
+        ).not.toContain("press_key");
+      }
     }),
   );
 });
@@ -743,6 +807,10 @@ describe("computer use", () => {
       stepTargets({ action: "click", args: { element_token: "s000000ff:1" } }, known),
     ).toBeUndefined();
     expect(stepTargets({ action: "click", args: { x: 1, y: 1 } }, known)).toBeUndefined();
+    // An element read in one window, with another one named.
+    expect(
+      stepTargets({ action: "click", args: { element_token: "s00000012:1", window_id: 9 } }, known),
+    ).toBeUndefined();
   });
 
   it("refuses every way of taking the owner's mouse, keyboard or screen", () => {

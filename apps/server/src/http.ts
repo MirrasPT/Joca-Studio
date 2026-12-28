@@ -74,7 +74,13 @@ import {
   stillHtmlCsp,
 } from "@t3tools/shared/jocaHtmlParado";
 import * as ServerConfig from "./config.ts";
-import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  readMcpAppHtml,
+  type ResolvedAsset,
+  resolveAsset,
+} from "./assets/AssetAccess.ts";
+import { readPageFiles } from "./joca/conteudo/pageFiles.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import {
   readOpenFile,
@@ -290,6 +296,28 @@ const filePreviewHashedResponse = Effect.fn("filePreviewHashedResponse")(functio
   return bytesOrHeadResponse(body, headers, method);
 });
 
+type ResolvedFile = Extract<ResolvedAsset, { readonly kind: "file" }>;
+
+const isolatedPageResponse = Effect.fn("isolatedPageResponse")(function* (
+  asset: ResolvedFile,
+  headers: Record<string, string>,
+  method: "GET" | "HEAD",
+) {
+  const bytes = yield* readBoundedFile(asset.path, JOCA_ISOLATED_HTML_MAX_BYTES);
+  if (bytes === null) {
+    return HttpServerResponse.text("This page is too large to preview.", { status: 413 });
+  }
+  headers["Content-Security-Policy"] =
+    `${JOCA_ISOLATED_HTML_CSP}; sandbox ${JOCA_ISOLATED_HTML_SANDBOX}`;
+  headers["Referrer-Policy"] = "no-referrer";
+  headers["X-DNS-Prefetch-Control"] = "off";
+  const html = new TextDecoder().decode(bytes);
+  const page = isolatedHtmlPage(
+    asset.withPageFiles ? (yield* readPageFiles(asset.path, html, true)).html : html,
+  );
+  return bytesOrHeadResponse(new TextEncoder().encode(page), headers, method);
+});
+
 export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   asset: {
     readonly path: string;
@@ -338,22 +366,6 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       proof === undefined || isFrameNavigation ? injectMcpAppDocumentBootstrap(html, proof) : html,
     );
     return bytesOrHeadResponse(body, headers, method);
-  }
-  if (
-    asset.renderIntent === "isolated" &&
-    !asset.download &&
-    headers["Content-Type"] === "text/html; charset=utf-8"
-  ) {
-    const bytes = yield* readBoundedFile(asset.path, JOCA_ISOLATED_HTML_MAX_BYTES);
-    if (bytes === null) {
-      return HttpServerResponse.text("This page is too large to preview.", { status: 413 });
-    }
-    headers["Content-Security-Policy"] =
-      `${JOCA_ISOLATED_HTML_CSP}; sandbox ${JOCA_ISOLATED_HTML_SANDBOX}`;
-    headers["Referrer-Policy"] = "no-referrer";
-    headers["X-DNS-Prefetch-Control"] = "off";
-    const page = isolatedHtmlPage(new TextDecoder().decode(bytes));
-    return bytesOrHeadResponse(new TextEncoder().encode(page), headers, method);
   }
   const isFilePreviewHtml =
     isFilePreview && !asset.download && headers["Content-Type"] === "text/html; charset=utf-8";
@@ -966,6 +978,21 @@ export const layerAssetRoute = HttpRouter.add(
           }),
         ),
       );
+    }
+    const file: ResolvedFile = asset;
+    if (file.renderIntent === "isolated" && !file.download) {
+      const headers = assetResponseHeaders(file.path, file);
+      if (headers["Content-Type"] === "text/html; charset=utf-8") {
+        return yield* isolatedPageResponse(
+          file,
+          headers,
+          request.method === "HEAD" ? "HEAD" : "GET",
+        ).pipe(
+          Effect.orElseSucceed(() =>
+            HttpServerResponse.text("Internal Server Error", { status: 500 }),
+          ),
+        );
+      }
     }
     return yield* assetFileResponse(
       {

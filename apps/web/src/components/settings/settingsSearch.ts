@@ -118,7 +118,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/joca": msg("Startup"),
   "/settings/joca-memory": msg("Assistants"),
   "/settings/joca-proactivity": msg("Proactivity"),
-  "/settings/joca-rules": msg("Rules"),
+  "/settings/joca-rules": msg("Stop everything"),
   "/settings/assistant-window": msg("Assistant window"),
   "/settings/computer-use": msg("Computer use"),
   "/settings/notifications": msg("Notifications"),

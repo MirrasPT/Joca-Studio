@@ -490,15 +490,27 @@ export const make = Effect.gen(function* () {
 
   const permitir = Effect.fn("JocaImportacao.permitir")(function* ({ id }: Alvo) {
     const quando = yield* agora;
+    // The accounts it already used, one by one: `access` to `*` would be to the vault as well.
+    const contas = (yield* serverSettings.getSettings).jocaApiKeys.map((conta) => ({
+      linha: `access:${conta.id}`,
+      capability: "access" as const,
+      target: `connection:${conta.id}`,
+      effect: "allow" as const,
+    }));
+    const regras = (yield* regrasEscolhidas).map((regra) => ({
+      ...regra,
+      linha: regra.capability,
+      target: "*",
+    }));
     yield* Effect.forEach(
-      [{ capability: "access", effect: "allow" } as const, ...(yield* regrasEscolhidas)],
-      ({ capability, effect }) =>
+      [...contas, ...regras],
+      ({ linha, capability, target, effect }) =>
         // The id says which import row it is, so one the person took back does not return.
         sql`
           INSERT INTO assistant_permissions (
             permission_id, assistant_id, capability, target, effect, source, granted_by, granted_at
           ) VALUES (
-            ${`legacy:${id}:${capability}`}, ${id}, ${capability}, '*', ${effect}, 'legacy', 'import',
+            ${`legacy:${id}:${linha}`}, ${id}, ${capability}, ${target}, ${effect}, 'legacy', 'import',
             ${quando}
           ) ON CONFLICT DO NOTHING
         `,

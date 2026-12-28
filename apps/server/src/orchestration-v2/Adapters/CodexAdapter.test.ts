@@ -2,7 +2,6 @@ import * as Path from "effect/Path";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import { chamadaPorMcp } from "../../joca/github/chamadasMcp.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { recordCodexSteers } from "./CodexSteerReceipts.ts";
 import {
@@ -1267,55 +1266,6 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         assert.equal((yield* turn.awaitTerminal()).status, "completed");
         assert.deepEqual(reply, { action: "accept", content: { approval: "once" } });
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect("asks about a change on GitHub even in full access, with the whole call", () =>
-    Effect.gen(function* () {
-      const args = { owner: "dev", repo: "app", branch: "main", files: [] };
-      const { harness, thread } = yield* openCodexHarness({
-        scenario: "mcp-github",
-        client: {
-          onTurnStart: ({ threadId, turnId, controller }) =>
-            Effect.gen(function* () {
-              for (const tool_name of ["get_me", "push_files"]) {
-                yield* controller.sendServerRequest("mcpServer/elicitation/request", {
-                  threadId,
-                  turnId,
-                  serverName: "github",
-                  mode: "form",
-                  message: `Allow the github MCP server to run tool "${tool_name}"?`,
-                  _meta: {
-                    codex_approval_kind: "mcp_tool_call",
-                    tool_name,
-                    // The arguments are the model's, and may not name another server.
-                    tool_params: { ...args, app: "notes" },
-                    persist: ["session", "always"],
-                  },
-                  requestedSchema: { type: "object", properties: {} },
-                });
-              }
-              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
-            }),
-        },
-      });
-      const turn = yield* thread.startTurn("Send it.", {
-        runtimePolicy: { runtimeMode: "full-access" },
-      });
-      const request = yield* turn.awaitRequest();
-      assert.lengthOf(harness.requests(), 1, "reading does not ask");
-      assert.deepEqual(chamadaPorMcp(String(request.id)), {
-        ferramenta: "mcp__github__push_files",
-        argumentos: { ...args, app: "notes" },
-        soPelaRegra: true,
-      });
-      const item = harness.turnItems().findLast((entry) => entry.type === "approval_request");
-      assert.deepEqual(
-        item?.options?.map(({ decision }) => decision),
-        ["cancel", "decline", "accept"],
-      );
-      yield* turn.respond({ requestId: request.id, decision: "decline" });
-      yield* turn.awaitTerminal();
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect.each([

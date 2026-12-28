@@ -246,7 +246,7 @@ function PreviewContent(props: PreviewProps) {
     return <FilePreviewLoading message={gt`Loading file...`} />;
   }
   const { url } = shown;
-  const { kind, sizeBytes, needsFullPage } = shown.file;
+  const { kind, sizeBytes, needsFullPage, missingParts } = shown.file;
   if (sizeBytes > INLINE_MAX_BYTES) {
     return (
       <View className="flex-1 items-center justify-center px-6">
@@ -282,7 +282,7 @@ function PreviewContent(props: PreviewProps) {
     );
   }
   const attached = resourceRef._tag === "attachment";
-  return (
+  const page = (
     <JocaFilePage
       key={url}
       source={{ uri: url }}
@@ -295,5 +295,17 @@ function PreviewContent(props: PreviewProps) {
           : undefined
       }
     />
+  );
+  return missingParts ? (
+    <View className="flex-1">
+      {page}
+      <Text className="border-t border-border px-3 py-1.5 text-xs text-foreground-muted">
+        <T>
+          Something is missing from this page: a file it uses was not found or cannot be shown here.
+        </T>
+      </Text>
+    </View>
+  ) : (
+    page
   );
 }

@@ -72,7 +72,7 @@ export const PAGE_SEARCH_ITEMS: ReadonlyArray<SettingsSearchItem> = [
     "iniciativa",
     "falar sozinho",
   ),
-  pageItem("/settings/joca-rules", "Rules", "regras", "permissões", "o que pode fazer"),
+  pageItem("/settings/joca-rules", "Stop everything", "travar tudo", "parar tudo"),
   pageItem("/settings/assistant-window", "Assistant window", "janela do assistente", "flutuante"),
   pageItem(
     "/settings/computer-use",

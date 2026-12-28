@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  AssistantId,
   EnvironmentId,
   PreviewTabId,
   ProviderInstanceId,
@@ -19,7 +18,6 @@ import * as Stream from "effect/Stream";
 
 import { createPendingAttachmentId } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
-import { definirMoradas } from "../../../joca/permissoes/propriaApp.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
@@ -179,67 +177,3 @@ describe("claimPreviewRecording", () => {
     ),
   );
 });
-
-it.effect("does nothing for an assistant on a tab that moved to Joca Studio itself", () =>
-  Effect.gen(function* () {
-    const scope = yield* McpInvocationContext.McpInvocationContext;
-    const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-    const connected = yield* Deferred.make<void>();
-    const operations: Array<string> = [];
-    let url = "https://exemplo.pt/";
-    yield* Effect.acquireRelease(
-      Effect.sync(() => definirMoradas(Effect.succeed({ porta: 7491, origens: [] }))),
-      (clear) => Effect.sync(clear),
-    );
-    const events = yield* broker.connect({
-      clientId: "client-1",
-      environmentId: scope.environmentId,
-    });
-    yield* Stream.runForEach(events, (event) => {
-      if (event.type === "connected") return Deferred.succeed(connected, undefined);
-      operations.push(event.request.operation);
-      return broker.respond({
-        clientId: "client-1",
-        connectionId: event.connectionId,
-        requestId: event.request.requestId,
-        ok: true,
-        result: {
-          available: true,
-          visible: true,
-          tabId: PreviewTabId.make("tab-1"),
-          url,
-          title: "",
-          loading: false,
-        },
-      });
-    }).pipe(Effect.forkScoped);
-    yield* Deferred.await(connected);
-    const toolkit = yield* PreviewStandardToolkit.pipe(
-      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
-    );
-    const press = toolkit
-      .handle("preview_act", {
-        action: "click",
-        locator: "text=Approve",
-        tabId: PreviewTabId.make("tab-1"),
-      })
-      .pipe(Stream.unwrap, Stream.runCollect);
-    yield* press;
-    expect(operations).toContain("click");
-    operations.length = 0;
-    url = "http://127.0.0.1:7491/";
-    yield* Effect.exit(press);
-    expect(operations).toEqual(["status"]);
-  }).pipe(
-    Effect.updateService(McpInvocationContext.McpInvocationContext, (scope) => ({
-      ...scope,
-      assistant: {
-        id: AssistantId.make("a1"),
-        environmentId: null,
-        role: "main" as const,
-      },
-    })),
-    withPreviewScope,
-    Effect.scoped,
-  ),
-);

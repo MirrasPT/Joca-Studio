@@ -5,10 +5,8 @@ import type {
   ModelSelection,
   SpeechSynthesisCatalog,
 } from "@t3tools/contracts";
-import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import { resolveProviderSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
 import { getSpeechSynthesisModels } from "@t3tools/client-runtime/voice-input";
-import { serveParaAssistentes } from "@t3tools/shared/jocaFornecedores";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import * as Speech from "expo-speech";
@@ -16,7 +14,6 @@ import { part, plural, T, useGT } from "gt-react-native";
 import { type ReactNode, useEffect, useState } from "react";
 import { ScrollView } from "react-native";
 
-import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -30,7 +27,6 @@ import type { DraftComposerImageAttachment } from "../../lib/composerImages";
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { usePreparedConnection } from "../../state/session";
-import { AvisoDeLeitura, useSoOsDosAssistentes } from "../permissoes/AvisoDeLeitura";
 import { aLerSkillsDaPasta } from "../skills/rpc";
 import { escolherImagem } from "./enviarImagem";
 
@@ -63,19 +59,9 @@ export function CampoDoModelo(props: {
   const config = useEnvironmentServerConfig(props.environmentId);
   const [aberto, setAberto] = useState(false);
   const { value } = props;
-  const opcoes = useSoOsDosAssistentes()(buildModelOptions(config, value, undefined, null));
+  const opcoes = buildModelOptions(config, value, undefined, null);
   const escolhida = (selection: ModelSelection) =>
     value !== null && selection.instanceId === value.instanceId && selection.model === value.model;
-  // The server takes the app's choice only from the providers an assistant can use.
-  const emUso =
-    value ??
-    scheduledTaskDefaultModel(
-      config && {
-        ...config,
-        providers: config.providers.filter(({ driver }) => serveParaAssistentes(driver)),
-      },
-      null,
-    );
   const escolher = (novo: ModelSelection | null) => {
     setAberto(false);
     props.onChange(novo);
@@ -92,17 +78,6 @@ export function CampoDoModelo(props: {
         disabled={props.disabled}
         onPress={() => setAberto(true)}
       />
-      {/* With no model that serves, «The app's model» runs nothing here: say why. */}
-      {emUso === null && config && config.providers.length > 0 ? (
-        <Text className="px-4 pb-3 text-xs text-warning-foreground">
-          {gt`No model on this computer works in assistants yet. Set up Claude, Codex, OpenCode or Antigravity.`}
-        </Text>
-      ) : (
-        <AvisoDeLeitura
-          provider={config?.providers.find((provider) => provider.instanceId === emUso?.instanceId)}
-          className="px-4 pb-3 text-xs text-warning-foreground"
-        />
-      )}
       {aberto ? (
         <Folha title={gt`The assistant's model`} onClose={() => setAberto(false)}>
           <ListSection>
@@ -118,9 +93,6 @@ export function CampoDoModelo(props: {
                 <ListChoiceRow
                   key={modelo.key}
                   label={modelo.label}
-                  {...(modelo.subtitle && !serveParaAssistentes(modelo.providerDriver)
-                    ? { description: modelo.subtitle }
-                    : {})}
                   separated={i > 0}
                   selected={escolhida(modelo.selection)}
                   disabled={modelo.isUnavailable === true}

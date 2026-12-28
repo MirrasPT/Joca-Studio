@@ -29,7 +29,6 @@ import type {
   EnvironmentId,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
-  RuntimeMode,
   ScheduledTask,
   ScheduledTaskId,
   ScheduledTaskThreadMode,
@@ -62,7 +61,6 @@ import {
   alarmTitle,
   changedElsewhere,
   routineDelivery,
-  routinePermission,
   turnedOffWithItsProject,
   zoneToOffer,
 } from "@t3tools/client-runtime/state/joca-rotinas";
@@ -169,8 +167,6 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "..
 import { Skeleton } from "../ui/skeleton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
-import { useMotivoForaDosAssistentes } from "../../joca/permissoes/AvisoDeLeitura";
-import { serveParaAssistentes } from "@t3tools/shared/jocaFornecedores";
 import { createModelSelection } from "@t3tools/shared/model";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -1850,16 +1846,6 @@ function ScheduledTaskEditorForm({
     draft.projectId ||
     projects[0]?.id ||
     "";
-  const permissionChoice = routinePermission({
-    saved: task,
-    assistantId: assistant?.id,
-    delivery,
-    projectId: selectedProjectId,
-    hasCheck: verificacao.rascunho.tipo !== "none",
-    assistants: assistentes,
-  });
-  const permission: RuntimeMode =
-    delivery === "bot" && permissionChoice === "chosen" ? draft.runtimeMode : "approval-required";
   const selectedProject = scopedProjects.find((project) => project.id === selectedProjectId);
   const automaticBaseRef =
     draft.workspaceMode === "worktree" &&
@@ -1883,24 +1869,13 @@ function ScheduledTaskEditorForm({
     selectedProject?.id ?? null,
   );
 
-  const foraDosAssistentes = useMotivoForaDosAssistentes(providers);
   const firstInstance = instanceEntries[0];
   const draftSelection = draft.modelSelection;
   const activeSelection =
     draftSelection &&
     instanceEntries.some((entry) => entry.instanceId === draftSelection.instanceId && entry.enabled)
       ? draftSelection
-      : scheduledTaskDefaultModel(
-          {
-            settings,
-            providers:
-              assistant === undefined
-                ? providers
-                : providers.filter(({ driver }) => serveParaAssistentes(driver)),
-            managedPolicy,
-          },
-          selectedProject ?? null,
-        );
+      : scheduledTaskDefaultModel({ settings, providers, managedPolicy }, selectedProject ?? null);
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
@@ -2020,13 +1995,6 @@ function ScheduledTaskEditorForm({
       reportFailure(gt`The assistant's check is incomplete`, erroDaVerificacao);
       return;
     }
-    // JOCA: ROT-TAREFAS
-    const runtimeMode =
-      assistant !== undefined
-        ? permission
-        : schedule.type === "webhook"
-          ? draft.runtimeMode
-          : verificacao.modoDeExecucao(draft.runtimeMode);
     const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
       draft.workspaceMode === "root" || (assistant !== undefined && draft.editingId === null)
         ? { type: "root" }
@@ -2053,8 +2021,8 @@ function ScheduledTaskEditorForm({
       modelSelection: selection,
       // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
       runtimeMode:
-        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, runtimeMode) ??
-        runtimeMode,
+        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
+        draft.runtimeMode,
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: "web",
@@ -2508,9 +2476,6 @@ function ScheduledTaskEditorForm({
                   instanceEntries={instanceEntries}
                   modelOptionsByInstance={modelOptionsByInstance}
                   isComposerOwned={false}
-                  {...(assistant === undefined
-                    ? {}
-                    : { getModelDisabledReason: foraDosAssistentes })}
                   triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                   onInstanceModelChange={(instanceId, model) => {
                     if (
@@ -2552,8 +2517,7 @@ function ScheduledTaskEditorForm({
 
           {assistant !== undefined && delivery === "bot" ? (
             <CampoPermissao
-              mode={permission}
-              choice={permissionChoice}
+              mode={draft.runtimeMode}
               disabled={saving || !connected}
               onChange={(runtimeMode) => setDraft((current) => ({ ...current, runtimeMode }))}
             />

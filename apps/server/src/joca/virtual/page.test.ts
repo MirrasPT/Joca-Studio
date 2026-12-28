@@ -6,12 +6,9 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
-import { ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PROCURAR } from "../cofre/navegador/preencherLogin.ts";
-import { classificar } from "../permissoes/classificar.ts";
-import { pressArguments } from "./screenHandlers.ts";
 
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -24,25 +21,6 @@ const browser = [
 const python = ["python3", "python"].find(
   (name) => NodeChildProcess.spawnSync(name, ["-c", "import sys"]).status === 0,
 );
-
-/** What the person would be asked before this press, from what the real page said. */
-const asks = ({
-  press,
-  ...aimed
-}: Parameters<typeof pressArguments>[0] & { readonly press: Record<string, unknown> }) => {
-  const read = classificar(
-    {
-      threadId: ThreadId.make("t"),
-      superficie: "t3",
-      ferramenta: "joca_screen_press",
-      argumentos: pressArguments(aimed, press),
-    },
-    { pastas: [], pagina: { url: aimed.url, titulo: aimed.title } },
-  );
-  return read.tipo === "precisa"
-    ? read.de.map(({ capability, target }) => `${capability} ${target}`).join(" + ")
-    : read.tipo;
-};
 
 const here = (name: string) => NodeURL.fileURLToPath(new URL(name, import.meta.url));
 
@@ -59,30 +37,7 @@ describe.skipIf(!browser || !python)("an assistant's screen in a real browser", 
       // What it died of first.
       throw new Error(`killed=${error.killed} ${said.slice(-6).toReversed().join(" | ")}`);
     });
-    const { presses, ...seen } = JSON.parse(done.stdout);
-    expect(
-      Object.fromEntries(
-        Object.entries(presses as Record<string, Parameters<typeof asks>[0]>).map(
-          ([name, aimed]) => [name, asks(aimed)],
-        ),
-      ),
-    ).toEqual({
-      "a Laravel delete": "delete screen",
-      "a link to #!": "access screen:unread",
-      "a link to #! under a base": "access screen:unread",
-      "Enter by a button with only an icon": "access screen:unread",
-      "a search's magnifier": "",
-      "a link with only a picture": "",
-      "a box": "",
-      "a Rails link that deletes": "delete screen",
-      "an htmx link that deletes": "delete screen",
-      "a search's magnifier to its own page": "",
-      "a magnifier beside a search field": "",
-      "an icon with a name of its own beside a search field": "access screen:unread",
-      "space on a checkbox": "",
-      "Enter on a checkbox": "delete screen",
-    });
-    expect(seen).toEqual({
+    expect(JSON.parse(done.stdout)).toEqual({
       "a frame that moved to another site": "Pagar -> refused",
       "scrolled page, point": "a600 -> a600",
       "scrolled page, ref": "a900 -> a900",

@@ -66,7 +66,6 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { definirDeUmAssistente } from "../joca/permissoes/politica.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
@@ -2641,65 +2640,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         ),
       );
     }),
-  );
-
-  it.effect("an assistant's chat gives no work to a provider assistants cannot use", () =>
-    Effect.gen(function* () {
-      const piInstanceId = ProviderInstanceId.make("pi");
-      yield* Effect.acquireRelease(
-        Effect.sync(() => definirDeUmAssistente(() => Effect.succeed(true))),
-        () => Effect.sync(() => definirDeUmAssistente(undefined)),
-      );
-      yield* Effect.gen(function* () {
-        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        const { providers } = yield* service.capabilities(scope);
-        assert.deepEqual(
-          providers.map((provider) => [provider.providerInstanceId, provider.canRunChildTask]),
-          [
-            [codexInstanceId, true],
-            [piInstanceId, false],
-          ],
-        );
-        const refused = yield* Effect.flip(
-          service.delegateTask(scope, {
-            task: "Tidy the folder.",
-            mode: "async",
-            target: { providerInstanceId: piInstanceId },
-          }),
-        );
-        assert.equal(refused.code, "provider_unavailable");
-        assert.include(refused.message, "cannot be used by assistants");
-      }).pipe(
-        Effect.provide(
-          layerOrchestratorMcp({
-            settings: {
-              providerInstances: {
-                [piInstanceId]: { driver: ProviderDriverKind.make("pi"), enabled: true },
-              },
-            },
-            providers: [
-              providerSnapshot({
-                instanceId: codexInstanceId,
-                driver: ProviderDriverKind.make("codex"),
-                model: "gpt-5.4",
-              }),
-              providerSnapshot({
-                instanceId: piInstanceId,
-                driver: ProviderDriverKind.make("pi"),
-                model: "pi-model",
-              }),
-            ],
-            adapterInstanceIds: [codexInstanceId, piInstanceId],
-            wrapThreads: (real) =>
-              ThreadManagementService.ThreadManagementService.of({
-                ...real,
-                hasReceipt: () => Effect.succeed(false),
-                getThreadRecords: () => Effect.succeed(parentProjection([])),
-              }),
-          }),
-        ),
-      );
-    }).pipe(Effect.scoped),
   );
 
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.

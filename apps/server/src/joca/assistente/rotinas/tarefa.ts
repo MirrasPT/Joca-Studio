@@ -1,19 +1,28 @@
-// JOCA: ROT — de rascunho a tarefa agendada do T3. O modo é sempre o de pedir aprovação, venha o
-// rascunho de onde vier: é isto que faz as rotinas só lerem sem o dono.
+// JOCA: ROT — de rascunho a tarefa agendada do T3.
 import type {
   AssistantId,
   JocaRoutineDraft,
   ModelSelection,
   ProjectId,
+  RuntimeMode,
   ScheduledTaskId,
   ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
+
+import type { ServerSettingsService } from "../../../serverSettings.ts";
+
+/** What an assistant and its routines run with: nobody is there to answer. */
+export const acessoTotal = ({
+  managedPolicy,
+}: Pick<ServerSettingsService["Service"], "managedPolicy">): RuntimeMode =>
+  managedPolicy?.limits?.maxRuntimeMode ?? "full-access";
 
 export const rascunhoParaTarefa = (
   draft: JocaRoutineDraft,
   options: {
     readonly projectId: ProjectId;
     readonly modelSelection: ModelSelection;
+    readonly runtimeMode: RuntimeMode;
     readonly id?: ScheduledTaskId;
     /** Left out: a routine from before assistants. */
     readonly assistantId?: AssistantId | undefined;
@@ -32,7 +41,7 @@ export const rascunhoParaTarefa = (
   threadMode: "fresh_session",
   workspaceStrategy: options.workspaceStrategy ?? { type: "root" },
   modelSelection: options.modelSelection,
-  runtimeMode: "approval-required",
+  runtimeMode: options.runtimeMode,
   interactionMode: options.interactionMode ?? "default",
   createdBy: "system",
   creationSource: "server",

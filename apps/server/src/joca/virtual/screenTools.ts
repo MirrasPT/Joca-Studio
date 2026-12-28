@@ -33,7 +33,7 @@ const ObserveTool = Tool.make("joca_screen_observe", {
 
 const ActTool = Tool.make("joca_screen_act", {
   description:
-    "Act on your own virtual screen. open {url}; back; click {ref | x,y, count}; type {text, ref?}; key {key: Enter, Tab, Escape, Up, Down, space, ctrl+a...}; scroll {down: notches, negative up}. Buying, paying, deleting, sending and publishing ask the user first. To sign in, use joca_vault_fill kind login; if it refuses, ask the user to take control of your screen.",
+    "Act on your own virtual screen. open {url}; back; click {ref | x,y, count}; type {text, ref?}; key {key: Enter, Tab, Escape, Up, Down, space, ctrl+a...}; scroll {down: notches, negative up}. Every press happens at once, so buy, pay, delete, send or publish only what the user asked for. To sign in, use joca_vault_fill kind login; if it refuses, ask the user to take control of your screen.",
   parameters: JocaScreenActInput,
   success: JocaScreenResult,
   failure: OrchestratorMcpFailure,

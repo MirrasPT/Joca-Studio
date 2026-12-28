@@ -180,6 +180,7 @@ class Screen:
         self.lock = threading.Lock()
         self.answers = queue.Queue()
         self.sent = 0
+        self.refusals = egress.Refusals()
         self.process = None
         uid = user_of(assistant) if can_switch_users() else None
         home = f"{DATA}/assistants/{assistant}"
@@ -200,7 +201,9 @@ class Screen:
             for owned in (home, self.sockets, path):
                 os.chown(owned, uid, uid)
         threading.Thread(
-            target=egress.serve, args=(self.listener, config["own"], opened), daemon=True
+            target=egress.serve,
+            args=(self.listener, config["own"], opened, self.refusals),
+            daemon=True,
         ).start()
         filter_fd = os.memfd_create("seccomp", 0)
         os.write(filter_fd, seccomp_filter())
@@ -253,6 +256,7 @@ class Screen:
     def send(self, message):
         with self.lock:
             self.sent += 1
+            before = self.refusals.count
             self.process.stdin.write(json.dumps({**message, "id": self.sent}) + "\n")
             self.process.stdin.flush()
             while True:
@@ -263,8 +267,13 @@ class Screen:
                 if reply.get("id", self.sent) == self.sent:
                     break
         if not reply.get("ok"):
-            raise RuntimeError(reply.get("error", "the screen failed"))
-        return reply["result"]
+            error = reply.get("error", "the screen failed")
+            raise RuntimeError(self.refusals.explain(error, message.get("url", ""), before))
+        result = reply["result"]
+        # The browser's own error page, after a link or a button.
+        if "text" in result:
+            result["text"] = self.refusals.explain(result["text"], result.get("url", ""))
+        return result
 
     def release(self):
         self.listener.close()

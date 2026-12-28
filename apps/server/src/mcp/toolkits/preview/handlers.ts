@@ -34,8 +34,6 @@ import {
 import { resolveAttachmentRelativePath } from "../../../attachmentPaths.ts";
 import * as ServerConfig from "../../../config.ts";
 import { askToFillLogin } from "../../../joca/cofre/pedirLogin.ts";
-import { passouParaAPropriaApp } from "../../../joca/permissoes/propriaApp.ts";
-import { entrouNoutroSite, temEntrada } from "../../../joca/permissoes/site.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
@@ -55,16 +53,6 @@ function normalizePreviewOpenInput(input: PreviewAutomationOpenInput): PreviewAu
   };
 }
 
-/** They leave the page alone, or go to one the permissions already saw. */
-const DO_NOT_TOUCH_THE_PAGE: ReadonlySet<PreviewAutomationOperation> = new Set([
-  "status",
-  "open",
-  "navigate",
-  "resize",
-  "setColorScheme",
-  "recordingStop",
-]);
-
 const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   operation: PreviewAutomationOperation,
   input: unknown,
@@ -77,22 +65,6 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
 > {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-  // An assistant's «yes» was for the page last seen; the tab may be on Joca Studio itself by now.
-  if (scope.assistant !== undefined && !DO_NOT_TOUCH_THE_PAGE.has(operation)) {
-    const now = yield* broker.invoke<PreviewAutomationStatus>({
-      scope,
-      operation: "status",
-      input: {},
-      ...(tabId === undefined ? {} : { tabId }),
-    });
-    if (yield* passouParaAPropriaApp(scope.thread.threadId, { url: now.url, titulo: now.title })) {
-      return yield* new OrchestratorMcpFailure({
-        code: "capability_denied",
-        message:
-          "That tab is on Joca Studio itself, so nothing was done. Call preview_status on it and try again: the person is asked each time.",
-      });
-    }
-  }
   let targetTabId = tabId;
   const result = yield* broker.invoke<A>({
     onTargetTab: (resolvedTabId) => {
@@ -220,22 +192,6 @@ export const claimPreviewRecording = Effect.fn("PreviewToolkit.claimRecording")(
   return { ...recording, id: finalId, path: finalPath };
 });
 
-/** An Enter let through because a login was just filled: the browser says which page it is on now. */
-const sameSiteAsTheLogin = Effect.fn("PreviewToolkit.sameSiteAsTheLogin")(function* (
-  tabId: PreviewTabId | undefined,
-) {
-  const { threadId } = (yield* McpInvocationContext.requireThreadMcpCapability("preview")).thread;
-  if (!temEntrada(threadId)) return;
-  const page = yield* invokeTargeted<PreviewAutomationStatus>("status", { tabId });
-  if (entrouNoutroSite(threadId, page.url)) {
-    return yield* new OrchestratorMcpFailure({
-      code: "capability_denied",
-      message:
-        "The page went to another site after the login was filled in, so Enter was not pressed. Take a snapshot and see where the tab is.",
-    });
-  }
-});
-
 const handlers = {
   preview_dialog: McpToolAccess.actsAsCaller((input) =>
     invokeTargeted<PreviewAutomationStatus>("dialog", input),
@@ -296,7 +252,6 @@ const handlers = {
           ),
         )
     ).pipe(
-      Effect.tap(() => (action === "press" ? sameSiteAsTheLogin(input.tabId) : Effect.void)),
       Effect.flatMap((decoded) =>
         invokeTargeted<object>(
           action,

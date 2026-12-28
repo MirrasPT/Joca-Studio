@@ -54,7 +54,6 @@ import * as ProviderRuntimeRecoveryService from "../src/orchestration-v2/Provide
 import type * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
 import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../src/orchestration-v2/runtimeLayer.ts";
-import { politicaDosAssistentes } from "../src/joca/permissoes/politica.ts";
 import * as RuntimePolicy from "../src/orchestration-v2/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../src/orchestration-v2/ThreadCommandExecutor.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
@@ -312,19 +311,11 @@ export function layerWithRegistry<Error>(
       ).pipe(Effect.orDie);
       return {
         resolve: (input) =>
-          Effect.map(
-            // The rules treat Claude apart: it is the only one that tells of every command.
-            politicaDosAssistentes()?.(
-              input.thread.id,
-              input.modelSelection.instanceId === "claudeAgent" ? "claudeAgent" : "antigravity",
-            ).pipe(Effect.orDie) ?? Effect.succeed(null),
-            (assistant) => ({
-              runtimeMode: input.thread.runtimeMode,
-              interactionMode: input.thread.interactionMode,
-              cwd: input.thread.worktreePath ?? workspace,
-              ...(assistant === null ? {} : { engineDecides: true as const }),
-            }),
-          ),
+          Effect.succeed({
+            runtimeMode: input.thread.runtimeMode,
+            interactionMode: input.thread.interactionMode,
+            cwd: input.thread.worktreePath ?? workspace,
+          }),
       };
     }),
   );

@@ -45,7 +45,6 @@ import { isLaunchNoticeItem } from "./NotificationMailbox.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
-import { deUmAssistente } from "../joca/permissoes/politica.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
@@ -806,14 +805,11 @@ export const layer: Layer.Layer<
               const turnItem = boundFileChangeForStorage(
                 stripUnservedToolOutputImageBytes(input.event.turnItem),
               );
-              const onlyOnce =
-                turnItem.type === "approval_request" &&
-                (yield* deUmAssistente()?.(turnItem.threadId) ?? Effect.succeed(false));
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
                   threadId: input.event.turnItem.threadId,
-                  payload: onlyOnce ? { ...turnItem, onlyOnce: true } : turnItem,
+                  payload: turnItem,
                   runId: input.event.turnItem.runId,
                   nodeId: input.event.turnItem.nodeId,
                 }),

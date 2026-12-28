@@ -22,6 +22,13 @@ export const createJocaVirtualAtoms = <R, E>(
     refreshIntervalMs: 2_000,
     idleTtlMs: 10_000,
   }),
+  /** The same, asked rarely: enough to say in a chat who has the mouse. */
+  presence: createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:joca:virtual-presence",
+    tag: WS_METHODS.jocaVirtualStatus,
+    refreshIntervalMs: 10_000,
+    idleTtlMs: 10_000,
+  }),
   /** A picture of one screen, for the screens laid side by side. */
   screen: createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:joca:virtual-screen",

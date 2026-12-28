@@ -228,7 +228,7 @@ function Estado(props: {
 }
 
 /** What this machine lacks, in plain words, and who can install it. The app never installs it. */
-function Falta({ falta }: { readonly falta: JocaVirtualMissing | null }) {
+export function Falta({ falta }: { readonly falta: JocaVirtualMissing | null }) {
   const gt = useGT();
   const oQue = {
     wsl: gt`It needs WSL, the part of Windows that runs Linux.`,

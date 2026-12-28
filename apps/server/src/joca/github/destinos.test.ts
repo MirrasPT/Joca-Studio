@@ -1,84 +1,31 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { projectId, REMOTE, scenario, threadId } from "../../../testkit/JocaGithubScenario.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { anotarEnvio } from "./enviosRegisto.ts";
 import type { PeerRequest } from "./pares.ts";
-import { regraDosEnvios } from "./regraRegisto.ts";
 
 const T3_ORIGINAL = "https://github.com/pingdotgg/t3code.git";
 
 it.effect(
-  "the project's list adds to the usual main branches, and only taking one out frees it",
+  "the main branches told to agents are GitHub's own, with what the person added and took out",
   () =>
-    scenario(({ git, sync, choose }) =>
-      Effect.gen(function* () {
-        yield* git("branch", "production", "main");
-        assert.strictEqual(yield* sync("push", "production"), "done");
-        yield* choose({ protect: ["production"], release: [] });
-        assert.strictEqual(yield* sync("push", "main"), "needs-approval");
-        assert.strictEqual(yield* sync("push", "Production"), "needs-approval");
-        yield* choose({ protect: ["production"], release: ["main"] });
-        assert.strictEqual(yield* sync("push", "main"), "done");
-      }),
+    scenario(
+      ({ git, choose, joca }) =>
+        Effect.gen(function* () {
+          const told = Effect.map(joca.status(projectId), (status) => status.protectedBranches);
+          yield* git("remote", "set-head", "origin", "Prod/Fase-3");
+          // With this one here, Git's short name for the remote one grows a prefix.
+          yield* git("branch", "origin/Prod/Fase-3");
+          assert.sameMembers([...(yield* told)], ["main", "master", "Prod/Fase-3"]);
+          yield* choose({ protect: ["production"], release: ["main"] });
+          assert.sameMembers([...(yield* told)], ["master", "Prod/Fase-3", "production"]);
+        }),
+      { main: "Prod/Fase-3" },
     ),
-);
-
-it.effect("an agent may protect a branch, and that goes with the repository", () =>
-  scenario(({ sync, joca }) =>
-    Effect.gen(function* () {
-      assert.strictEqual(yield* sync("protect", "work"), "done");
-      assert.strictEqual(yield* sync("push", "work"), "needs-approval");
-      const { protectedBranches, repositoryKey } = yield* joca.status(projectId);
-      assert.strictEqual(repositoryKey, "github.com/dev/app");
-      assert.include(protectedBranches, "work");
-    }),
-  ),
-);
-
-it.effect("the branch the destination calls the main one is one, by its full name", () =>
-  scenario(
-    ({ git, sync, terminal }) =>
-      Effect.gen(function* () {
-        assert.strictEqual(yield* git("branch", "--list", "origin/*"), "");
-        yield* git("remote", "set-head", "origin", "Prod/Fase-3");
-        // With this one here, Git's short name for the remote one grows a prefix.
-        yield* git("branch", "origin/Prod/Fase-3");
-        assert.strictEqual(yield* sync("push", "Prod/Fase-3"), "needs-approval");
-        assert.strictEqual(yield* terminal("git push origin work:Prod/Fase-3"), "Pedir");
-        assert.strictEqual(yield* sync("push", "work"), "done");
-      }),
-    { main: "Prod/Fase-3" },
-  ),
-);
-
-const unknownMain = (now: string, expected: string) =>
-  scenario(
-    ({ base, git, sync }) =>
-      Effect.gen(function* () {
-        yield* git("checkout", "-q", "-b", "fresh");
-        // Nobody there says which branch is the main one any more.
-        yield* git(
-          "--git-dir",
-          `${base}/github/dev/app.git`,
-          "update-ref",
-          "--no-deref",
-          "HEAD",
-          "HEAD",
-        );
-        assert.strictEqual(yield* sync("push", "fresh"), expected);
-      }),
-    { now },
-  );
-it.effect(
-  "when nobody says which branch is the main one, a branch made in this chat still goes",
-  () => unknownMain("2020-01-01T00:00:00.000Z", "done"),
-);
-it.effect("when nobody says which branch is the main one, an older branch asks", () =>
-  unknownMain("2099-01-01T00:00:00.000Z", "needs-approval"),
 );
 
 it.effect("a conflict the person is resolving survives another join and an update", () =>
@@ -119,17 +66,13 @@ it.effect("a conflict the person is resolving survives another join and an updat
   ),
 );
 
-it.effect("several addresses ask, by name, before anything goes to any of them", () =>
-  scenario(({ git, commit, sync, another, decide, onGithub, notices }) =>
+it.effect("a project with several addresses is sent to all of them", () =>
+  scenario(({ git, commit, sync, another, onGithub }) =>
     Effect.gen(function* () {
       const other = yield* another("dev/other.git");
       yield* git("remote", "set-url", "--add", "--push", "origin", REMOTE);
       yield* git("remote", "set-url", "--add", "--push", "origin", other);
       const version = yield* commit("work");
-      assert.strictEqual(yield* sync("push", "work"), "needs-approval");
-      assert.include((yield* notices)[0]?.body, "github.com/dev/other");
-      assert.strictEqual(yield* onGithub("refs/heads/work"), "");
-      yield* decide("approve");
       assert.strictEqual(yield* sync("push", "work"), "done");
       assert.strictEqual(yield* onGithub("refs/heads/work"), version);
       assert.strictEqual(yield* onGithub("refs/heads/work", "dev/other.git"), version);
@@ -164,19 +107,6 @@ it.effect("a remote whose name reads as an option is not used", () =>
       assert.include(yield* sync("push", "work"), "not on GitHub");
     }),
   ),
-);
-
-it.effect.each([{ visibility: "public" }, { visibility: "unknown" }] as const)(
-  "a work branch asks when the repository is $visibility",
-  ({ visibility }) =>
-    scenario(
-      ({ sync, onGithub }) =>
-        Effect.gen(function* () {
-          assert.strictEqual(yield* sync("push", "work"), "needs-approval");
-          assert.strictEqual(yield* onGithub("refs/heads/work"), "");
-        }),
-      { visibility },
-    ),
 );
 
 it.effect("updating a branch never takes a tag with its name", () =>
@@ -295,7 +225,7 @@ it.effect("another machine learns what waits here, and may have a work branch se
       assert.sameMembers([...seen.files], ["new.txt", "draft.txt"]);
       assert.deepStrictEqual((yield* joca.answerPeer({ repository: "github.com/x/y" })).files, []);
 
-      assert.isDefined((yield* joca.answerPeer({ repository, send: "main" })).refused);
+      assert.isDefined((yield* joca.answerPeer({ repository, send: "missing" })).refused);
       const sent = yield* joca.answerPeer({ repository, send: "work" });
       assert.isUndefined(sent.refused);
       assert.deepStrictEqual(sent.unsent, []);
@@ -341,28 +271,11 @@ it.effect("work waiting on another machine shows here and can be brought", () =>
   );
 });
 
-it.effect("a pull request's push goes only where, and with what, was checked", () =>
-  scenario(({ base, folder, git, commit, choose, driver, notices }) =>
+it.effect("a push goes only where, and with what, was read before it", () =>
+  scenario(({ base, folder, git, commit, driver, onGithub }) =>
     Effect.gen(function* () {
-      const ask = (head: string | undefined) =>
-        regraDosEnvios()!.autorizarPullRequest({
-          threadId,
-          projectId,
-          folder,
-          head,
-          base: "main",
-          title: "Title",
-          private: false,
-        });
-      yield* choose({ protect: ["Prod/Fase-3"], release: [] });
-      yield* git("branch", "origin/Prod/Fase-3");
-      assert.property(yield* ask("origin/Prod/Fase-3"), "recusa");
-      assert.include((yield* notices)[0]?.body, "«Prod/Fase-3»");
-
-      const checked = yield* ask(undefined);
-      assert("pino" in checked);
-      assert.strictEqual(checked.pino.ref, "refs/heads/work");
-      yield* commit("after the check");
+      const read = yield* commit("work");
+      yield* commit("after it was read");
       const push = driver
         .execute({
           operation: "test",
@@ -370,71 +283,23 @@ it.effect("a pull request's push goes only where, and with what, was checked", (
           args: ["push", "--", "origin", "work:refs/heads/work"],
           pushes: true,
         })
-        .pipe(Effect.provideService(GitVcsDriver.PinnedPush, checked.pino));
+        .pipe(
+          Effect.provideService(GitVcsDriver.PinnedPush, {
+            commit: read,
+            ref: "refs/heads/work",
+            urls: [REMOTE],
+          }),
+        );
       yield* push;
-      assert.strictEqual(
-        (yield* git("ls-remote", "origin", "refs/heads/work")).split("\t")[0],
-        checked.pino.commit,
-      );
+      assert.strictEqual(yield* onGithub("refs/heads/work"), read);
       yield* git("remote", "set-url", "origin", `${base}/github/dev/app.git`);
       assert.include((yield* Effect.flip(push)).detail, "changed after it was checked");
     }),
   ),
 );
 
-const openPullRequest = (folder: string, title = "Title") =>
-  regraDosEnvios()!.autorizarPullRequest({
-    threadId,
-    projectId,
-    folder,
-    head: undefined,
-    base: "main",
-    title,
-    private: false,
-  });
-
-it.effect("a pull request that opens in another repository asks, though its branch may go", () =>
-  scenario(({ folder, git, commit, another, notices, decide, provider, opened, write }) =>
-    Effect.gen(function* () {
-      yield* git("remote", "add", "upstream", "https://github.com/empresa/app.git");
-      yield* git("remote", "add", "copy", yield* another("dev/copy.git"));
-      yield* git("config", "remote.pushDefault", "copy");
-      yield* commit("work");
-      yield* git("config", "remote.upstream.gh-resolved", "base");
-      assert.property(yield* openPullRequest(folder), "recusa");
-      assert.include((yield* notices)[0]?.body, "empresa/app");
-
-      // The yes was for that repository: another one, before or while it opens, needs another.
-      yield* decide("approve");
-      yield* git("config", "--unset", "remote.upstream.gh-resolved");
-      yield* git("config", "remote.origin.gh-resolved", "base");
-      assert.property(yield* openPullRequest(folder), "recusa");
-      yield* decide("approve");
-      const checked = yield* openPullRequest(folder);
-      assert("pino" in checked);
-      yield* git("config", "--unset", "remote.origin.gh-resolved");
-      yield* git("config", "remote.upstream.gh-resolved", "base");
-      const bodyFile = `${folder}/body.md`;
-      yield* write(bodyFile, "Body");
-      const open = provider.createChangeRequest({
-        cwd: folder,
-        baseRefName: "main",
-        headSelector: "dev:work",
-        title: "Title",
-        bodyFile,
-        repository: checked.repositorio ?? "",
-      });
-      assert.include((yield* Effect.flip(open)).detail, "changed");
-      yield* git("config", "--unset", "remote.upstream.gh-resolved");
-      yield* git("config", "remote.origin.gh-resolved", "base");
-      yield* open;
-      assert.deepStrictEqual(opened, ["/repos/dev/app/pulls"]);
-    }),
-  ),
-);
-
 it.effect("no push takes a version tag or a submodule along", () =>
-  scenario(({ base, folder, git, gitIn, commit, driver, onGithub, another }) =>
+  scenario(({ base, folder, git, gitIn, commit, driver, onGithub, another, sync }) =>
     Effect.gen(function* () {
       const inner = yield* another("dev/inner.git");
       yield* git("push", "-q", inner, "main");
@@ -448,15 +313,13 @@ it.effect("no push takes a version tag or a submodule along", () =>
       yield* git("tag", "-a", "v9", "-m", "v9");
       yield* git("config", "push.followTags", "true");
       const before = yield* onGithub("refs/heads/main", "dev/inner.git");
-      const checked = yield* openPullRequest(folder);
-      assert("pino" in checked);
       const push = driver.execute({
         operation: "test",
         cwd: folder,
         args: ["push", "--", "origin", "work:refs/heads/work"],
         pushes: true,
       });
-      yield* push.pipe(Effect.provideService(GitVcsDriver.PinnedPush, checked.pino));
+      assert.strictEqual(yield* sync("push", "work"), "done");
       assert.strictEqual(yield* onGithub("refs/tags/v9"), "");
       yield* git("push", "-q", "--no-follow-tags", "origin", ":work");
       yield* git("config", "push.recurseSubmodules", "on-demand");
@@ -468,54 +331,24 @@ it.effect("no push takes a version tag or a submodule along", () =>
   ),
 );
 
-it.effect("a branch only brought here is not one made in this chat", () =>
+it.effect("a linked machine still on 1.1.3 that will not send says so, and nothing waits", () =>
   scenario(
-    ({ base, git, commit, sync, onGithub }) =>
+    ({ sync }) =>
       Effect.gen(function* () {
-        yield* git("push", "-q", "origin", "main:prod");
-        yield* git("fetch", "-q", "origin");
-        const bare = `${base}/github/dev/app.git`;
-        yield* git("--git-dir", bare, "update-ref", "--no-deref", "HEAD", "HEAD");
-        yield* git("checkout", "-q", "prod");
-        const version = yield* commit("for prod");
-        assert.strictEqual(yield* sync("push", "prod"), "needs-approval");
-        assert.notStrictEqual(yield* onGithub("refs/heads/prod"), version);
-
-        // One this app made there keeps going, also with more versions.
-        yield* git("checkout", "-q", "-b", "fresh");
-        assert.strictEqual(yield* sync("push", "fresh"), "done");
-        const more = yield* commit("more");
-        assert.strictEqual(yield* sync("push", "fresh"), "done");
-        assert.strictEqual(yield* onGithub("refs/heads/fresh"), more);
-      }),
-    { now: "2020-01-01T00:00:00.000Z" },
-  ),
-);
-
-it.effect("a main branch here is not sent by asking another machine to", () => {
-  const asked: Array<PeerRequest> = [];
-  return scenario(
-    ({ git, sync, choose, joca }) =>
-      Effect.gen(function* () {
-        yield* choose({ protect: ["production"], release: [] });
-        yield* git("push", "-q", "origin", "work:production", "work:theirs");
-        assert.include(yield* sync("pull", "production", { machine: "Mac" }), "main branch");
-        assert.deepStrictEqual(asked, []);
-        assert.strictEqual(yield* sync("pull", "theirs", { machine: "Mac" }), "done");
-        assert.include(asked[0]?.protect ?? [], "production");
-        const repository = "github.com/dev/app";
-        const answer = yield* joca.answerPeer({ repository, send: "work", protect: ["work"] });
-        assert.isDefined(answer.refused);
+        const said = yield* sync("pull", "main", { machine: "Mac" });
+        assert.include(said, "Mac did not send it: main is a main branch");
       }),
     {
-      machine: (request) =>
-        Effect.sync(() => {
-          asked.push(request);
-          return { unsent: [], changedFiles: 0, files: [] };
+      machine: () =>
+        Effect.succeed({
+          unsent: [],
+          changedFiles: 0,
+          files: [],
+          refused: "main is a main branch, so only the person sends it.",
         }),
     },
-  );
-});
+  ),
+);
 
 it.effect("two machines with one name are told apart before either is asked", () => {
   const asked: Array<PeerRequest> = [];
@@ -540,86 +373,6 @@ it.effect("two machines with one name are told apart before either is asked", ()
   );
 });
 
-const joinsItself = [{ number: 12, base: { ref: "main" }, auto_merge: { merge_method: "merge" } }];
-it.effect.each([
-  { pulls: joinsItself, says: "«main»" },
-  { pulls: "no answer" as const, says: "se sabe" },
-])("more work for a branch that joins by itself asks ($says)", ({ pulls, says }) =>
-  scenario(
-    ({ commit, sync, notices, onGithub }) =>
-      Effect.gen(function* () {
-        // Not there yet, so nothing can be waiting for it.
-        const first = yield* commit("one");
-        assert.strictEqual(yield* sync("push", "work"), "done");
-        yield* commit("two");
-        assert.strictEqual(yield* sync("push", "work"), "needs-approval");
-        assert.include((yield* notices)[0]?.body, says);
-        assert.strictEqual(yield* onGithub("refs/heads/work"), first);
-      }),
-    { pulls },
-  ),
-);
-
-it.effect("a pull request that joins by itself in a third repository asks too", () =>
-  scenario(
-    ({ git, commit, sync, notices }) =>
-      Effect.gen(function* () {
-        // The folder's own choice is the copy, so nothing else points at the company's repository.
-        yield* git("remote", "add", "upstream", "https://github.com/empresa/app.git");
-        yield* git("config", "remote.origin.gh-resolved", "base");
-        yield* git("remote", "set-url", "--push", "upstream", "DISABLED");
-        yield* commit("one");
-        assert.strictEqual(yield* sync("push", "work"), "done");
-        yield* commit("two");
-        assert.strictEqual(yield* sync("push", "work"), "needs-approval");
-        assert.include((yield* notices)[0]?.body, "#12 de empresa/app");
-      }),
-    { pulls: (repository) => (repository === "empresa/app" ? joinsItself : []) },
-  ),
-);
-
-it.effect(
-  "pull requests nobody can read ask once per branch and chat, and hide no other reason",
-  () => {
-    let pulls: "no answer" | typeof joinsItself = "no answer";
-    return scenario(
-      ({ folder, git, commit, sync, decide, notices, joca, restarted }) =>
-        Effect.gen(function* () {
-          yield* commit("one");
-          assert.strictEqual(yield* sync("push", "work"), "done");
-          yield* commit("two");
-          assert.strictEqual(yield* sync("push", "work"), "needs-approval");
-          assert.include((yield* notices)[0]?.body, "ligar a conta do GitHub nas Definições");
-          // A no keeps nothing.
-          yield* decide("decline");
-          assert.strictEqual(yield* sync("push", "work"), "needs-approval");
-          yield* decide("approve");
-          assert.strictEqual(yield* sync("push", "work"), "done");
-          yield* commit("three");
-          assert.strictEqual(yield* sync("push", "work"), "done");
-          yield* commit("four");
-          assert.property(yield* openPullRequest(folder), "pino");
-          assert.strictEqual(yield* sync("push", "work", { joca: yield* restarted }), "done");
-
-          yield* commit("five");
-          const other = yield* joca.sync(
-            { projectId, operation: "push", ref: "work", requestId: "other chat" },
-            { threadId: ThreadId.make("thread:other"), folder: null, runtimeMode: "full-access" },
-          );
-          assert.strictEqual(other.state, "needs-approval");
-          yield* git("push", "-q", "origin", "work:second");
-          yield* git("branch", "second");
-          assert.strictEqual(yield* sync("push", "second"), "needs-approval");
-
-          pulls = joinsItself;
-          assert.strictEqual(yield* sync("push", "work"), "needs-approval");
-          assert.isTrue((yield* notices).some(({ body }) => body.includes("«main»")));
-        }),
-      { pulls: () => pulls },
-    );
-  },
-);
-
 it.effect("the same request again says when there is newer work it did not send", () =>
   scenario(({ commit, joca, onGithub }) =>
     Effect.gen(function* () {
@@ -636,21 +389,6 @@ it.effect("the same request again says when there is newer work it did not send"
       assert.include(again.detail, "newer versions");
       assert.strictEqual(yield* onGithub("refs/heads/work"), first);
     }),
-  ),
-);
-
-it.effect("a long title never hides why the owner is asked", () =>
-  scenario(
-    ({ folder, git, commit, notices }) =>
-      Effect.gen(function* () {
-        yield* git("checkout", "-q", "-b", `feat/${"x".repeat(200)}`);
-        yield* commit("work");
-        yield* openPullRequest(folder, "Reorganizar o carregamento das páginas ".repeat(6).trim());
-        const body = (yield* notices)[0]?.body ?? "";
-        assert.include(body, "is public: anyone sees");
-        assert.isBelow(body.indexOf("public"), body.indexOf("Reorganizar"));
-      }),
-    { visibility: "public" },
   ),
 );
 
@@ -684,10 +422,8 @@ it.effect("new work on a branch whose pull request was joined is said to wait", 
       yield* write(`${folder}/new.txt`, "new");
       yield* git("add", ".");
       yield* commit("work");
-      const checked = yield* openPullRequest(folder);
-      assert("pino" in checked);
       yield* git("push", "-q", "-u", "origin", "work");
-      yield* checked.enviado;
+      yield* anotarEnvio()!({ folder, head: undefined });
       yield* git("push", "-q", "origin", ":work");
       yield* git("fetch", "-q", "--prune", "origin");
       const track = yield* git("for-each-ref", "--format=%(upstream:track)", "refs/heads/work");

@@ -8,7 +8,6 @@ export const DECISOES_DO_BOTAO = {
   approve: { decision: "approve" },
   decline: { decision: "decline" },
   once: { decision: "approve", scope: "once" },
-  chat: { decision: "approve", scope: "chat" },
   always: { decision: "approve", scope: "always" },
   no: { decision: "decline" },
   run: { decision: "approve" },
@@ -16,11 +15,9 @@ export const DECISOES_DO_BOTAO = {
   stop: { decision: "approve" },
   keep: { decision: "decline" },
   stopWaiting: { decision: "decline" },
-  confirmOrder: { decision: "approve" },
-  refuseOrder: { decision: "decline" },
 } as const satisfies Record<
   string,
-  { readonly decision: "approve" | "decline"; readonly scope?: "once" | "chat" | "always" }
+  { readonly decision: "approve" | "decline"; readonly scope?: "once" | "always" }
 >;
 export type BotaoDoAviso = keyof typeof DECISOES_DO_BOTAO;
 
@@ -29,7 +26,7 @@ export const eBotaoDoAviso = (valor: string): valor is BotaoDoAviso =>
 
 type AvisoComBotoes = Pick<
   JocaNotice,
-  "kind" | "status" | "action" | "body" | "confirm" | "incomplete" | "hidden" | "chatAlways"
+  "kind" | "status" | "action" | "body" | "confirm" | "incomplete" | "hidden"
 >;
 
 /** O que um «sim» deixa correr: só se aprova o que se leu todo. */
@@ -78,17 +75,7 @@ export const botaoPedeConfirmacao = (
 /** O aviso não tem o pedido todo e o cartão do chat mostra-o: é lá que se responde. */
 export const respondeSeNoChat = (
   aviso: Pick<JocaNotice, "action" | "body" | "incomplete" | "hidden">,
-): boolean =>
-  (aviso.action?.type === "approval" || aviso.action?.type === "permission") &&
-  semOPedidoInteiro(aviso);
-
-/** Whether an order written by someone else counts, not one of the actions it leads to. */
-const eOrdem = (action: JocaNotice["action"]): boolean =>
-  action?.type === "rule" && action.order === true;
-
-const soRecusar = ({ action }: Pick<JocaNotice, "action">): ReadonlyArray<BotaoDoAviso> => [
-  eOrdem(action) ? "refuseOrder" : action?.type === "permission" ? "no" : "decline",
-];
+): boolean => aviso.action?.type === "approval" && semOPedidoInteiro(aviso);
 
 /**
  * Os botões do cartão dentro da app, o que avança primeiro. Pagamentos e aparelhos não têm nenhum:
@@ -101,19 +88,16 @@ export function botoesDoCartao(
 ): ReadonlyArray<BotaoDoAviso> {
   if (aviso.kind !== "needsYou" || aviso.status !== "open" || respondeSeNoChat(aviso)) return [];
   if (semOPedidoInteiro(aviso) || (pedidoPorMostrar(aviso) !== null && !mostrado)) {
-    return soRecusar(aviso);
+    return [aviso.action?.type === "permission" ? "no" : "decline"];
   }
-  if (eOrdem(aviso.action)) return ["confirmOrder", "refuseOrder"];
-  const noChat: ReadonlyArray<BotaoDoAviso> = aviso.chatAlways === undefined ? [] : ["chat"];
   switch (aviso.action?.type) {
     case "approval":
     case "proposal":
-      return ["approve", "decline"];
     case "rule":
-      return ["approve", ...noChat, "decline"];
-    // For good is only given in the chat, where the server takes it.
+      return ["approve", "decline"];
+    // Only a linked machine from before 1.1.4 still sends one.
     case "permission":
-      return ["once", ...noChat, "no"];
+      return ["once", "no"];
     case "missed":
       return ["run", "skip"];
     case "vaultWait":
@@ -125,17 +109,6 @@ export function botoesDoCartao(
   }
 }
 
-/** What a card says of «always in this chat»: what it covers, or that this is asked every time. */
-export const notaDoChat = (
-  { chatAlways, everyTime }: Pick<JocaNotice, "chatAlways" | "everyTime">,
-  botoes: ReadonlyArray<string>,
-): { readonly phrase: string } | "everyTime" | null =>
-  chatAlways !== undefined && botoes.includes("chat")
-    ? { phrase: chatAlways }
-    : everyTime === true && botoes.length > 0
-      ? "everyTime"
-      : null;
-
 /** Quanto do corpo cada aviso mostra. Um que corte o pedido não traz botões. */
 export interface LimiteDoAviso {
   readonly caracteres: number;
@@ -144,8 +117,8 @@ export interface LimiteDoAviso {
 export const NO_AVISO_DO_SISTEMA: LimiteDoAviso = { caracteres: 200, linhas: 4 };
 export const NO_AVISO_DO_TELEMOVEL: LimiteDoAviso = { caracteres: 400, linhas: 12 };
 
-/** Whether a notice shows all of `corpo`. The server asks it too, before it takes a yes from one. */
-export const cabeNoAviso = (corpo: string, limite: LimiteDoAviso): boolean =>
+/** Whether a notice shows all of `corpo`. */
+const cabeNoAviso = (corpo: string, limite: LimiteDoAviso): boolean =>
   corpo.length <= limite.caracteres &&
   corpo.split("\n").length <= limite.linhas &&
   // The system draws them as they are, not by their names as a card of ours does.
@@ -169,8 +142,7 @@ export function botoesDoAviso(
         return [];
       }
       return !pedeConfirmacao(aviso) && aviso.incomplete !== true && cabeNoAviso(aviso.body, limite)
-        ? // It does not say what «always in this chat» covers: that is chosen on the card.
-          botoesDoCartao(aviso).filter((botao) => botao !== "chat")
+        ? botoesDoCartao(aviso)
         : [];
   }
 }

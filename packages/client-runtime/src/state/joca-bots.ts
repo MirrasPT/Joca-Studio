@@ -336,12 +336,62 @@ export function derivarBotsDoChat(input: {
   return { bots: grupos.flatMap((grupo) => grupo.bots), promoted };
 }
 
-/** What the button at the top of the chat says; null hides it. */
-export function rotuloDosBots({ bots, promoted }: BotsDoChat, resolve: M = mSource): string | null {
+export interface GruposDeBots {
+  readonly precisamDeTi: ReadonlyArray<BotDoChat>;
+  readonly aTrabalhar: ReadonlyArray<BotDoChat>;
+  readonly terminados: ReadonlyArray<BotDoChat>;
+}
+
+/**
+ * The three groups of the bots panel, each in the order of `bots`. Every bot goes by its own state,
+ * so one that waits is never hidden under a parent at work; `depth` counts only from the bots above
+ * it in the same group.
+ */
+export function agruparBots(bots: ReadonlyArray<BotDoChat>): GruposDeBots {
+  const grupos = {
+    precisamDeTi: [] as Array<BotDoChat>,
+    aTrabalhar: [] as Array<BotDoChat>,
+    terminados: [] as Array<BotDoChat>,
+  };
+  const acima: Array<{ readonly depth: number; readonly grupo: keyof GruposDeBots }> = [];
+  for (const bot of bots) {
+    const grupo =
+      bot.state === "waiting" ? "precisamDeTi" : acabou(bot.state) ? "terminados" : "aTrabalhar";
+    while (acima.length > 0 && acima.at(-1)!.depth >= bot.depth) acima.pop();
+    const depth = acima.filter((outro) => outro.grupo === grupo).length;
+    acima.push({ depth: bot.depth, grupo });
+    grupos[grupo].push(depth === bot.depth ? bot : { ...bot, depth });
+  }
+  return grupos;
+}
+
+export interface VizinhosDoBot {
+  readonly anterior: string | null;
+  readonly seguinte: string | null;
+  /** From 1; 0 when the bot is not in the list. */
+  readonly posicao: number;
+  readonly total: number;
+}
+
+/** The bots before and after one, by `key`, in an order the screen keeps while it goes through them. */
+export function vizinhosDoBot(ordem: ReadonlyArray<string>, id: string): VizinhosDoBot {
+  const i = ordem.indexOf(id);
+  return {
+    anterior: i > 0 ? ordem[i - 1]! : null,
+    seguinte: i === -1 ? null : (ordem[i + 1] ?? null),
+    posicao: i + 1,
+    total: ordem.length,
+  };
+}
+
+/** How many bots there are, and how many of them wait for the person; null when none does. */
+export function contagemDosBots(
+  bots: ReadonlyArray<BotDoChat>,
+  resolve: M = mSource,
+): { readonly total: string; readonly espera: string | null } {
   const waiting = bots.filter((bot) => bot.state === "waiting").length;
-  if (waiting > 0) return resolve(msg`${{ count: waiting }} waiting`);
-  if (bots.length > 0) {
-    return resolve(
+  return {
+    total: resolve(
       msg`${plural(
         { count: bots.length },
         {
@@ -349,9 +399,16 @@ export function rotuloDosBots({ bots, promoted }: BotsDoChat, resolve: M = mSour
           other: part`${{ count: bots.length }} bots`,
         },
       )}`,
-    );
-  }
-  return promoted.length > 0 ? resolve(msg("Bots")) : null;
+    ),
+    espera: waiting === 0 ? null : resolve(msg`${{ count: waiting }} waiting`),
+  };
+}
+
+/** What a button with room for one thing says; null hides it. */
+export function rotuloDosBots({ bots, promoted }: BotsDoChat, resolve: M = mSource): string | null {
+  if (bots.length === 0) return promoted.length > 0 ? resolve(msg("Bots")) : null;
+  const { total, espera } = contagemDosBots(bots, resolve);
+  return espera ?? total;
 }
 
 const ESTADOS: Record<EstadoDoBot, string> = {

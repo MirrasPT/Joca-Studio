@@ -10,17 +10,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
 
 import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
 
 export const SEGREDO_DAS_TAREFAS = "joca-tarefas";
 /** The programs of a service disconnected, for the day the same address is connected again. */
 const SEGREDO_DOS_PROGRAMAS = "joca-tarefas-programas";
-/** The permission asked while nothing is connected, followed by the name given: every time. */
-export const ALVO_DE_LIGAR = "connection:new-tasks:";
-/** Changing and deleting in the service, apart from reading it (`connection:<id>`). */
-export const ALVO_DE_MUDAR = "tasks-write:";
 
 /** Kinds of routine and accounts of the app: none of them was the task service. */
 export const DA_APP =
@@ -44,7 +39,7 @@ const Ligacao = Schema.Struct({
   ficha: Schema.String,
   /** A credential the seed took over, removed together with this one. */
   segredoAntigo: Schema.optionalKey(Schema.String),
-  /** The service's own command-line programs, which the legacy assistant may run. */
+  /** The service's own command-line programs: only 1.1.3 and before read them. */
   comandos: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type Ligacao = typeof Ligacao.Type;
@@ -127,7 +122,6 @@ export interface LigacaoVisivel {
   readonly id: string;
   readonly nome: string;
   readonly dominio: string;
-  readonly comandos: ReadonlyArray<string>;
 }
 
 // One install, one connection: kept in memory for what is built without services (tool lists).
@@ -139,11 +133,10 @@ export const ligacaoVisivel = (): LigacaoVisivel | undefined => visivel;
 const publicar = (ligacao: Option.Option<Ligacao>) =>
   Effect.suspend(() => {
     visivel = Option.getOrUndefined(
-      Option.map(ligacao, ({ id, nome, endereco, comandos = [] }) => ({
+      Option.map(ligacao, ({ id, nome, endereco }) => ({
         id,
         nome,
         dominio: dominioDe(endereco),
-        comandos,
       })),
     );
     return Effect.forEach(ouvintes, (ouvinte) => ouvinte, { discard: true });
@@ -169,31 +162,15 @@ export const carregarLigacao = lerLigacao.pipe(
   ),
 );
 
-type Anulador = (
-  alvos: ReadonlyArray<string>,
-) => Effect.Effect<void, SqlError | Schema.SchemaError>;
-let anulador: Anulador | undefined;
-
-/** The permission service ends the requests itself: their cards and notices are its own. */
-export const registarAnulador = (novo: Anulador): (() => void) => {
-  anulador = novo;
-  return () => {
-    if (anulador === novo) anulador = undefined;
-  };
-};
-
 const revogarPermissoes = Effect.fnUntraced(function* (id: string) {
   const sql = yield* SqlClient.SqlClient;
   const momento = DateTime.formatIso(yield* DateTime.now);
-  const alvos = [`connection:${id}`, `${ALVO_DE_MUDAR}${id}`];
-  // An open card or an unspent «yes» was for this connection, not for the next one at this address.
-  yield* (anulador?.(alvos) ?? Effect.void).pipe(
-    Effect.andThen(sql`
-      UPDATE assistant_permissions SET revoked_by = 'owner', revoked_at = ${momento}
-      WHERE target IN ${sql.in(alvos)} AND revoked_at IS NULL
-    `),
-    Effect.mapError(() => falha("Could not clear the old permissions.")),
-  );
+  // `tasks-write:` was asked by 1.1.3 and before.
+  const alvos = [`connection:${id}`, `tasks-write:${id}`];
+  yield* sql`
+    UPDATE assistant_permissions SET revoked_by = 'owner', revoked_at = ${momento}
+    WHERE target IN ${sql.in(alvos)} AND revoked_at IS NULL
+  `.pipe(Effect.mapError(() => falha("Could not clear the old permissions.")));
 });
 
 export interface NovaLigacao {

@@ -18,7 +18,6 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../../mcp/McpInvocationContext.ts";
-import { LINK_CLIENT_NAME_PREFIX } from "../../peer/PeerLinks.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as JocaPermissoes from "./JocaPermissoes.ts";
 
@@ -72,21 +71,14 @@ const responder = Effect.fn("JocaPermissoes.responderPelaLigacao")(function* (
   if (Option.isNone(pedido)) return recusa(400, "invalid_request");
   const environmentId = maquinaDe(sessao, pedido.value.environmentId);
   if (environmentId === null) return recusa(403, "another_environment");
-  const corpo = yield* permissoes
-    .deLonge({
-      pergunta: { ...pedido.value, environmentId },
-      maquina: sessao.label.startsWith(LINK_CLIENT_NAME_PREFIX)
-        ? sessao.label.slice(LINK_CLIENT_NAME_PREFIX.length)
-        : sessao.label,
-    })
-    .pipe(
-      Effect.flatMap(encodeResult),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not answer a linked machine's permission question", {
-          cause,
-        }).pipe(Effect.as(null)),
-      ),
-    );
+  const corpo = yield* permissoes.deLonge({ ...pedido.value, environmentId }).pipe(
+    Effect.flatMap(encodeResult),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not answer a linked machine's permission question", {
+        cause,
+      }).pipe(Effect.as(null)),
+    ),
+  );
   if (corpo === null) return recusa(500, "permissions_failed");
   return HttpServerResponse.jsonUnsafe(corpo, {
     headers: {

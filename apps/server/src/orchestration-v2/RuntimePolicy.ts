@@ -16,11 +16,6 @@ import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import {
-  FORNECEDOR_FORA_DOS_ASSISTENTES,
-  serveParaAssistentes,
-} from "@t3tools/shared/jocaFornecedores";
-import { barreiraDoGit } from "../joca/github/barreiraRegisto.ts";
 import { politicaDosAssistentes } from "../joca/permissoes/politica.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
@@ -54,15 +49,12 @@ export class RuntimePolicyAboveCeilingError extends Schema.TaggedError<RuntimePo
     organization: Schema.String,
     /** Every assistant is stopped: the turn settles as refused, the same way, and says why. */
     assistantsStopped: Schema.optional(Schema.Boolean),
-    /** An assistant's chat on a provider the app does not decide for: refused the same way. */
-    providerNotForAssistants: Schema.optional(Schema.Boolean),
   },
 ) {
   override get message(): string {
     if (this.assistantsStopped === true) {
-      return "All assistants are stopped. Resume them to continue.";
+      return "Everything is stopped, so this chat did not start. Press Resume in Settings → Assistants, then send the message again.";
     }
-    if (this.providerNotForAssistants === true) return FORNECEDOR_FORA_DOS_ASSISTENTES;
     return `${managedRuntimeModeCeilingMessage(this.organization, this.maxRuntimeMode)} Switch this thread's mode to continue.`;
   }
 }
@@ -125,27 +117,13 @@ const refuseAboveCeiling = (
     : Effect.void;
 };
 
-const lowerCeiling = (a: RuntimeMode | undefined, b: RuntimeMode | undefined) =>
-  a === undefined || (b !== undefined && isRuntimeModeAbove(a, b)) ? b : a;
-
-/** For an instance that is off or gone: its refusal still has to name the right reason. */
-const driverFromSettings = (
-  settings: ServerSettings.ServerSettingsService["Service"],
-  instanceId: ProviderInstanceId,
-) =>
-  settings.getSettings.pipe(
-    Effect.map(({ providerInstances }) => providerInstances[instanceId]?.driver ?? instanceId),
-    Effect.orElseSucceed((): string => instanceId),
-  );
-
-/** What an assistant's chat runs under. A failed read refuses the turn: it may not start freer. */
+/** What an assistant's chat starts with. A failed read refuses the turn: everything may be stopped. */
 const assistantLimits = Effect.fn("RuntimePolicyV2.assistantLimits")(function* (
   input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
-  driver: string,
 ) {
   const policy = politicaDosAssistentes();
   if (policy === undefined) return null;
-  const limits = yield* policy(input.thread.id, driver).pipe(
+  const limits = yield* policy(input.thread.id).pipe(
     Effect.mapError(
       (cause) =>
         new RuntimePolicyResolveError({
@@ -159,24 +137,15 @@ const assistantLimits = Effect.fn("RuntimePolicyV2.assistantLimits")(function* (
     return yield* new RuntimePolicyAboveCeilingError({
       threadId: input.thread.id,
       runtimeMode: input.thread.runtimeMode,
-      maxRuntimeMode: limits.maxRuntimeMode,
+      maxRuntimeMode: input.thread.runtimeMode,
       organization: "",
       assistantsStopped: true,
-    });
-  }
-  if (limits !== null && !serveParaAssistentes(driver)) {
-    return yield* new RuntimePolicyAboveCeilingError({
-      threadId: input.thread.id,
-      runtimeMode: input.thread.runtimeMode,
-      maxRuntimeMode: limits.maxRuntimeMode,
-      organization: "",
-      providerNotForAssistants: true,
     });
   }
   return limits;
 });
 
-/** Lays the policy's ceiling over another runtime policy, as `layerFromProjectStore` does. */
+/** Lays the ceiling and the assistants' stop over another policy, as `layerFromProjectStore` does. */
 export const layerEnforcingCeiling: Layer.Layer<
   RuntimePolicyV2,
   never,
@@ -189,6 +158,7 @@ export const layerEnforcingCeiling: Layer.Layer<
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolveWithinCeiling")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
+        if (input.includeWorkspace !== false) yield* assistantLimits(input);
         return yield* base.resolve(input);
       }),
     });
@@ -255,23 +225,12 @@ export const layerFromProjectStore: Layer.Layer<
             ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
           });
         }
-        const assistant = yield* assistantLimits(
-          input,
-          instance?.driverKind ??
-            (yield* driverFromSettings(serverSettings, input.modelSelection.instanceId)),
-        );
-        const ceiling = lowerCeiling(maxRuntimeMode, assistant?.maxRuntimeMode);
+        const assistant = yield* assistantLimits(input);
         const policy = {
-          runtimeMode: providerRuntimeMode(
-            ceiling !== undefined && isRuntimeModeAbove(input.thread.runtimeMode, ceiling)
-              ? ceiling
-              : input.thread.runtimeMode,
-            supportedRuntimeModes,
-          ),
+          runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
-          ...(ceiling === undefined ? {} : { maxRuntimeMode: ceiling }),
-          ...(assistant === null ? {} : { engineDecides: true as const }),
+          ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
         };
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
@@ -298,7 +257,6 @@ export const layerFromProjectStore: Layer.Layer<
         const environment = {
           ...(instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd)),
           ...assistant?.environment,
-          ...barreiraDoGit()?.ambiente(input.thread.id),
         };
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,

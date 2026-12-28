@@ -102,6 +102,9 @@ const atalhoDoSistema = (
 export const SEM_TERMINAIS =
   "Computer control never drives a terminal: typing into one would walk past the user's permissions. Use your own terminal tool, which asks them when it has to.";
 
+export const SEM_GESTORES =
+  "Computer control never opens, reads or drives a password manager, in any mode: it holds every password of the user. Do not try another way. Tell them what they have to do there.";
+
 /** Why a step is never run, whatever the mode; `undefined` when its shape is fine. */
 export const refusal = (
   { action, args }: Passo,
@@ -175,6 +178,8 @@ export const stepTargets = (
     if (window === undefined || (args.pid !== undefined && window.pid !== args.pid)) {
       return undefined;
     }
+    // The element was read in another window than the one named.
+    if (windowId !== null && windowId !== window.windowId) return undefined;
     apps.push(window.app);
     windowId = window.windowId;
   } else if (typeof args.pid === "number") {
@@ -201,9 +206,10 @@ export const stillSame = (
     return false;
   }
   if (typeof args.pid !== "number") return true;
+  if (window !== undefined && window.pid !== args.pid) return false;
+  // The step names its window, so the others of that process (the Windows app host has many) do
+  // not matter: it cannot reach them.
+  if (typeof args.window_id === "number") return true;
   // A process that hosts several programs may have opened another one meanwhile.
-  return (
-    (window === undefined || window.pid === args.pid) &&
-    windows.filter((w) => w.pid === args.pid).every((w) => target.apps.includes(w.app))
-  );
+  return windows.filter((w) => w.pid === args.pid).every((w) => target.apps.includes(w.app));
 };

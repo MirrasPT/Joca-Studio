@@ -1096,14 +1096,6 @@ it.effect("re-reads checks after a rerun instead of serving the failed ones", ()
     });
     const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
     assert.equal((yield* service.checks(reference))?.checks[0]?.status, "failure");
-    const refused = yield* Effect.flip(
-      service.rerunChecks({
-        ...reference,
-        recusa: (names) => Effect.succeed(`ask first: ${names.join()}`),
-      }),
-    );
-    assert.include(refused.message, "ask first: Test");
-    assert.isFalse(rerun);
     yield* service.rerunChecks(reference);
     assert.equal((yield* service.checks(reference))?.checks[0]?.status, "pending");
   }),

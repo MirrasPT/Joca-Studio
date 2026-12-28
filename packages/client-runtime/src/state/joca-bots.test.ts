@@ -9,11 +9,15 @@ import { idDaCopiaDoBot } from "@t3tools/shared/jocaBots";
 
 import {
   aDesarquivar,
+  agruparBots,
+  type BotDoChat,
   botsSemPai,
   derivarBotsDoChat,
+  type EstadoDoBot,
   estadoDoBot,
   rotuloDoEstado,
   rotuloDosBots,
+  vizinhosDoBot,
 } from "./joca-bots.ts";
 import { botsThatStay, deletionTakes } from "./joca-bots-notices.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -230,6 +234,45 @@ describe("bots of bots", () => {
     ]);
     // Another chat keeps that folder.
     expect(await perguntar([shell("outro", { bot: null, worktreePath: pasta })])).toHaveLength(2);
+  });
+});
+
+describe("agruparBots", () => {
+  const bot = (key: string, state: EstadoDoBot, depth = 0) => ({ key, state, depth }) as BotDoChat;
+  const ler = (bots: ReadonlyArray<BotDoChat>) => bots.map(({ key, depth }) => [key, depth]);
+
+  it("puts each bot in the group of its own state, in the order it came", () => {
+    const grupos = agruparBots([
+      bot("pai", "working"),
+      bot("pergunta", "waiting", 1),
+      bot("neto", "working", 2),
+      bot("novo", "new"),
+      bot("falhou", "failed"),
+      bot("parado", "stopped", 1),
+      bot("feito", "done"),
+    ]);
+    expect(ler(grupos.precisamDeTi)).toEqual([["pergunta", 0]]);
+    expect(ler(grupos.aTrabalhar)).toEqual([
+      ["pai", 0],
+      ["neto", 1],
+      ["novo", 0],
+    ]);
+    expect(ler(grupos.terminados)).toEqual([
+      ["falhou", 0],
+      ["parado", 1],
+      ["feito", 0],
+    ]);
+  });
+});
+
+describe("vizinhosDoBot", () => {
+  it.each([
+    ["a", { anterior: null, seguinte: "b", posicao: 1, total: 3 }],
+    ["b", { anterior: "a", seguinte: "c", posicao: 2, total: 3 }],
+    ["c", { anterior: "b", seguinte: null, posicao: 3, total: 3 }],
+    ["fora", { anterior: null, seguinte: null, posicao: 0, total: 3 }],
+  ])("stops at both ends, from %s", (id, esperado) => {
+    expect(vizinhosDoBot(["a", "b", "c"], id)).toEqual(esperado);
   });
 });
 

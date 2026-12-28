@@ -25,8 +25,8 @@ export function JocaComputadorRows() {
         description={
           <T>
             Agents can see and use your apps. On their own they work behind your windows, in
-            programs that allow it, or with you on your screen. Each app asks for your permission
-            first.
+            programs that allow it, or with you on your screen. Below Full access, each app asks for
+            your permission first.
           </T>
         }
         control={
@@ -46,7 +46,7 @@ export function JocaComputadorRows() {
         title={gt`Allowed apps`}
         description={
           apps.length === 0 ? (
-            <T>No app allowed yet. Agents ask the first time they need one.</T>
+            <T>No app allowed yet. Below Full access, agents ask the first time they need one.</T>
           ) : (
             <T>Remove an app and agents ask again before using it.</T>
           )

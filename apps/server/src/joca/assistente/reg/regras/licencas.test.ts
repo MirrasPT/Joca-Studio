@@ -48,28 +48,6 @@ describe("chaveDoPedido", () => {
     );
     assert.match(chaveDoPedido(pedido), /^[0-9a-f]{64}$/);
   });
-
-  it("keys a Claude terminal call by its command alone", () => {
-    const bash = (argumentos: unknown): PedidoAoTravao => ({
-      ...pedido,
-      superficie: "claude",
-      ferramenta: "Bash",
-      argumentos,
-    });
-    assert.strictEqual(
-      chaveDoPedido(bash({ command: "git push", description: "Push" })),
-      chaveDoPedido(bash({ command: "git push", description: "Envia as alterações" })),
-    );
-    assert.notStrictEqual(
-      chaveDoPedido(bash({ command: "git push" })),
-      chaveDoPedido(bash({ command: "git push --force" })),
-    );
-    // A «sim» to a sandboxed call is not one to run it outside.
-    assert.notStrictEqual(
-      chaveDoPedido(bash({ command: "npm publish" })),
-      chaveDoPedido(bash({ command: "npm publish", dangerouslyDisableSandbox: true })),
-    );
-  });
 });
 
 describe("licences", () => {

@@ -1,22 +1,17 @@
-// Quem trata de um aviso que não se decide aqui: Permissões (`permission`) e as rotinas falhadas
-// (`missed`) registam-se ao arrancar, e `joca.noticeDecide` chama-as antes de fechar o aviso.
+// Quem trata de um aviso que não se decide aqui: as rotinas falhadas (`missed`) e as corridas longas
+// (`longRun`) registam-se ao arrancar, e `joca.noticeDecide` chama-as antes de fechar o aviso.
 import type { JocaNotice, JocaRoutineError } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 
 export interface PedidoDeDecisao {
   readonly aviso: JocaNotice;
   readonly decision: "approve" | "decline";
-  /** De um aviso só vem `once` ou `chat` (sempre neste chat); o decisor volta a recusar `always`. */
-  readonly scope: "once" | "chat" | "always";
-  /** That the session that answers was shown all of what the notice hides. */
-  readonly proof?: string | undefined;
-  readonly aparelho?: string | undefined;
 }
 
 /** Uma falha deixa o aviso aberto; `conflict` quando já foi respondido noutro sítio. */
 export type Decisor = (pedido: PedidoDeDecisao) => Effect.Effect<void, JocaRoutineError>;
 
-export type TipoComDecisor = "permission" | "missed" | "longRun";
+export type TipoComDecisor = "missed" | "longRun";
 
 const decisores = new Map<TipoComDecisor, Decisor>();
 

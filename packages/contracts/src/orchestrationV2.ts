@@ -1074,7 +1074,7 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
     Schema.Struct({
       runtimeMode: RuntimeMode,
       interactionMode: ProviderInteractionMode,
-      /** Joca Studio's permission engine answers for this turn, to its end. */
+      /** Joca Studio 1.1.3 and earlier: its permission engine answered for this turn. */
       engineDecides: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),

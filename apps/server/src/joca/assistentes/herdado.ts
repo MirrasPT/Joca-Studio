@@ -1,7 +1,6 @@
 /**
- * The assistant that came from the app of before keeps the instructions and the limits it had. A
- * file in its desk says so: it goes with the assistant to another machine and into the backups,
- * and no assistant can touch it (`PROTEGIDO` in `permissoes/classificar.ts`).
+ * The assistant that came from the app of before keeps the role it had, in its instructions. A
+ * file in its desk says so: it goes with the assistant to another machine and into the backups.
  */
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- One look at the disk per desk, when the assistants change.
 import * as NodeFS from "node:fs";

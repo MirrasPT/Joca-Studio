@@ -1,6 +1,6 @@
-// JOCA: REG — o travão nas ferramentas do Joca Studio (`/mcp`), com qualquer fornecedor. Bloquear
-// e Pedir respondem com um erro da ferramenta e o handler não corre. Sem travão registado, ou
-// numa chamada sem fio, tudo fica como no T3.
+// JOCA: REG — o cofre, o número de um cartão guardado e «Parar tudo» nas ferramentas do Joca Studio
+// (`/mcp`), com qualquer fornecedor. Bloquear e Pedir respondem com um erro da ferramenta e o handler
+// não corre. Sem travão registado, ou numa chamada sem fio, tudo fica como no T3.
 // JOCA: JOCA-CHEFE — e, com ou sem travão, regista os trabalhadores que o chat do JOCA lança.
 import { McpSchema } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -8,11 +8,9 @@ import * as Option from "effect/Option";
 
 import * as McpInvocationContext from "../../../../mcp/McpInvocationContext.ts";
 import { registoDoChefe } from "../../chefe/registo.ts";
-import { FERRAMENTAS_QUE_MOSTRAM } from "../../../permissoes/pagina.ts";
 import { quemChama, recusaDoDono } from "../../../assistentes/guarda.ts";
 import { QuemAbreOChat } from "../../../assistentes/quemAbre.ts";
 import { eChatPrincipalDoJoca } from "../../rotinas/ferramenta.ts";
-import type { PedidoAoTravao } from "../tipos.ts";
 import { travaoDasRegras } from "./travaoRegisto.ts";
 
 /** JOCA-CHEFE: a launch or send from JOCA's main chat makes that thread one of its workers. */
@@ -58,18 +56,18 @@ export const comRegrasDoJoca =
         registarTrabalhador(nome, payload, resultado, scope);
         return resultado;
       }
-      const pedido: PedidoAoTravao = {
-        threadId: thread.threadId,
-        superficie: "t3",
-        ferramenta: nome,
-        argumentos: payload,
-      };
-      const veredito = yield* Effect.promise(() => travao.decidir(pedido));
+      const veredito = yield* Effect.promise(() =>
+        travao.decidir({
+          threadId: thread.threadId,
+          superficie: "t3",
+          ferramenta: nome,
+          argumentos: payload,
+        }),
+      );
       if (veredito._tag !== "Permitir") {
         return recusado(veredito.motivo);
       }
       const resultado = yield* handle(payload);
-      if (FERRAMENTAS_QUE_MOSTRAM.has(nome)) travao.observar(pedido, resultado);
       registarTrabalhador(nome, payload, resultado, scope);
       return resultado;
     });

@@ -5,7 +5,6 @@ import {
 } from "@t3tools/client-runtime/state/joca-bots";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -22,8 +21,7 @@ import { useEnvironmentPresentation } from "../../state/presentation";
 import { useEnvironmentScope } from "../../state/session";
 import { useThreadListActions } from "../../features/home/useThreadListActions";
 import { useQuietThreadShell } from "../../state/entities";
-import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { useParagemDoBot } from "./acoes";
 import { useMaquinaLigada, usePodePromover, usePromoverBot } from "./estado";
 
 const TOM = {
@@ -87,8 +85,7 @@ function LinhaDoBot(props: {
   const podeOperar =
     useEnvironmentScope(bot.environmentId, AuthOrchestrationOperateScope) && ligada;
   const { promover, aPromover } = usePromoverBot();
-  const interromper = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
-  const [aParar, setAParar] = useState(false);
+  const { pedirParagem, aParar } = useParagemDoBot();
   const shell = useQuietThreadShell(bot.ref);
   const { archiveThread } = useThreadListActions();
   const podeArquivar =
@@ -99,17 +96,6 @@ function LinhaDoBot(props: {
     bot.state !== "waiting";
   const title = bot.title === "" ? gt`Bot` : bot.title;
   const estado = rotuloDoEstado(bot, messages);
-  const parar = async () => {
-    setAParar(true);
-    let falhou = false;
-    for (const { environmentId, target } of bot.stops) {
-      if (target.kind === "workflow") continue;
-      const resultado = await interromper({ environmentId, input: target.input });
-      if (resultado._tag === "Failure") falhou = true;
-    }
-    setAParar(false);
-    if (falhou) Dialog.alert(gt`Could not stop the bot`);
-  };
   return (
     <View className="flex-row items-center">
       <View className="min-w-0 flex-1">
@@ -142,17 +128,7 @@ function LinhaDoBot(props: {
               : {
                   accessibilityLabel: gt`Stop agent ${{ label: title }}`,
                   disabled: aParar,
-                  onPress: () =>
-                    Dialog.confirm({
-                      title: gt`Stop agent?`,
-                      message:
-                        bot.stops.length > 1
-                          ? gt`Stop ${{ label: title }} and the bots under it?`
-                          : gt`Stop ${{ label: title }}?`,
-                      confirmText: gt`Stop`,
-                      destructive: true,
-                      onConfirm: () => void parar(),
-                    }),
+                  onPress: () => pedirParagem(bot),
                 }
           }
         />

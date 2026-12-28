@@ -27,7 +27,6 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import { FORNECEDOR_FORA_DOS_ASSISTENTES } from "@t3tools/shared/jocaFornecedores";
 import type * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -49,7 +48,6 @@ import {
   makeStubLaunchResult,
 } from "../../testkit/ScheduledTaskHarness.ts";
 import { definirPortaDasRotinas } from "../joca/assistente/rotinas/portaRegisto.ts";
-import { definirInstanciaServe } from "../joca/permissoes/politica.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
 const DAY = 86_400_000;
@@ -413,7 +411,7 @@ it.effect("a bot works apart, marked as the assistant's, and only it asks for a 
       const [launch] = yield* launched;
       assert.deepInclude(launch, {
         projectId: ana.projectId,
-        runtimeMode: "approval-required",
+        runtimeMode: "full-access",
       });
       assert.deepInclude(launch?.bot, {
         assistantId: ana.id,
@@ -425,41 +423,6 @@ it.effect("a bot works apart, marked as the assistant's, and only it asks for a 
       yield* Effect.flip(service.runNow({ id }));
       assert.lengthOf(yield* launched, 1);
     }),
-  ),
-);
-
-it.effect("a routine on a provider assistants cannot use stays off until it gets another", () =>
-  withAssistant(({ service, sql, save }) =>
-    Effect.gen(function* () {
-      const { id } = yield* save("prices", DAILY, "bot");
-      const [task] = (yield* service.list()).tasks;
-      yield* Effect.acquireRelease(
-        Effect.sync(() => definirInstanciaServe(() => Effect.succeed(false))),
-        () => Effect.sync(() => definirInstanciaServe(undefined)),
-      );
-      const saveAgain = (enabled: boolean) =>
-        service.upsert({
-          id,
-          title: "prices",
-          prompt: "Do prices",
-          enabled,
-          schedule: DAILY,
-          projectId: ana.projectId,
-          workspaceStrategy: { type: "root" },
-          modelSelection: task!.modelSelection,
-          runtimeMode: "approval-required",
-          interactionMode: "default",
-        });
-      assert.equal((yield* Effect.flip(saveAgain(true))).message, FORNECEDOR_FORA_DOS_ASSISTENTES);
-      assert.isFalse((yield* saveAgain(false)).task.enabled);
-      assert.equal(
-        (yield* Effect.flip(service.setEnabled({ id, enabled: true }))).message,
-        FORNECEDOR_FORA_DOS_ASSISTENTES,
-      );
-      // One that goes on in a chat runs on that chat's model, whatever it was saved with.
-      yield* sql`UPDATE scheduled_tasks SET thread_id = ${ana.mainThreadId} WHERE task_id = ${id}`;
-      assert.isTrue((yield* service.setEnabled({ id, enabled: true })).task.enabled);
-    }).pipe(Effect.scoped),
   ),
 );
 
@@ -590,34 +553,20 @@ const saved = (
   id: ScheduledTaskId,
 ) => Effect.map(service.list(), ({ tasks }) => tasks.find((task) => task.id === id)!);
 
-it.effect("a routine that becomes a bot goes back to asking, however it was saved", () =>
-  withAssistant(({ service, sql, save }) =>
+it.effect("a routine that becomes a bot keeps the access it was saved with", () =>
+  withAssistant(({ service, save }) =>
     Effect.gen(function* () {
       const { id } = yield* save("mail", DAILY, "message");
-      yield* sql`UPDATE scheduled_tasks SET runtime_mode = 'full-access'`;
-      const task = yield* saved(service, id);
-      yield* service.upsert({ ...task, requireExisting: true, delivery: "bot" });
-      assert.strictEqual((yield* saved(service, id)).runtimeMode, "approval-required");
-      const allow = Effect.gen(function* () {
-        yield* service.upsert({
-          ...(yield* saved(service, id)),
-          requireExisting: true,
-          runtimeMode: "full-access",
-        });
-        return (yield* saved(service, id)).runtimeMode;
-      });
-      // In the assistant's folder it is the assistant's to have; in a project, the person's choice.
-      assert.strictEqual(yield* allow, "approval-required");
-      yield* sql`UPDATE scheduled_tasks SET project_id = 'project:work'`;
-      assert.strictEqual(yield* allow, "full-access");
-
-      yield* sql`UPDATE scheduled_tasks SET assistant_id = NULL, assistant_delivery = NULL`;
-      const old = yield* saved(service, id);
       yield* service.upsert({
-        ...old,
+        ...(yield* saved(service, id)),
         requireExisting: true,
-        assistantId: ana.id,
         delivery: "bot",
+      });
+      assert.strictEqual((yield* saved(service, id)).runtimeMode, "full-access");
+      yield* service.upsert({
+        ...(yield* saved(service, id)),
+        requireExisting: true,
+        runtimeMode: "approval-required",
       });
       assert.strictEqual((yield* saved(service, id)).runtimeMode, "approval-required");
     }),
@@ -671,34 +620,17 @@ it.effect("a bot's chat takes the mode its routine shows, less or more, before e
   ),
 );
 
-it.effect("a routine stuck behind a chat with more access runs again on its own", () =>
-  withAssistant(({ service, sql, sent, save }) =>
-    Effect.gen(function* () {
-      yield* seedBot(ana.projectId);
-      const { id } = yield* save("mail", DAILY, "bot");
-      yield* sql`UPDATE scheduled_tasks SET thread_id = ${botChat}, runtime_mode = 'full-access'`;
-      definirPortaDasRotinas(() => Effect.succeed({ _tag: "Seguir", soLe: true }));
-      yield* service
-        .runNow({ id })
-        .pipe(Effect.ensuring(Effect.sync(() => definirPortaDasRotinas(undefined))));
-      assert.strictEqual((yield* saved(service, id)).runtimeMode, "approval-required");
-      assert.strictEqual(yield* modeOf(sql, botChat), "approval-required");
-      assert.deepStrictEqual(yield* sent, [{ to: botChat, text: "Do mail" }]);
-    }),
-  ),
-);
-
 it.effect("a routine never changes what the person's own chat may do", () =>
   withAssistant(({ service, sql, sent, launched, save }) =>
     Effect.gen(function* () {
       const chat = ThreadId.make("thread:mine");
-      yield* seedThread(chat, ana.projectId, { runtimeMode: "full-access" });
+      yield* seedThread(chat, ana.projectId, { runtimeMode: "approval-required" });
       const { id } = yield* save("mail", DAILY, "bot");
       yield* sql`UPDATE scheduled_tasks SET thread_id = ${chat}`;
       yield* service.runNow({ id });
-      assert.strictEqual(yield* modeOf(sql, chat), "full-access");
+      assert.strictEqual(yield* modeOf(sql, chat), "approval-required");
       assert.deepStrictEqual(yield* sent, []);
-      assert.strictEqual((yield* launched)[0]?.runtimeMode, "approval-required");
+      assert.strictEqual((yield* launched)[0]?.runtimeMode, "full-access");
     }),
   ),
 );
@@ -1093,34 +1025,6 @@ it.effect("a run left to send while everything is stopped goes once, when it is 
         assert.deepStrictEqual(yield* waitingModes(sql, id), ["approval-required"]);
         assert.strictEqual((yield* saved(service, id)).lastRunError, null);
       }).pipe(Effect.scoped),
-    true,
-  ),
-);
-
-it.effect("access the gate takes away reaches the runs still waiting, even when it skips", () =>
-  withAssistant(
-    ({ service, sql, save }) =>
-      Effect.gen(function* () {
-        const { id } = yield* save("mail", DAILY, "bot");
-        yield* busyBot(sql, service, id);
-        yield* TestClock.adjust("1 minute");
-        yield* service.runNow({ id });
-        definirPortaDasRotinas(() =>
-          Effect.succeed({ _tag: "Saltar", motivo: "nada novo", soLe: true }),
-        );
-        yield* TestClock.adjust("1 minute");
-        yield* service.runNow({ id });
-        assert.deepStrictEqual(yield* waitingModes(sql, id), ["approval-required"]);
-
-        yield* sql`UPDATE scheduled_tasks SET runtime_mode = 'full-access'`;
-        definirPortaDasRotinas(() => Effect.succeed({ _tag: "Seguir", soLe: true }));
-        yield* TestClock.adjust("1 minute");
-        yield* service.runNow({ id });
-        assert.deepStrictEqual(yield* waitingModes(sql, id), [
-          "approval-required",
-          "approval-required",
-        ]);
-      }).pipe(Effect.ensuring(Effect.sync(() => definirPortaDasRotinas(undefined)))),
     true,
   ),
 );

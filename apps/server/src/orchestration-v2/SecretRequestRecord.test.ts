@@ -18,12 +18,10 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import { definirMandaUmAssistente } from "../joca/permissoes/politica.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -501,117 +499,4 @@ it.effect(
       );
       yield* orchestrator.awaitActiveSteerDelivery(interrupted.threadId);
     }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect(
-  "what an assistant sends never joins a turn the person started, and waits for its own",
-  () =>
-    Effect.acquireUseRelease(
-      Effect.sync(() =>
-        definirMandaUmAssistente(({ senderThreadId, notification }) =>
-          Effect.succeed(senderThreadId !== undefined || notification !== undefined),
-        ),
-      ),
-      () =>
-        Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
-          const projections = yield* ProjectionStore.ProjectionStoreV2;
-          const outbox = yield* EffectOutbox.EffectOutboxV2;
-          const { threadId, runId, rootNodeId, turnId } = yield* seedRunningTurn("assistant", true);
-          const senderThreadId = ThreadId.make("thread:of-an-assistant");
-          let sent = 0;
-          const send = Effect.fnUntraced(function* (extra: object) {
-            const id = `assistant-${(sent += 1)}`;
-            yield* orchestrator.dispatch({
-              type: "message.dispatch",
-              commandId: CommandId.make(id),
-              threadId,
-              messageId: MessageId.make(id),
-              text: id,
-              attachments: [],
-              dispatchMode: { type: "steer_active", targetRunId: runId },
-              createdBy: "agent",
-              creationSource: "mcp",
-              ...extra,
-            } as never);
-            const effects = yield* outbox.listByCommandId(CommandId.make(id));
-            const { runs } = yield* orchestrator.getThreadProjection(threadId);
-            const run = runs.find(({ userMessageId }) => userMessageId === id);
-            return {
-              joined: effects.some(({ request }) => /steer|restart|interrupt/u.test(request.type)),
-              run,
-            };
-          });
-          const restart = { dispatchMode: { type: "restart_active", targetRunId: runId } };
-          const ways = [
-            { senderThreadId },
-            { senderThreadId, deliveryIntent: "auto" },
-            { senderThreadId, deliveryIntent: "steer" },
-            { senderThreadId, ...restart },
-            { senderThreadId, ...restart, deliveryIntent: "restart" },
-            {
-              creationSource: "server",
-              dispatchMode: { type: "queue_after_active" },
-              notification: {
-                source: { kind: "delegated_task", taskIds: [] },
-                outcome: "updated",
-                summary: "A task has a question",
-              },
-            },
-          ];
-          for (const way of ways) {
-            const { joined, run } = yield* send(way);
-            assert.isFalse(joined, JSON.stringify(way));
-            assert.equal(run?.status, "queued", JSON.stringify(way));
-            // For the queue to say why it cannot be sent now.
-            assert.isTrue(run?.fromAssistant, JSON.stringify(way));
-          }
-          // Nor when the person presses to send it now.
-          const waiting = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-            ({ userMessageId }) => userMessageId === "assistant-1",
-          )!;
-          const promoted = yield* orchestrator
-            .dispatch({
-              type: "queued-message.promote-to-steer",
-              commandId: CommandId.make("promote-assistant"),
-              threadId,
-              queuedRunId: waiting.id,
-              targetRunId: runId,
-            })
-            .pipe(Effect.result);
-          assert.isTrue(Result.isFailure(promoted));
-          assert.deepEqual(yield* outbox.listByCommandId(CommandId.make("promote-assistant")), []);
-
-          // The person's own goes in as always, and so does all in a turn that is decided on.
-          assert.isTrue((yield* send({ createdBy: "user", creationSource: "web" })).joined);
-          yield* projections.apply({
-            id: EventId.make("assistant:attempt-decided"),
-            type: "run-attempt.updated",
-            threadId,
-            occurredAt: now,
-            payload: {
-              id: RunAttemptId.make("attempt:assistant:1"),
-              runId,
-              attemptOrdinal: 1,
-              rootNodeId,
-              providerInstanceId: instanceId,
-              providerThreadId: ProviderThreadId.make("provider-thread:assistant"),
-              providerTurnId: turnId,
-              reason: "initial",
-              status: "running",
-              startedAt: now,
-              completedAt: null,
-              startedModes: {
-                runtimeMode: "full-access",
-                interactionMode: "default",
-                engineDecides: true,
-              },
-            },
-          });
-          for (const way of [ways[0]!, ways[5]!]) {
-            assert.isTrue((yield* send(way)).joined, JSON.stringify(way));
-          }
-        }).pipe(Effect.provide(layerTest)),
-      () => Effect.sync(() => definirMandaUmAssistente(undefined)),
-    ),
 );

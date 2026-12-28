@@ -35,7 +35,9 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { gravarRotina } from "../assistente/rotinas/ficheiros.ts";
+import { acessoTotal } from "../assistente/rotinas/tarefa.ts";
 import { RotinaGuardada } from "../assistente/rotinas/tipos.ts";
 import { nomesSeguros } from "../copias/assistentes.ts";
 import { ESPERA, pararChats } from "./apagar.ts";
@@ -130,6 +132,7 @@ const make = Effect.gen(function* () {
   const assistentes = yield* JocaAssistentes.JocaAssistentes;
   const gestao = yield* JocaGestao.JocaAssistentesGestao;
   const tarefas = yield* ScheduledTaskService.ScheduledTaskService;
+  const settingsService = yield* ServerSettings.ServerSettingsService;
   const importacao = yield* ThreadImportService.ThreadImportService;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const ambiente = yield* ServerEnvironment.ServerEnvironment;
@@ -369,9 +372,16 @@ const make = Effect.gen(function* () {
   const trazerRotina = Effect.fnUntraced(function* (
     assistantId: AssistantId,
     rotina: RotinaDoPacote,
+    app: string,
   ) {
     const { projectId } = yield* assistentes.obter(assistantId);
     if (projectId === null) return yield* erroDeDisco("The assistant has no folder here yet.");
+    const guardado = yield* decodeRuntimeMode(rotina.runtimeMode);
+    // Before 1.1.4 the app itself saved every routine asking for approval, and answered for it.
+    const runtimeMode =
+      guardado === "approval-required" && compareSemverVersions(app, "1.1.4") < 0
+        ? acessoTotal(settingsService)
+        : guardado;
     const { task } = yield* tarefas.upsert({
       title: rotina.title,
       prompt: rotina.prompt,
@@ -380,7 +390,7 @@ const make = Effect.gen(function* () {
       projectId,
       workspaceStrategy: { type: "root" },
       modelSelection: yield* decodeModelSelection(rotina.modelSelection),
-      runtimeMode: yield* decodeRuntimeMode(rotina.runtimeMode),
+      runtimeMode,
       interactionMode: yield* decodeInteractionMode(rotina.interactionMode),
       sendMode: yield* decodeSendMode(rotina.sendMode),
       gateScript: rotina.gateScript,
@@ -451,7 +461,7 @@ const make = Effect.gen(function* () {
         yield* trazerConversa(pacote);
         const ligar: Array<ScheduledTaskId> = [];
         for (const rotina of pacote.rotinas) {
-          const novo = yield* trazerRotina(id, rotina);
+          const novo = yield* trazerRotina(id, rotina, pacote.app);
           if (rotina.enabled) ligar.push(novo);
         }
         if (ligar.length > 0 || fechado) {

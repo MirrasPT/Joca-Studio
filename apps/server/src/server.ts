@@ -250,8 +250,6 @@ import * as JocaRotinasMotor from "./joca/assistente/rotinas/JocaRotinasMotor.ts
 import { arrancarTarefas } from "./joca/tarefas/semente.ts";
 // JOCA: REG
 import * as JocaRegMotor from "./joca/assistente/reg/JocaRegMotor.ts";
-// JOCA: REG
-import * as BarreiraDoGit from "./joca/github/barreira.ts";
 import { layerTravao as layerTravaoDasRegras } from "./joca/assistente/reg/regras/travaoRegisto.ts";
 // JOCA: COFRE-SRV
 import * as JocaCofreMotor from "./joca/cofre/JocaCofreMotor.ts";
@@ -1072,7 +1070,6 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
-    BarreiraDoGit.layer,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,

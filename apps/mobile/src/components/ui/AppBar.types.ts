@@ -17,6 +17,10 @@ export interface AppBarAction {
   readonly iconScale?: number;
   /** Android: always in the overflow menu, never a toolbar button. */
   readonly overflowOnly?: boolean;
+  /** Android: stays a toolbar button on a narrow bar, where only the first one otherwise does. */
+  readonly pinned?: boolean;
+  /** Android: a blue dot on the button, for something waiting on the person. */
+  readonly dot?: boolean;
   /** iOS: false shares one glass capsule with neighbouring items. Defaults to true. */
   readonly separateBackground?: boolean;
 }

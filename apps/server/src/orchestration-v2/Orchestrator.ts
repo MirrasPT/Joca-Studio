@@ -291,8 +291,6 @@ import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import { definirAoRetomar, estadoDoFio } from "../joca/copias/espera.ts";
 import { comandoPerdiaSe, faltaReiniciar, recusaAteReiniciar } from "../joca/copias/pendente.ts";
 import { linguaDaPessoa } from "../joca/gasto/frases.ts";
-import type { MensagemQueChega } from "../joca/assistentes/deQuemFala.ts";
-import { deUmAssistente, mandaUmAssistente } from "../joca/permissoes/politica.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -7427,27 +7425,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       interactionMode: "default" as const,
     };
 
-  /**
-   * Joca Studio: a turn the person started may run with nobody deciding what it does, and on a
-   * provider no assistant may use. What an assistant sends waits for a turn of its own, which is
-   * checked when it starts. One that is still starting will be checked too if this chat already
-   * answers to an assistant.
-   */
-  const waitsForItsOwnTurn = Effect.fn("Orchestrator.waitsForItsOwnTurn")(function* (
-    projection: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts">,
-    targetRunId: RunId,
-    message: MensagemQueChega,
-  ) {
-    const target = projection.runs.find((run) => run.id === targetRunId);
-    if (target === undefined || !isActiveRun(target)) return false;
-    const checked =
-      target.status === "running" || target.status === "waiting"
-        ? projection.attempts.find(({ id }) => id === target.activeAttemptId)?.startedModes
-            ?.engineDecides === true
-        : yield* deUmAssistente()?.(message.threadId) ?? Effect.succeed(true);
-    return !checked && (yield* mandaUmAssistente()?.(message) ?? Effect.succeed(false));
-  });
-
   // A parked steer is delivered later by the server, without the caller's limit, into a turn
   // whose modes are not recorded yet. Only a caller allowed any turn may park or rewrite one.
   const limitForbidsParkedSteer = Effect.gen(function* () {
@@ -9559,12 +9536,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         taskIds: delivery.taskIds,
       };
     }
-    if (
-      (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") &&
-      (yield* waitsForItsOwnTurn(projection, dispatchMode.targetRunId, command))
-    ) {
-      dispatchMode = { type: "queue_after_active" };
-    }
     // A steer that switches provider needs a new turn. A provider that cannot restart its
     // turn for new input takes it after the turn, like a provider that cannot steer at all.
     // An explicit steer that Stop reached still fails below.
@@ -9673,8 +9644,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           session.value.providerSession.capabilities.turns.activeSteeringInterruptsTools !== true &&
           // Only a steer receipt proves the model read a launch notice; elsewhere it queues.
           (!launchNotice || session.value.reportsSteerAcceptance) &&
-          !(yield* stopReachedRun(command, command.threadId, active.id)) &&
-          !(yield* waitsForItsOwnTurn(projection, active.id, command))
+          !(yield* stopReachedRun(command, command.threadId, active.id))
         ) {
           dispatchMode = { type: "steer_active", targetRunId: active.id };
         }
@@ -10086,9 +10056,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         status: "queued",
         ...(command.explicitQueue === true ? { explicitQueue: true as const } : {}),
         ...(steerWhenReadyRunId === undefined ? {} : { steerWhenReadyRunId }),
-        ...((yield* mandaUmAssistente()?.(command) ?? Effect.succeed(false))
-          ? { fromAssistant: true as const }
-          : {}),
         // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
         ...(worktreeMissingRun !== undefined ||
         stoppedFollowUp ||
@@ -14089,19 +14056,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "This request cannot be shown whole, so it can only be declined.",
         });
       }
-      // Joca Studio: older apps still draw the button, and the provider would stop asking.
-      if (
-        (command.decision === "acceptForSession" || command.decision === "acceptAlways") &&
-        ((approvalTurnItem?.type === "approval_request" && approvalTurnItem.onlyOnce === true) ||
-          // Its step, which carries the mark, may still be on its way.
-          (yield* deUmAssistente()?.(command.threadId) ?? Effect.succeed(false)))
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "In an assistant's chat this can only be approved once.",
-        });
-      }
       // Adapters forward answer keys verbatim, so a key that names no question is lost silently.
       if (
         runtimeRequest.responseCapability.type === "live" &&
@@ -14736,16 +14690,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // A steered command replaces the turn's task, so promoting one only moves it first.
     const isCommand = goalCommand !== null || isSlashCommand(queuedMessage);
-    const fromAnAssistant =
-      !isCommand &&
-      (yield* waitsForItsOwnTurn(projection, command.targetRunId, {
-        ...queuedMessage,
-        threadId: command.threadId,
-      }));
     // The agent would decline this steer and queue it again, so it runs next like a command.
     const needsOwnTurn =
-      fromAnAssistant ||
-      (!isCommand && target !== undefined && isLiveRun(target)
+      !isCommand && target !== undefined && isLiveRun(target)
         ? yield* providerAdapters.get(target.providerInstanceId).pipe(
             Effect.flatMap(
               (adapter) =>
@@ -14758,7 +14705,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
             Effect.orElseSucceed(() => false),
           )
-        : false);
+        : false;
     if (isCommand || needsOwnTurn) {
       if (command.unattended === true) return yield* unattendedRefusal;
       if (goalCommand !== null) {
@@ -14784,9 +14731,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause: isCommand
             ? "Commands can't be sent into a running turn; it will run next."
-            : fromAnAssistant
-              ? "An assistant's message can't join a turn you started; it will run when the turn ends."
-              : "Skills can't join a running turn; this message will run when the turn ends.",
+            : "Skills can't join a running turn; this message will run when the turn ends.",
         });
       }
       yield* emitEvent({

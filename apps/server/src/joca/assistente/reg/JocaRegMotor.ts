@@ -38,7 +38,6 @@ import * as JocaAssistentes from "../../assistentes/JocaAssistentes.ts";
 import { layer as layerJocaBotsRemotos } from "../../bots/remotos.ts";
 import { tudoParado } from "../../copias/espera.ts";
 import * as JocaPermissoes from "../../permissoes/JocaPermissoes.ts";
-import * as JocaPermissoesMotor from "../../permissoes/JocaPermissoesMotor.ts";
 import { JocaChefe, layer as layerJocaChefe } from "../chefe/JocaChefe.ts";
 import * as JocaAvisos from "../rotinas/avisos/JocaAvisos.ts";
 import * as JocaRotinas from "../rotinas/JocaRotinas.ts";
@@ -146,7 +145,6 @@ export const make = Effect.gen(function* () {
   const idDoJoca = yield* idDoProjetoDoJoca;
   const permissoes = yield* JocaPermissoes.JocaPermissoes;
   const assistentes = yield* JocaAssistentes.JocaAssistentes;
-  const motorDasPermissoes = yield* JocaPermissoesMotor.make;
   const chefe = yield* Effect.serviceOption(JocaChefe);
   const trabalhadores = Option.isSome(chefe)
     ? chefe.value.paraAtividade
@@ -279,7 +277,6 @@ export const make = Effect.gen(function* () {
   const varrer = Effect.gen(function* () {
     yield* registo.podar;
     yield* regras.varrer;
-    yield* permissoes.varrer;
     yield* limites.varrer;
   }).pipe(Effect.catchCause((cause) => Effect.logWarning("JOCA log sweep failed", { cause })));
 
@@ -402,7 +399,8 @@ export const make = Effect.gen(function* () {
         ),
       ),
     );
-    yield* motorDasPermissoes.start();
+    // What waited for a «sim» that nothing asks for any more would leave its chat waiting for good.
+    yield* forkParked(Effect.andThen(permissoes.fecharAntigos, regras.fecharAntigos));
     yield* forkParked(varrer.pipe(Effect.repeat(Schedule.spaced(VARREDURA))));
   });
 

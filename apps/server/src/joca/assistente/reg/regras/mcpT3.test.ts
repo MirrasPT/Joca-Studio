@@ -28,15 +28,11 @@ const scope = (thread: boolean): McpInvocationContext.McpInvocationScope => ({
 
 const montar = (veredito: VereditoDoTravao) => {
   const pedidos: Array<PedidoAoTravao> = [];
-  const observados: Array<unknown> = [];
   definirTravaoDasRegras({
     decidir: (pedido) => {
       pedidos.push(pedido);
       return Promise.resolve(veredito);
     },
-    observar: (_pedido, resultado) => void observados.push(resultado),
-    pedirAoDono: () => Promise.resolve({ _tag: "Permitir" }),
-    acabou: () => Promise.resolve(),
   });
   let chamadas = 0;
   const handle = (payload: { readonly title: string }) =>
@@ -44,7 +40,7 @@ const montar = (veredito: VereditoDoTravao) => {
       chamadas += 1;
       return `criado ${payload.title}`;
     });
-  return { pedidos, observados, handle, chamadas: () => chamadas };
+  return { pedidos, handle, chamadas: () => chamadas };
 };
 
 afterEach(() => {
@@ -76,17 +72,14 @@ describe("comRegrasDoJoca", () => {
     }).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope(true)));
   });
 
-  it.effect("runs the handler once on Permitir and shows snapshots to the rules", () => {
-    const { handle, chamadas, observados } = montar({ _tag: "Permitir" });
+  it.effect("runs the handler once on Permitir", () => {
+    const { handle, chamadas } = montar({ _tag: "Permitir" });
     return Effect.gen(function* () {
       assert.strictEqual(
         yield* comRegrasDoJoca("pull_request_create", handle)({ title: "x" }),
         "criado x",
       );
       assert.strictEqual(chamadas(), 1);
-      assert.deepStrictEqual(observados, []);
-      yield* comRegrasDoJoca("preview_snapshot", handle)({ title: "s" });
-      assert.deepStrictEqual(observados, ["criado s"]);
     }).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope(true)));
   });
 
@@ -134,12 +127,7 @@ describe("JOCA's workers", () => {
     espiar();
     return Effect.gen(function* () {
       yield* comRegrasDoJoca("t3_thread_launch", lancar(Effect.succeed(sucesso)))({ title: "x" });
-      definirTravaoDasRegras({
-        decidir: () => Promise.resolve({ _tag: "Permitir" }),
-        observar: () => undefined,
-        pedirAoDono: () => Promise.resolve({ _tag: "Permitir" }),
-        acabou: () => Promise.resolve(),
-      });
+      definirTravaoDasRegras({ decidir: () => Promise.resolve({ _tag: "Permitir" }) });
       yield* comRegrasDoJoca("t3_thread_send", lancar(Effect.succeed(sucesso)))({ message: "y" });
       assert.deepStrictEqual(
         chamadas.map((chamada) => [chamada.ferramenta, chamada.jocaThreadId, chamada.argumentos]),

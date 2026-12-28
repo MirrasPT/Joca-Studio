@@ -83,7 +83,6 @@ import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
 import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentQuery } from "../../state/query";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { useChatDeAssistente, useSoOsDosAssistentes } from "../../joca/permissoes/AvisoDeLeitura";
 import { useThreadReportedModelSelection } from "../../state/entities";
 import {
   setComposerDraftText,
@@ -131,7 +130,6 @@ import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/prov
 import type { MessageResolver } from "../../i18n/messages";
 import { jocaDaApp } from "../../joca/i18n/daApp";
 import { jocaTexto_t } from "../../joca/i18n/texto";
-import { useYoloMode, YOLO_LABEL } from "../../joca/permissoes/modoYolo";
 
 /** Keep measured size changes stable; let catalog mutations return underflowing filtered lists to the top. */
 const THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION = {
@@ -297,8 +295,6 @@ function SwitchRow(props: {
 
 type ThreadSettingsSessionProps = {
   readonly environmentId: EnvironmentId | null;
-  /** The chat the modes are for; a new one has none yet. */
-  readonly threadId?: ThreadId;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
@@ -324,7 +320,6 @@ export type ExistingThreadSettingsRouteParams = {
 
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
-  readonly threadId?: ThreadId;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
@@ -591,7 +586,6 @@ function ThreadSettingsSessionProvider(
 
   const value = {
     environmentId,
-    ...(props.threadId ? { threadId: props.threadId } : {}),
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providerGroups,
     runtimeMode: compatibleRuntimeMode,
@@ -825,67 +819,12 @@ function buildThreadSettingsCatalogItems(
   return items;
 }
 
-function RuntimeMenu(props: { readonly yolo: ReturnType<typeof useYoloMode> }) {
-  const gt = useGT();
-  const m = useMessages();
-  const session = useThreadSettingsSession();
-  const { yolo } = props;
-  const label = session.runtimeModeChoices.find(
-    (choice) => choice.mode === session.runtimeMode,
-  )?.label;
-  return (
-    <OptionMenu
-      isLast
-      label={gt({ context: "agent permission mode setting" })`Runtime`}
-      value={yolo?.on ? YOLO_LABEL : label === undefined ? undefined : m(label)}
-      choices={[
-        ...session.runtimeModeChoices.map((choice) => ({
-          id: choice.mode,
-          label: m(choice.label),
-          description: choice.disabledReason ?? m(choice.description),
-          disabled: choice.disabledReason !== undefined,
-          selected: !yolo?.on && choice.mode === session.runtimeMode,
-          onPress: () =>
-            yolo ? void yolo.pick(choice.mode) : session.onUpdateRuntimeMode(choice.mode),
-        })),
-        ...(yolo
-          ? [
-              {
-                id: "yolo",
-                label: YOLO_LABEL,
-                description: yolo.disabledReason ?? yolo.description,
-                disabled: yolo.disabledReason !== undefined,
-                selected: yolo.on,
-                onPress: () => void yolo.pick("yolo"),
-              },
-            ]
-          : []),
-      ]}
-    />
-  );
-}
-
-function ChatRuntimeMenu(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-}) {
-  const session = useThreadSettingsSession();
-  return (
-    <RuntimeMenu
-      yolo={useYoloMode({
-        ...props,
-        runtimeMode: session.runtimeMode,
-        onChange: session.onUpdateRuntimeMode,
-      })}
-    />
-  );
-}
-
 function ThreadSettingsOptionsItem(props: {
   readonly animationsReady: boolean;
   readonly showModel: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const session = useThreadSettingsSession();
   const configs = useAtomValue(environmentServerConfigsAtom);
   const selectedProvider = session.environmentId
@@ -980,11 +919,24 @@ function ThreadSettingsOptionsItem(props: {
           );
         })}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          {session.environmentId && session.threadId ? (
-            <ChatRuntimeMenu environmentId={session.environmentId} threadId={session.threadId} />
-          ) : (
-            <RuntimeMenu yolo={null} />
-          )}
+          <OptionMenu
+            isLast
+            label={gt({ context: "agent permission mode setting" })`Runtime`}
+            value={(() => {
+              const label = session.runtimeModeChoices.find(
+                (choice) => choice.mode === session.runtimeMode,
+              )?.label;
+              return label === undefined ? undefined : m(label);
+            })()}
+            choices={session.runtimeModeChoices.map((choice) => ({
+              id: choice.mode,
+              label: m(choice.label),
+              description: choice.disabledReason ?? m(choice.description),
+              disabled: choice.disabledReason !== undefined,
+              selected: choice.mode === session.runtimeMode,
+              onPress: () => session.onUpdateRuntimeMode(choice.mode),
+            }))}
+          />
         </Animated.View>
       </Animated.View>
     </View>
@@ -1352,8 +1304,6 @@ export function ExistingThreadSettingsRouteScreen({
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
   const prompt = useComposerDraft(draftKey).text;
-  const deAssistente = useChatDeAssistente(route.params, selectedThread?.projectId ?? null);
-  const soOsDosAssistentes = useSoOsDosAssistentes();
 
   if (!selectedThread) {
     return <View className="flex-1 bg-sheet" />;
@@ -1376,7 +1326,6 @@ export function ExistingThreadSettingsRouteScreen({
     lockedProviderInstanceId,
     selectedThread.projectId,
   );
-  const offeredModels = deAssistente ? soOsDosAssistentes(modelOptions) : modelOptions;
   const updateModelSelection = (selection: ModelSelection) =>
     selectThreadModel(route.params, selection, m);
 
@@ -1384,11 +1333,10 @@ export function ExistingThreadSettingsRouteScreen({
     <ThreadSettingsPickerScreen
       key={draftKey}
       environmentId={selectedThread.environmentId}
-      threadId={selectedThread.id}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
-      providerGroups={groupByProvider(offeredModels)}
+      providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}

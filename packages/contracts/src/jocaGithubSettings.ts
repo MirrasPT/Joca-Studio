@@ -54,14 +54,13 @@ const JocaPushAddress = Schema.String.check(
   ),
 );
 
-/** Where a normal push goes without asking: that address, letter by letter, and that branch. */
+/** Where 1.1.3 let a push go without asking. No push asks now; the shape stays for older apps. */
 export const JocaTrustedPush = Schema.Struct({ address: JocaPushAddress, branch: JocaGitBranch });
 export type JocaTrustedPush = typeof JocaTrustedPush.Type;
-export const JOCA_TRUSTED_PUSHES_MAX = 20;
 
 export const clientFields = {};
 export const serverFields = {
-  // Changed only through `joca.githubTrust`: no client patch and no tool of an agent carries it.
+  // Nothing reads or changes it since 1.1.4: kept so that 1.1.3 finds its list again.
   jocaTrustedPushes: Schema.Array(JocaTrustedPush).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),

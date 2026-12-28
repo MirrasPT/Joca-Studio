@@ -1,6 +1,6 @@
 // Joca Studio — ROT: um aviso do JOCA. «Feito» é só texto (e pontos com 👍/👎 no resumo da manhã);
 // «precisa de ti» tem Aprovar/Recusar (aprovação ou proposta) e Abrir quando aponta para um fio.
-// O título e o corpo vêm do servidor, já em pt-PT. REG: «pedir» de uma regra decide-se como uma
+// O título e o corpo vêm do servidor, já em pt-PT. REG: o pedido do cofre decide-se como uma
 // aprovação; o teto do mês abre os limites nas Definições. COFRE-SRV: pagamento e aparelho, com biometria.
 import {
   fioDoPedido,
@@ -12,7 +12,6 @@ import {
   type BotaoDoAviso,
   botaoPedeConfirmacao,
   botoesDoCartao,
-  notaDoChat,
   pedidoDoAviso,
   pedidoPorMostrar,
   respondeSeNoChat,
@@ -29,7 +28,6 @@ import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { useThreadShell } from "../../../state/entities";
 import { useEnvironmentIdentities } from "../../../state/environments";
 import { rotuloDoBotao } from "../../avisos/botoes";
-import { ChatNote } from "../../permissoes/NotaDoChat";
 import { useWholeRequest } from "../../permissoes/inteiro";
 import { ShowWhole } from "../../permissoes/MostrarTudo";
 import { CartaoAparelho, CartaoPagamento } from "../cofre/CartaoPagamento";
@@ -207,7 +205,6 @@ export function CartaoAviso(props: {
         </p>
       ) : null}
       {notice.status === "open" ? <ShowWhole reading={leitura} disabled={props.ocupado} /> : null}
-      <ChatNote note={notaDoChat(notice, botoes)} />
       {aConfirmar !== null ? (
         <p role="alert" className="font-medium text-xs">
           {gt`This pays, buys or deletes for real. Confirm?`}
@@ -330,8 +327,6 @@ function Campos(props: { readonly draft: JocaRoutineDraft }) {
       <dd data-joca-sem-traducao className="wrap-anywhere">
         {verificacao}
       </dd>
-      <dt className="text-muted-foreground">{gt`What it can do`}</dt>
-      <dd>{gt`Only read. To send, delete, publish or pay, it asks you first.`}</dd>
     </dl>
   );
 }

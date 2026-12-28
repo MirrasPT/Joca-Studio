@@ -23,7 +23,7 @@ const GITHUB_REMOTE =
 
 const refuse = (detail: string) => new JocaGithubError({ detail });
 
-export function githubRepository(url: string): string | null {
+function githubRepository(url: string): string | null {
   return GITHUB_REMOTE.exec(url.trim())?.[1] ?? null;
 }
 

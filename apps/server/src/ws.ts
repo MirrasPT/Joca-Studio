@@ -136,6 +136,7 @@ import {
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
+  JOCA_DEFAULT_ACTION_RULES,
   ChatAttachmentId,
   PersistChatAttachmentsError,
   RpcClientId,
@@ -349,7 +350,7 @@ import * as JocaRotinas from "./joca/assistente/rotinas/JocaRotinas.ts";
 // JOCA: REG
 import * as JocaRegMotor from "./joca/assistente/reg/JocaRegMotor.ts";
 // JOCA: REG
-import { JocaLimites, JocaRegisto, JocaRegras } from "./joca/assistente/reg/tipos.ts";
+import { JocaLimites, JocaRegisto } from "./joca/assistente/reg/tipos.ts";
 // JOCA: COFRE-SRV
 import * as JocaCofreMotor from "./joca/cofre/JocaCofreMotor.ts";
 import * as JocaCopias from "./joca/copias/JocaCopias.ts";
@@ -391,6 +392,12 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
+/** There are no rules by action any more: what an app from before 1.1.4 is told of them. */
+const JOCA_RULES_BEFORE_114 = {
+  rules: JOCA_DEFAULT_ACTION_RULES,
+  updatedAt: null,
+  pendingCount: 0,
+};
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const isOrchestratorThreadAlreadyExistsError = Schema.is(
   Orchestrator.OrchestratorThreadAlreadyExistsError,
@@ -3814,8 +3821,6 @@ const layerWsRpc = (
         // JOCA: REG
         const jocaRegisto = yield* JocaRegisto;
         // JOCA: REG
-        const jocaRegras = yield* JocaRegras;
-        // JOCA: REG
         const jocaLimites = yield* JocaLimites;
         // JOCA: REG — only the panel and «Stop»; the listener runs once, in server.ts.
         const jocaRegMotor = yield* JocaRegMotor.make;
@@ -5229,9 +5234,9 @@ const layerWsRpc = (
           // JOCA: REG
           [WS_METHODS.jocaActivityStop]: (input) => jocaRegMotor.parar(input).pipe(Effect.as({})),
           // JOCA: REG
-          [WS_METHODS.jocaRulesRead]: () => jocaRegras.ler,
+          [WS_METHODS.jocaRulesRead]: () => Effect.succeed(JOCA_RULES_BEFORE_114),
           // JOCA: REG
-          [WS_METHODS.jocaRulesUpdate]: (input) => jocaRegras.atualizar(input),
+          [WS_METHODS.jocaRulesUpdate]: () => Effect.succeed(JOCA_RULES_BEFORE_114),
           // JOCA: REG
           [WS_METHODS.jocaSpendLimitsRead]: () => jocaLimites.ler,
           // JOCA: REG

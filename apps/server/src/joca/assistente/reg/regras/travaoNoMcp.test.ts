@@ -78,12 +78,7 @@ const chamar = () => {
 };
 
 const comTravao = (veredito: VereditoDoTravao) =>
-  definirTravaoDasRegras({
-    decidir: () => Promise.resolve(veredito),
-    observar: () => undefined,
-    pedirAoDono: () => Promise.resolve(veredito),
-    acabou: () => Promise.resolve(),
-  });
+  definirTravaoDasRegras({ decidir: () => Promise.resolve(veredito) });
 
 afterEach(() => definirTravaoDasRegras(undefined));
 

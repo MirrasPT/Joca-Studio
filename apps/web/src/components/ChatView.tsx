@@ -42,11 +42,6 @@ import { abrirDefinicoesDoAssistente } from "../joca/assistentes/abrir";
 // JOCA: VOZ-LIVE
 import { useChatEmConversaPorVoz, useVistaDaConversa } from "../joca/conversaVoz/estado";
 import { withSharedScreen } from "../joca/conversaVoz/comEcraPartilhado";
-import {
-  AvisoDeLeituraNoChat,
-  useChatDeAssistente,
-  useMotivoForaDosAssistentes,
-} from "../joca/permissoes/AvisoDeLeitura";
 import { JocaPermissionCard } from "../joca/permissoes/CartaoDePermissao";
 // JOCA: VOZ-LIVE
 import { LugarDaConversaPorVoz } from "../joca/conversaVoz/LugarDaConversaPorVoz";
@@ -284,6 +279,7 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
+import { useTemAssistente } from "~/joca/virtual/computadorDoChat";
 import { isInSideChatPane, type SideChatParentPanel } from "~/lib/sideChatPane";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
@@ -2534,6 +2530,7 @@ export default function ChatView(props: ChatViewProps) {
       : hasActiveSubagents
         ? ("running" as const)
         : null;
+  const answersToAssistant = useTemAssistente(subagentsOwnerRef);
   const proactiveSubagents =
     isServerThread && !embedded
       ? deriveProactiveSubagentsKey({
@@ -2967,6 +2964,8 @@ export default function ChatView(props: ChatViewProps) {
     addFilesSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
+    addBotsSurfaceStable,
+    addComputerSurfaceStable,
     addSubagentsSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
@@ -3681,7 +3680,7 @@ export default function ChatView(props: ChatViewProps) {
   };
 
   const {
-    getModelDisabledReason: getSwitchDisabledReason,
+    getModelDisabledReason,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
@@ -3706,12 +3705,6 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
-  const deAssistente = useChatDeAssistente(activeThreadRef, activeThread?.projectId ?? null);
-  const motivoForaDosAssistentes = useMotivoForaDosAssistentes(providerStatuses);
-  const getModelDisabledReason = deAssistente
-    ? (instanceId: ProviderInstanceId, model: string) =>
-        motivoForaDosAssistentes(instanceId) ?? getSwitchDisabledReason(instanceId, model)
-    : getSwitchDisabledReason;
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -4549,13 +4542,6 @@ export default function ChatView(props: ChatViewProps) {
                     {isServerThread ? (
                       <JocaPermissionCard environmentId={environmentId} threadId={threadId} />
                     ) : null}
-                    {activeThreadRef ? (
-                      <AvisoDeLeituraNoChat
-                        threadRef={activeThreadRef}
-                        projectId={activeThread?.projectId ?? null}
-                        provider={activeProviderStatus}
-                      />
-                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
@@ -5065,7 +5051,10 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
+          onAddBots={isServerThread ? addBotsSurfaceStable : undefined}
+          onAddComputer={answersToAssistant ? addComputerSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+          chatRef={isServerThread ? activeThreadRef : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}

@@ -114,15 +114,12 @@ it("a deleting request is approved only this once, and confirmed before it is se
   );
 });
 
-it("a routine proposal shows its name, schedule, instructions and read-only promise", async () => {
+it("a routine proposal shows its name, schedule and instructions", async () => {
   servidorComAvisos();
   await using screen = await render(<PainelAvisos onAbrir={() => {}} />);
   await expect.element(screen.getByText("Create routine «Preços do site»?")).toBeVisible();
   await expect.element(screen.getByText("Every day at 09:00")).toBeVisible();
   await expect.element(screen.getByText("Avisa-me quando aparecer «esgotado».")).toBeVisible();
-  await expect
-    .element(screen.getByText("Only read. To send, delete, publish or pay, it asks you first."))
-    .toBeVisible();
 });
 
 it("a payment notice of another machine is read there", async () => {

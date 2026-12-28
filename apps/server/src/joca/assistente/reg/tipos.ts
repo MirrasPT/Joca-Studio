@@ -3,16 +3,12 @@
 import {
   IsoDateTime,
   JocaActionKind,
-  JocaChatAlways,
-  MessageId,
   ThreadId,
   TrimmedNonEmptyString,
-  type JocaActionRulesPatch,
   type JocaActivityHistory,
   type JocaActivityHistoryInput,
   type JocaLogEntry,
   type JocaRegError,
-  type JocaRulesSnapshot,
   type JocaSpendLimitsSetInput,
   type JocaSpendLimitsSnapshot,
 } from "@t3tools/contracts";
@@ -25,63 +21,13 @@ export type EntradaNova = Omit<JocaLogEntry, "id" | "at"> & { readonly at?: stri
 
 export interface PedidoAoTravao {
   readonly threadId: ThreadId;
-  readonly superficie: "t3" | "claude" | "fornecedor";
+  readonly superficie: "t3" | "claude";
   readonly ferramenta: string;
   readonly argumentos: unknown;
-  /** Where a terminal command runs, when the provider says. */
-  readonly pasta?: string;
-  /** The provider's name for this call, when it also says that the call ended. */
-  readonly chamada?: string;
-  /** The subagent that asks: it may go on after the turn of its chat has ended. */
-  readonly deSubagente?: string;
-  /** The tool's own server says it only reads. Nobody checked that it is so. */
-  readonly declaradaSoLeitura?: boolean;
-  /** No call of the chat made this: the chat is not told the answer, and any chat may use it. */
-  readonly deFundo?: true;
-}
-
-/** An action the owner must say yes to, in the words the notice shows. */
-export interface AcaoParaODono {
-  readonly tipo: "delete" | "publish";
-  readonly descricao: string;
-  /** The commits it is about and where they go: the «sim» is for these and no others. */
-  readonly versoes?: ReadonlyArray<string>;
-  /** The pushes it lets through Git's own hook, once each. */
-  readonly passes?: ReadonlyArray<PasseDeEnvio>;
-  /** Each branch it sends to, with its address: a newer request for the same ones takes its place. */
-  readonly envios?: ReadonlyArray<string>;
-}
-
-export type PasseDeEnvio = PasseDeUmaPasta | PasseDeUmaVersao;
-
-/** The command does not say its folder, but names the very commit it sends. */
-export interface PasseDeUmaVersao {
-  readonly repositorio: null;
-  /** The remote, as the command names it. */
-  readonly remoto: string;
-  readonly ref: string;
-  readonly versoes: readonly [string];
-}
-
-export interface PasseDeUmaPasta {
-  /** The repository's own folder. */
-  readonly repositorio: string;
-  /** The folder the command runs in: the push has to leave from there. */
-  readonly pasta: string;
-  /** The address it goes to, as Git gives it to the hook. */
-  readonly destino: string;
-  /** The branch or tag it changes there; `refs/tags/*` is every tag. */
-  readonly ref: string;
-  /** Only these commits; null when the command itself makes them. */
-  readonly versoes: ReadonlyArray<string> | null;
 }
 
 export type VereditoDoTravao =
-  /**
-   * `aprovada`: the owner said yes to this very call, or a routine only reads with it, so nothing
-   * else asks about it.
-   */
-  | { readonly _tag: "Permitir"; readonly aprovada?: true }
+  | { readonly _tag: "Permitir" }
   | { readonly _tag: "Bloquear"; readonly motivo: string }
   | { readonly _tag: "Pedir"; readonly motivo: string; readonly noticeId: string };
 
@@ -120,28 +66,12 @@ export const PedidoDeRegra = Schema.Struct({
   noticeId: TrimmedNonEmptyString,
   /** sha256 hex */
   chave: TrimmedNonEmptyString,
-  /** The key of the same call once the chat is a normal one again. */
-  tambem: Schema.optionalKey(TrimmedNonEmptyString),
   threadId: ThreadId,
+  /** "fornecedor" and every `tipo` but null come only in what 1.1.3 and before kept. */
   superficie: Schema.Literals(["t3", "claude", "fornecedor"]),
   ferramenta: Schema.String,
-  /** Null: it only reaches something, in a chat whose assistant is not known. */
   tipo: Schema.NullOr(JocaActionKind),
   descricao: Schema.String.check(Schema.isMaxLength(300)),
-  envios: Schema.optionalKey(Schema.Array(Schema.String)),
-  deFundo: Schema.optionalKey(Schema.Literal(true)),
-  /** What «always in this chat» would cover of it. */
-  noChat: Schema.optionalKey(JocaChatAlways),
-  /** Asked about in YOLO mode too: it may be a payment. */
-  pedeEmYolo: Schema.optionalKey(Schema.Boolean),
-  /** Not a call: whether what someone else wrote to a chat in YOLO mode counts, and who waits for it. */
-  ordem: Schema.optionalKey(
-    Schema.Struct({
-      messageId: MessageId,
-      threadId: ThreadId,
-      esperam: Schema.Array(ThreadId),
-    }),
-  ),
   estado: Schema.Literals(["aberto", "aprovado", "usado", "recusado", "expirou"]),
   criadoEm: IsoDateTime,
   expiraEm: IsoDateTime,
@@ -172,30 +102,15 @@ export class JocaRegisto extends Context.Service<
 export class JocaRegras extends Context.Service<
   JocaRegras,
   {
-    readonly ler: Effect.Effect<JocaRulesSnapshot>;
-    readonly atualizar: (
-      patch: JocaActionRulesPatch,
-    ) => Effect.Effect<JocaRulesSnapshot, JocaRegError>;
     /** Never fails. */
     readonly decidir: (pedido: PedidoAoTravao) => Effect.Effect<VereditoDoTravao>;
-    /**
-     * Asks the owner whatever the rules say, in any thread: the GitHub rule. A kind the owner
-     * blocked stays blocked. Never fails.
-     */
-    readonly pedirAoDono: (
-      pedido: PedidoAoTravao,
-      acao: AcaoParaODono,
-    ) => Effect.Effect<VereditoDoTravao>;
-    readonly observar: (pedido: PedidoAoTravao, resultado: unknown) => Effect.Effect<void>;
     readonly decidirPedido: (input: {
       readonly requestId: string;
       readonly decision: "approve" | "decline";
-      /** Approved for good in that chat, when the request says what that covers. */
-      readonly sempreNoChat?: boolean;
     }) => Effect.Effect<void, JocaRegError>;
     readonly expirarPedido: (requestId: string) => Effect.Effect<void>;
-    /** Pay and buy are never "allow". */
-    readonly regraPara: (tipo: JocaActionKind) => Effect.Effect<"allow" | "ask" | "block">;
+    /** Closes, without an answer, what an older version asked about anything but the vault. */
+    readonly fecharAntigos: Effect.Effect<void>;
     /** Expires requests and one-time licences (24 h). */
     readonly varrer: Effect.Effect<void>;
   }

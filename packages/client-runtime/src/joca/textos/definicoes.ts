@@ -31,9 +31,6 @@ export const texts: JocaTexts = {
       "O cofre é a única máquina que guarda as tuas palavras-passe e cartões de pagamento. Os cartões são os que um assistente pode usar para pagar, sempre com a tua aprovação num aparelho desta lista. Aqui também defines quanto o assistente pode gastar com cada cartão. As outras máquinas pedem ao cofre pela ligação e nunca guardam uma cópia.",
     "How much the assistant talks to you without being asked: when a worker finishes or gets stuck, when a routine finds something, and how many times per hour at most.":
       "Quanto o assistente fala contigo sem lhe pedires: quando um trabalhador acaba ou fica preso, quando uma rotina encontra algo, e quantas vezes por hora no máximo.",
-    "What are the assistant’s rules?": "O que são as regras do assistente?",
-    "What the assistant may do on its own and what needs your approval first. How much it may spend with each card is set in Passwords and cards.":
-      "O que o assistente pode fazer sozinho e o que precisa primeiro da tua aprovação. Quanto pode gastar com cada cartão define-se em Palavras-passe e cartões.",
     "What are the assistant’s notices?": "O que são os avisos do assistente?",
     "The notices the assistant leaves you and the log of what it did. Here you choose the hours when it stays quiet and the model that decides if something deserves a notice, and open the full list. Routines are now scheduled tasks.":
       "Os avisos que o assistente te deixa e o registo do que fez. Aqui escolhes as horas em que fica calado e o modelo que decide se algo merece um aviso, e abres a lista completa. As rotinas são agora tarefas agendadas.",

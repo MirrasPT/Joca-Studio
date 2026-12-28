@@ -47,7 +47,6 @@ const offered = (
     runtimeMode: "approval-required",
     interactionMode: "default",
     canHandOff: true,
-    ofAssistant: false,
     now: NOW,
     ...input,
   }).map(
@@ -85,12 +84,6 @@ describe("the models offered to go on with", () => {
         ]),
       ]),
     ).toEqual(["back: gpt"]);
-  });
-
-  it("goes on with only what an assistant can use in an assistant's chat", () => {
-    const other = account("other", "acpRegistry", ["any"]);
-    expect(offered([claude, codex, other])).toEqual(["codex: gpt", "other: any"]);
-    expect(offered([claude, codex, other], { ofAssistant: true })).toEqual(["codex: gpt"]);
   });
 
   it("never offers one that would be allowed more than the chat was", () => {

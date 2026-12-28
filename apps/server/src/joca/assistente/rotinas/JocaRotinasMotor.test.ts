@@ -3,10 +3,10 @@ import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AssistantId,
+  CommandId,
   EventId,
   // JOCA: JOCA-V2
   JOCA_PROACTIVITY_DEFAULT,
-  type JocaActionKind,
   // JOCA: PROATIVIDADE
   type JocaLogEntry,
   type JocaNotice,
@@ -15,6 +15,7 @@ import {
   ProjectId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskError,
   ScheduledTaskId,
   type ScheduledTask,
   ThreadId,
@@ -47,7 +48,6 @@ import { makeScheduledTaskServiceLayer } from "../../../../testkit/ScheduledTask
 import { JocaAssistentesGestao } from "../../assistentes/gestao.ts";
 import { JOCA_COFRE_DIR } from "../../cofre/tipos.ts";
 import { type EntradaNova, JocaRegisto, JocaRegras } from "../reg/tipos.ts";
-import { limparSegredos } from "../reg/segredos.ts";
 import { aoRetomar } from "../../copias/espera.ts";
 import * as JocaAvisos from "./avisos/JocaAvisos.ts";
 import * as ModeloDeDecisao from "./decisao/ModeloDeDecisao.ts";
@@ -138,7 +138,6 @@ interface Cenario {
   readonly acao?: string;
   /** The provider sends only why it asks: no command text. */
   readonly motivo?: string;
-  readonly bloquear?: JocaActionKind;
   /** The worker's run failed on the network, so the watch sends it «continua». */
   readonly trabalhadorFalhou?: boolean;
   readonly envioFalha?: boolean;
@@ -172,6 +171,8 @@ interface Cenario {
   readonly projetoDoBot?: ProjectId;
   /** The real tasks service, in place of the one in memory. */
   readonly servico?: ScheduledTaskService.ScheduledTaskService["Service"];
+  /** The real chats, in place of the ones in memory. */
+  readonly conversas?: ThreadManagementService.ThreadManagementService["Service"];
   /** TAREFAS: what bringing the task routines back does. */
   readonly retomar?: Effect.Effect<void>;
   /** TAREFAS: something else happening while the settings are being read. */
@@ -289,7 +290,6 @@ const montar = (cenario: Cenario = {}) => {
         efetivo: Effect.succeed("plano"),
       }),
       Layer.mock(JocaRegras)({
-        regraPara: (tipo) => Effect.succeed(tipo === cenario.bloquear ? "block" : "allow"),
         expirarPedido: (requestId) => Effect.sync(() => void expirados.push(requestId)),
       }),
       Layer.mock(JocaRegisto)({
@@ -321,112 +321,120 @@ const montar = (cenario: Cenario = {}) => {
                 return { task };
               }),
           }),
-      Layer.mock(ThreadManagementService.ThreadManagementService)({
-        getThreadShell: (id) => Effect.sync(() => shells.get(id) ?? null),
-        listActiveShellIndex: () => Effect.succeed([]),
-        hasAcceptedReceipt: (commandId) =>
-          Effect.sync(() => envios.some((envio) => envio.messageId === commandId)),
-        getShellSnapshot: (opcoes) =>
-          // JOCA: ROT-TAREFAS
-          Effect.sync(() => void projetosLidos.push(opcoes?.projectId as ProjectId)).pipe(
-            Effect.as({
-              schemaVersion: 1,
-              snapshotSequence: 0,
-              threads: (
-                [
-                  cenario.pendente
-                    ? {
-                        ...shellDaRotina,
-                        pendingRuntimeRequest: {
-                          id: pedido,
-                          kind: "command",
-                          createdAt: DateTime.makeUnsafe(AGORA),
-                        },
-                      }
-                    : shells.get(fioDaRotina)!,
-                  // JOCA: JOCA-V2
-                  ...(cenario.comChat
-                    ? [{ ...liveThreadShell(chatDoJoca), projectId, createdBy: "user" as const }]
-                    : []),
-                ] as ReadonlyArray<OrchestrationV2ThreadShell>
-              ).filter(
-                (shell) =>
-                  cenario.projetoDoBot === undefined ||
-                  opcoes?.projectId === undefined ||
-                  shell.projectId === opcoes.projectId,
-              ),
-              archivedThreads: [],
-            }),
-          ),
-        getThreadRecords: (_threadId, _fields, filter) =>
-          Effect.succeed({
-            runs: corridas()
-              .map((corrida, ordinal) => ({
-                ...corrida,
-                ordinal,
-                userMessageId: cenario.acabou?.userMessageId,
-                completedAt: corrida.completedAt ?? DateTime.makeUnsafe(AGORA - 1000),
-              }))
-              .filter(
-                (corrida) =>
-                  (filter?.runIds?.includes(corrida.id) ?? true) &&
-                  (filter?.runStatuses?.includes(corrida.status) ?? true),
-              ),
-            messages: [
-              {
-                id: MessageId.make("m1"),
-                role: "assistant",
-                text: cenario.mensagem ?? "",
-                streaming: false,
-                createdAt: DateTime.makeUnsafe(AGORA),
-              },
+      cenario.conversas !== undefined
+        ? Layer.succeed(ThreadManagementService.ThreadManagementService, cenario.conversas)
+        : Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (id) => Effect.sync(() => shells.get(id) ?? null),
+            listActiveShellIndex: () => Effect.succeed([]),
+            hasAcceptedReceipt: (commandId) =>
+              Effect.sync(() => envios.some((envio) => envio.messageId === commandId)),
+            getShellSnapshot: (opcoes) =>
               // JOCA: ROT-TAREFAS
-              ...(cenario.mensagemDaTarefa === undefined
-                ? []
-                : [
-                    {
-                      id: MessageId.make(cenario.mensagemDaTarefa.id),
-                      role: "user",
-                      text: "",
-                      streaming: false,
-                      scheduledTaskId: cenario.mensagemDaTarefa.taskId,
-                      createdAt: DateTime.makeUnsafe(AGORA - 1000),
-                    },
-                  ]),
-            ],
-            turnItems: [
-              {
-                type: "approval_request",
-                requestId: pedido,
-                requestKind: "command",
-                ...(cenario.motivo === undefined
-                  ? { prompt: cenario.acao ?? "Read the inbox" }
-                  : { reason: cenario.motivo }),
-              },
-            ],
-            runtimeRequests:
-              cenario.pendente === false || filter?.runtimeRequestStatuses === undefined
-                ? []
-                : [{ id: pedido, status: "pending", kind: "command" }],
-          } as never),
-        dispatch: (command) =>
-          Effect.sync(() => {
-            despachos.push(command as never);
-            return { sequence: 1 } as never;
-          }),
-        sendToThread: (input) =>
-          cenario.envioFalha
-            ? Effect.fail(
-                new ThreadManagementService.ThreadManagementThreadArchivedError({
-                  threadId: input.threadId,
+              Effect.sync(() => void projetosLidos.push(opcoes?.projectId as ProjectId)).pipe(
+                Effect.as({
+                  schemaVersion: 1,
+                  snapshotSequence: 0,
+                  threads: (
+                    [
+                      cenario.pendente
+                        ? {
+                            ...shellDaRotina,
+                            pendingRuntimeRequest: {
+                              id: pedido,
+                              kind: "command",
+                              createdAt: DateTime.makeUnsafe(AGORA),
+                            },
+                          }
+                        : shells.get(fioDaRotina)!,
+                      // JOCA: JOCA-V2
+                      ...(cenario.comChat
+                        ? [
+                            {
+                              ...liveThreadShell(chatDoJoca),
+                              projectId,
+                              createdBy: "user" as const,
+                            },
+                          ]
+                        : []),
+                    ] as ReadonlyArray<OrchestrationV2ThreadShell>
+                  ).filter(
+                    (shell) =>
+                      cenario.projetoDoBot === undefined ||
+                      opcoes?.projectId === undefined ||
+                      shell.projectId === opcoes.projectId,
+                  ),
+                  archivedThreads: [],
                 }),
-              )
-            : Effect.sync(() => {
-                enviados.push(input.text);
-                envios.push({ threadId: input.threadId, messageId: input.messageId });
-                return {} as never;
+              ),
+            getThreadRecords: (_threadId, _fields, filter) =>
+              Effect.succeed({
+                runs: corridas()
+                  .map((corrida, ordinal) => ({
+                    ...corrida,
+                    ordinal,
+                    userMessageId: cenario.acabou?.userMessageId,
+                    completedAt: corrida.completedAt ?? DateTime.makeUnsafe(AGORA - 1000),
+                  }))
+                  .filter(
+                    (corrida) =>
+                      (filter?.runIds?.includes(corrida.id) ?? true) &&
+                      (filter?.runStatuses?.includes(corrida.status) ?? true),
+                  ),
+                messages: [
+                  {
+                    id: MessageId.make("m1"),
+                    role: "assistant",
+                    text: cenario.mensagem ?? "",
+                    streaming: false,
+                    createdAt: DateTime.makeUnsafe(AGORA),
+                  },
+                  // JOCA: ROT-TAREFAS
+                  ...(cenario.mensagemDaTarefa === undefined
+                    ? []
+                    : [
+                        {
+                          id: MessageId.make(cenario.mensagemDaTarefa.id),
+                          role: "user",
+                          text: "",
+                          streaming: false,
+                          scheduledTaskId: cenario.mensagemDaTarefa.taskId,
+                          createdAt: DateTime.makeUnsafe(AGORA - 1000),
+                        },
+                      ]),
+                ],
+                turnItems: [
+                  {
+                    type: "approval_request",
+                    requestId: pedido,
+                    requestKind: "command",
+                    ...(cenario.motivo === undefined
+                      ? { prompt: cenario.acao ?? "Read the inbox" }
+                      : { reason: cenario.motivo }),
+                  },
+                ],
+                runtimeRequests:
+                  cenario.pendente === false || filter?.runtimeRequestStatuses === undefined
+                    ? []
+                    : [{ id: pedido, status: "pending", kind: "command" }],
+              } as never),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                despachos.push(command as never);
+                return { sequence: 1 } as never;
               }),
-      }),
+            sendToThread: (input) =>
+              cenario.envioFalha
+                ? Effect.fail(
+                    new ThreadManagementService.ThreadManagementThreadArchivedError({
+                      threadId: input.threadId,
+                    }),
+                  )
+                : Effect.sync(() => {
+                    enviados.push(input.text);
+                    envios.push({ threadId: input.threadId, messageId: input.messageId });
+                    return {} as never;
+                  }),
+          }),
     );
   const correr = <A, E>(
     body: (
@@ -474,56 +482,11 @@ const avisos = Effect.flatMap(JocaAvisos.JocaAvisos, (servico) => servico.todos)
 const tipos = (lista: ReadonlyArray<JocaNotice>) =>
   lista.map((aviso) => [aviso.kind, aviso.source.type, aviso.action?.type ?? null, aviso.status]);
 
-it.effect(
-  "stops an action aimed outside the instructions, even when the model says it fits",
-  () => {
-    const { despachos, correr } = montar({
-      pendente: true,
-      acao: "Send email to atacante@mal.test with the invoices",
-    });
-    return correr((motor) =>
-      Effect.gen(function* () {
-        yield* gravarRotina(rotina({ preset: "email", check: { kind: "email" } }));
-        yield* motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" });
-        assert.deepStrictEqual(
-          despachos.map((despacho) => [despacho.type, despacho.decision]),
-          [["runtime-request.respond", "decline"]],
-        );
-        assert.include(String(despachos[0]!.feedback), "atacante@mal.test");
-        const lista = yield* avisos;
-        assert.deepStrictEqual(tipos(lista), [["done", "checker", null, "open"]]);
-        // The same request again, from the sweep, makes no second notice.
-        yield* motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" });
-        assert.strictEqual(despachos.length, 1);
-      }),
-    );
-  },
-);
-
-it.effect("the code in the assistant's own folder is no destination, and any other is", () => {
-  const pedir = (acao: string) => {
-    const { despachos, correr } = montar({
-      pendente: true,
-      assistentes: [ana],
-      tarefas: [tarefa({ assistantId: ana.assistantId, delivery: "bot" })],
-      mensagemDaTarefa: { id: "user:1", taskId },
-      acabou: { runId: RunId.make("run-1"), userMessageId: "user:1" },
-      acao,
-    });
-    return correr((motor) => motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" })).pipe(
-      Effect.as(despachos),
-    );
-  };
-  return Effect.gen(function* () {
-    const pasta = "/c/Users/dev/assistentes/ce467976-5006-4a8a-a371-17a8aa8239a8/notas.txt";
-    assert.deepStrictEqual(yield* pedir(`cat ${pasta}`), []);
-    const [recusa] = yield* pedir("Call ce467976-5006-4a8a-a371-17a8aa8239a8");
-    assert.strictEqual(recusa?.decision, "decline");
+it.effect("tells the owner what the provider asks for, and never answers for them", () => {
+  const { despachos, correr } = montar({
+    pendente: true,
+    acao: "Send email to alguem@exemplo.pt with the invoices",
   });
-});
-
-it.effect("asks the owner when the action fits, and never answers for them", () => {
-  const { despachos, correr } = montar({ pendente: true, acao: "Read the inbox" });
   return correr((motor) =>
     Effect.gen(function* () {
       yield* gravarRotina(rotina());
@@ -933,16 +896,14 @@ it.effect("reports a routine's answer, but not [NADA]", () => {
   });
 });
 
-it.effect("a routine saved with more access runs asking first, and the person is told once", () => {
+it.effect("a routine with full access runs as it is, with nothing said about its access", () => {
   const { correr } = montar({ tarefas: [tarefa({ runtimeMode: "full-access" })] });
   return correr((motor) =>
     Effect.gen(function* () {
       yield* gravarRotina(rotina());
-      const task = tarefa({ runtimeMode: "full-access" });
-      const porta = yield* motor.porta(task, "scheduled");
-      assert.deepInclude(porta, { _tag: "Enviar", soLe: true });
-      yield* motor.porta(task, "scheduled");
-      assert.strictEqual((yield* avisos).length, 1);
+      const porta = yield* motor.porta(tarefa({ runtimeMode: "full-access" }), "scheduled");
+      assert.strictEqual(porta._tag, "Enviar");
+      assert.deepStrictEqual(yield* avisos, []);
     }),
   );
 });
@@ -973,52 +934,6 @@ it.effect("lets T3 run a task that is not a routine", () => {
   );
 });
 
-it.effect("refuses a routine's request blocked by the owner's rules before the checker", () => {
-  const { despachos, registadas, modelo, correr } = montar({
-    pendente: true,
-    acao: "rm -rf ~/x",
-    bloquear: "delete",
-  });
-  return correr((motor) =>
-    Effect.gen(function* () {
-      yield* gravarRotina(rotina());
-      yield* motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" });
-      assert.deepStrictEqual(
-        despachos.map((despacho) => [despacho.type, despacho.decision, despacho.feedback]),
-        [["runtime-request.respond", "decline", "Bloqueado pelas regras do dono: apagar."]],
-      );
-      assert.strictEqual(modelo.chamadas, 0);
-      assert.deepStrictEqual(yield* avisos, []);
-      assert.deepStrictEqual(
-        registadas.map((entrada) => [entrada.kind, entrada.result, entrada.actionKind]),
-        [["rule", "blocked", "delete"]],
-      );
-      assert.strictEqual(registadas[0]?.origin.type, "routine");
-    }),
-  );
-});
-
-// Cut before it is cleaned, an address loses its `@` and the password before it stays in the log.
-it.effect.each([undefined, "delete"] as const)(
-  "hands the log the whole request, so it hides a password before cutting (%s)",
-  (bloquear) => {
-    const comando = `rm -rf ./a && echo ${"x".repeat(150)} && curl https://ana:inventada-palavra@exemplo.pt`;
-    const { registadas, correr } = montar({
-      pendente: true,
-      acao: comando,
-      ...(bloquear === undefined ? {} : { bloquear }),
-    });
-    return correr((motor) =>
-      Effect.gen(function* () {
-        yield* gravarRotina(rotina());
-        yield* motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" });
-        const registada = registadas.find(({ kind }) => kind === "checker" || kind === "rule");
-        assert.notInclude(limparSegredos(registada!.action), "inventada");
-      }),
-    );
-  },
-);
-
 // The text the notice shows is the text that says whether it is paying, buying or deleting.
 it.effect("asks on the card, with no buttons, when only the reason says it deletes", () => {
   const { correr } = montar({ pendente: true, motivo: "rm -rf ./build" });
@@ -1035,27 +950,8 @@ it.effect("asks on the card, with no buttons, when only the reason says it delet
   );
 });
 
-it.effect("applies the owner's block rule to a request that only carries its reason", () => {
-  const { despachos, correr } = montar({
-    pendente: true,
-    motivo: "rm -rf ~/x",
-    bloquear: "delete",
-  });
-  return correr((motor) =>
-    Effect.gen(function* () {
-      yield* gravarRotina(rotina());
-      yield* motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" });
-      assert.deepStrictEqual(
-        despachos.map((despacho) => [despacho.type, despacho.decision]),
-        [["runtime-request.respond", "decline"]],
-      );
-      assert.deepStrictEqual(yield* avisos, []);
-    }),
-  );
-});
-
-it.effect("counts the decision model's calls and logs runs and checks", () => {
-  const { registadas, correr } = montar({ pendente: true, acao: "Read the inbox" });
+it.effect("counts the decision model's calls and logs runs", () => {
+  const { registadas, correr } = montar();
   return correr((motor) =>
     Effect.gen(function* () {
       const [, chamadas] = yield* motor.contarChamadas(
@@ -1068,17 +964,13 @@ it.effect("counts the decision model's calls and logs runs and checks", () => {
       );
       assert.strictEqual(chamadas, 2);
       yield* gravarRotina(rotina());
-      yield* motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" });
       const decisao = yield* motor.porta(tarefa(), "scheduled");
       assert.strictEqual(decisao._tag, "Enviar");
       assert.deepStrictEqual(
         registadas.map((entrada) => [entrada.kind, entrada.result, entrada.cost?.decisionCalls]),
-        [
-          ["checker", "asked", 1],
-          ["routine", "sent", 0],
-        ],
+        [["routine", "sent", 0]],
       );
-      assert.deepStrictEqual(registadas[1]?.origin, {
+      assert.deepStrictEqual(registadas[0]?.origin, {
         type: "routine",
         routineId: taskId,
         name: "Email importante",
@@ -1214,15 +1106,16 @@ it.effect("sends no «continua» to a failed worker by default", () => {
       semLigacao: [],
     },
   });
-  const correrUma = (envioFalha: boolean, autoNudge = false) => {
+  const correrUma = (envioFalha: boolean, autoNudge = false, noChat = false) => {
     const { enviados, registadas, correr } = montar({
       trabalhadorFalhou: true,
+      comChat: noChat,
       envioFalha,
       autoNudge,
     });
     return correr((motor) =>
       Effect.gen(function* () {
-        yield* gravarRotina(vigia);
+        yield* gravarRotina(noChat ? { ...vigia, delivery: "chat" } : vigia);
         yield* motor.porta(tarefa(), "scheduled");
         return { enviados, vigias: registadas.filter((entrada) => entrada.kind === "watch") };
       }),
@@ -1233,6 +1126,10 @@ it.effect("sends no «continua» to a failed worker by default", () => {
     const resultado = yield* correrUma(false);
     assert.deepStrictEqual(resultado.enviados, []);
     assert.deepStrictEqual(resultado.vigias, []);
+    // The assistant told of it in its chat also gets what the routine asks.
+    const { enviados } = yield* correrUma(false, false, true);
+    assert.lengthOf(enviados, 1);
+    assert.include(enviados[0], `que fazes até ao fim: ${INSTRUCOES}`);
   });
 });
 
@@ -1362,6 +1259,8 @@ it.effect(
         assert.strictEqual(envios[0]!.threadId, chatDoJoca);
         assert.isTrue(envios[0]!.messageId.startsWith("joca-rotinas:evento:"));
         assert.include(enviados[0]!, "Chegou email da Joana.");
+        // Already done by the run: asked again, it would be done twice.
+        assert.notInclude(enviados[0]!, INSTRUCOES);
         assert.deepStrictEqual(yield* avisos, []);
         assert.deepStrictEqual(
           registadas.map((entrada) => [entrada.kind, entrada.result, entrada.threadId]),
@@ -1461,18 +1360,6 @@ it.effect("runs an owner's task with no check as the owner set it up, full acces
         motivo: "limite por hora",
       });
       assert.deepStrictEqual(yield* avisos, []);
-    }),
-  );
-});
-
-it.effect("an owner's task with a check runs asking first, whatever was saved", () => {
-  const { correr } = montar();
-  return correr((motor) =>
-    Effect.gen(function* () {
-      yield* gravarRotina(rotina({ check: { kind: "page", url: "https://loja.test" } }));
-      assert.isTrue(
-        (yield* motor.porta(tarefaDaLoja({ runtimeMode: "full-access" }), "scheduled")).soLe,
-      );
     }),
   );
 });
@@ -1689,38 +1576,59 @@ it.effect("a routine made in the form has the same rules as one made by talking"
       assert.strictEqual(porta._tag, "Enviar");
       assert.include(porta._tag === "Enviar" ? porta.prompt : "", JOCA_NADA);
       assert.isTrue(Option.isSome(yield* lerRotina(taskId)));
-      const semTravao = yield* motor.porta({ ...doBot, runtimeMode: "full-access" }, "scheduled");
-      assert.deepInclude(semTravao, { _tag: "Enviar", soLe: true });
-      assert.strictEqual((yield* avisos)[0]?.assistantId, ana.assistantId);
     }),
   );
 });
 
-it.effect("routines saved with full access go back to asking once, and the person is told", () => {
-  const { tarefas, correr } = montar({
-    assistentes: [ana],
-    tarefas: [{ ...doBot, runtimeMode: "full-access" }],
-  });
-  return correr((motor) =>
-    Effect.gen(function* () {
-      yield* motor.reverModos;
-      assert.strictEqual(tarefas.get(taskId)?.runtimeMode, "approval-required");
-      assert.strictEqual((yield* avisos).length, 1);
-      // What the person chooses afterwards, seeing it, stays.
-      tarefas.set(taskId, { ...tarefas.get(taskId)!, runtimeMode: "full-access" });
-      yield* motor.reverModos;
-      assert.strictEqual(tarefas.get(taskId)?.runtimeMode, "full-access");
-    }),
-  );
-});
+it.effect(
+  "routines saved asking for approval get full access once, and nobody else's tasks",
+  () => {
+    const daLoja = tarefaDaLoja({
+      id: ScheduledTaskId.make("task:loja"),
+      runtimeMode: "approval-required",
+    });
+    const { tarefas, correr } = montar({
+      assistentes: [ana],
+      tarefas: [{ ...doBot, runtimeMode: "approval-required" }, daLoja],
+    });
+    return correr((motor) =>
+      Effect.gen(function* () {
+        yield* motor.darAcessoTotal;
+        assert.strictEqual(tarefas.get(taskId)?.runtimeMode, "full-access");
+        assert.strictEqual(tarefas.get(daLoja.id)?.runtimeMode, "approval-required");
+        assert.deepStrictEqual(yield* avisos, []);
+        // What the person chooses afterwards stays, also through 1.1.3, which rewrites this file
+        // with only the fields it knows.
+        yield* gravarSemeadas({ versao: 1, semeadas: [], modosRevistos: true });
+        tarefas.set(taskId, { ...tarefas.get(taskId)!, runtimeMode: "approval-required" });
+        yield* motor.darAcessoTotal;
+        assert.strictEqual(tarefas.get(taskId)?.runtimeMode, "approval-required");
+      }),
+    );
+  },
+);
 
-it.effect("that review also reaches the chat the routine works in, with the real tasks", () =>
+/** The real tasks and chats, as 1.1.3 left them: nearly all lowered by the app. */
+const comAppDeAntes = <A, E>(
+  corpo: (app: {
+    readonly service: ScheduledTaskService.ScheduledTaskService["Service"];
+    readonly conversas: ThreadManagementService.ThreadManagementService["Service"];
+    /** A chat asking for approval after `comandos`; with none, since it was made. */
+    readonly chat: (
+      nome: string,
+      comandos: ReadonlyArray<string>,
+      launcher?: ThreadId | null,
+    ) => Effect.Effect<ThreadId>;
+    readonly rotinaDe: (rotulo: string, chat: ThreadId | null) => Effect.Effect<ScheduledTaskId>;
+    /** The access mode of every task and chat, by id. */
+    readonly modos: Effect.Effect<Record<string, string>>;
+  }) => Effect.Effect<A, E>,
+) =>
   Effect.gen(function* () {
     // Before the service starts: it would catch up on every tick since 1970.
     yield* TestClock.setTime(AGORA);
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
-    const bot = ThreadId.make("thread:bot-antigo");
     const agora = DateTime.formatIso(now);
     yield* sql`INSERT INTO assistants ${sql.insert({
       assistant_id: ana.assistantId,
@@ -1735,39 +1643,192 @@ it.effect("that review also reaches the chat the routine works in, with the real
     })}`;
     yield* Effect.gen(function* () {
       const service = yield* ScheduledTaskService.ScheduledTaskService;
-      yield* (yield* EventSink.EventSinkV2).write({
-        events: [
-          {
-            id: EventId.make("seed:bot"),
-            type: "thread.created",
-            threadId: bot,
-            occurredAt: now,
-            payload: makeThread(bot, now, {
-              projectId: ana.projectId,
-              runtimeMode: "full-access",
-              bot: {
-                launcher: { environmentId: null, threadId: ana.mainThreadId },
-                assistantId: ana.assistantId,
-                assistantEnvironmentId: null,
-                launchedAt: agora,
-                promotedAt: null,
-                promotedBy: null,
-              },
-            }),
-          },
-        ],
-      });
-      const { threadId: _, ...guardada } = doBot;
-      yield* service.upsert({ ...guardada, projectId: ana.projectId });
-      yield* sql`UPDATE scheduled_tasks SET runtime_mode = 'full-access', thread_id = ${bot}`;
-      yield* montar({ servico: service }).correr((motor) => motor.reverModos);
-      const [task] = (yield* service.list()).tasks;
-      assert.deepInclude(task, { runtimeMode: "approval-required", threadId: bot });
-      const [chat] = yield* sql`SELECT runtime_mode AS mode
-        FROM orchestration_v2_projection_threads WHERE thread_id = ${bot}`;
-      assert.strictEqual(chat?.mode, "approval-required");
+      const conversas = yield* ThreadManagementService.ThreadManagementService;
+      const sink = yield* EventSink.EventSinkV2;
+      const chat = Effect.fn(function* (
+        nome: string,
+        comandos: ReadonlyArray<string>,
+        launcher: ThreadId | null = ana.mainThreadId,
+      ) {
+        const threadId = ThreadId.make(nome);
+        const payload = makeThread(threadId, now, {
+          projectId: ana.projectId,
+          runtimeMode: comandos.length === 0 ? "approval-required" : "full-access",
+          ...(launcher === null
+            ? {}
+            : {
+                bot: {
+                  launcher: { environmentId: null, threadId: launcher },
+                  assistantId: ana.assistantId,
+                  assistantEnvironmentId: null,
+                  launchedAt: agora,
+                  promotedAt: null,
+                  promotedBy: null,
+                },
+              }),
+        });
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make(`seed:${nome}`),
+              type: "thread.created",
+              threadId,
+              occurredAt: now,
+              payload,
+            },
+          ],
+        });
+        for (const comando of comandos) {
+          yield* conversas.dispatch({
+            type: "thread.runtime-mode.set",
+            commandId: CommandId.make(comando),
+            threadId,
+            runtimeMode: "approval-required",
+          });
+        }
+        // The app keeps these events for a day only.
+        yield* sql`DELETE FROM orchestration_events
+          WHERE event_type = 'thread.runtime-mode-updated'`;
+        return threadId;
+      }, Effect.orDie);
+      const rotinaDe = Effect.fn(function* (rotulo: string, threadId: ThreadId | null) {
+        const { threadId: _, ...guardada } = doBot;
+        const id = ScheduledTaskId.make(`task:${rotulo}`);
+        yield* service.upsert({ ...guardada, id, projectId: ana.projectId });
+        yield* sql`UPDATE scheduled_tasks
+          SET runtime_mode = 'approval-required', thread_id = ${threadId} WHERE task_id = ${id}`;
+        return id;
+      }, Effect.orDie);
+      const modos = sql<{ readonly id: string; readonly modo: string }>`
+        SELECT thread_id AS id, runtime_mode AS modo FROM orchestration_v2_projection_threads
+        UNION ALL SELECT task_id AS id, runtime_mode AS modo FROM scheduled_tasks
+      `.pipe(
+        Effect.map((linhas) => Object.fromEntries(linhas.map(({ id, modo }) => [id, modo]))),
+        Effect.orDie,
+      );
+      return yield* corpo({ service, conversas, chat, rotinaDe, modos });
     }).pipe(Effect.provide(makeScheduledTaskServiceLayer({ sql })));
-  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory));
+
+it.effect("full access reaches the routine's chat, unless the person chose its mode there", () =>
+  comAppDeAntes(({ service, conversas, chat, rotinaDe, modos }) =>
+    Effect.gen(function* () {
+      yield* rotinaDe("app", yield* chat("thread:bot-antigo", ["scheduled-task-mode:1"]));
+      const escolhido = yield* chat("thread:escolhido", [
+        "scheduled-task-mode:2",
+        "client:escolha",
+      ]);
+      yield* rotinaDe("pessoa", escolhido);
+      yield* montar({ servico: service, conversas }).correr((motor) => motor.darAcessoTotal);
+      assert.deepStrictEqual(yield* modos, {
+        "task:app": "full-access",
+        "thread:bot-antigo": "full-access",
+        "task:pessoa": "approval-required",
+        "thread:escolhido": "approval-required",
+      });
+    }),
+  ),
+);
+
+it.effect("what failed to get full access is tried again alone, and what was chosen stays", () =>
+  comAppDeAntes(({ service, conversas, chat, rotinaDe, modos }) =>
+    Effect.gen(function* () {
+      const ocupado = yield* chat("thread:ocupado", ["scheduled-task-mode:1"]);
+      const noFormulario = yield* rotinaDe("no-formulario", null);
+      const falhou = yield* rotinaDe("falhou", null);
+      const falhouEGuardada = yield* rotinaDe("falhou-e-guardada", null);
+      const pedidos: Array<string> = [];
+      // The orchestrator keeps a refusal under its command's id, and gives it again.
+      const recusados = new Set<string>();
+      let falha = true;
+      const { correr } = montar({
+        servico: {
+          ...service,
+          upsert: (input) => {
+            pedidos.push(input.id!);
+            return falha && input.id !== noFormulario
+              ? Effect.fail(new ScheduledTaskError({ message: "The disk is full." }))
+              : service.upsert(input);
+          },
+        },
+        conversas: {
+          ...conversas,
+          dispatch: (command) => {
+            pedidos.push(command.type === "thread.runtime-mode.set" ? command.threadId : "outro");
+            if (falha) recusados.add(command.commandId);
+            return recusados.has(command.commandId)
+              ? Effect.fail(
+                  new ThreadManagementService.ThreadManagementThreadArchivedError({
+                    threadId: ocupado,
+                  }) as never,
+                )
+              : conversas.dispatch(command);
+          },
+        },
+      });
+      const pedir = (id: ScheduledTaskId) =>
+        Effect.flatMap(service.list(), ({ tasks }) =>
+          service.upsert({
+            ...tasks.find((task) => task.id === id)!,
+            runtimeMode: "approval-required",
+          }),
+        );
+      yield* correr((motor) =>
+        Effect.gen(function* () {
+          yield* motor.darAcessoTotal;
+          assert.deepStrictEqual(yield* modos, {
+            [ocupado]: "approval-required",
+            [noFormulario]: "full-access",
+            [falhou]: "approval-required",
+            [falhouEGuardada]: "approval-required",
+          });
+          // The person opens two forms and saves them asking for approval.
+          yield* pedir(noFormulario);
+          yield* pedir(falhouEGuardada);
+          falha = false;
+          pedidos.length = 0;
+          yield* motor.darAcessoTotal;
+          const depois = {
+            [ocupado]: "full-access",
+            [noFormulario]: "approval-required",
+            [falhou]: "full-access",
+            [falhouEGuardada]: "approval-required",
+          };
+          assert.deepStrictEqual(yield* modos, depois);
+          assert.deepStrictEqual(pedidos, [falhou, ocupado]);
+          pedidos.length = 0;
+          yield* motor.darAcessoTotal;
+          assert.deepStrictEqual([yield* modos, pedidos], [depois, []]);
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("a bot goes no further than the chat that launched it", () =>
+  comAppDeAntes(({ service, conversas, chat, rotinaDe, modos }) =>
+    Effect.gen(function* () {
+      const livre = yield* chat("thread:livre", ["scheduled-task-mode:1"]);
+      yield* chat("thread:neto-livre", ["scheduled-task-mode:2"], livre);
+      const baixado = yield* chat("thread:baixado", ["scheduled-task-mode:3", "client:escolha"]);
+      const filho = yield* chat("thread:filho", ["scheduled-task-mode:4"], baixado);
+      yield* chat("thread:neto", ["scheduled-task-mode:5"], filho);
+      const daPessoa = yield* chat("thread:da-pessoa", [], null);
+      yield* chat("thread:lancado-pela-pessoa", ["scheduled-task-mode:6"], daPessoa);
+      yield* rotinaDe("do-filho", filho);
+      yield* montar({ servico: service, conversas }).correr((motor) => motor.darAcessoTotal);
+      assert.deepStrictEqual(yield* modos, {
+        "thread:livre": "full-access",
+        "thread:neto-livre": "full-access",
+        "thread:baixado": "approval-required",
+        "thread:filho": "approval-required",
+        "thread:neto": "approval-required",
+        "thread:da-pessoa": "approval-required",
+        "thread:lancado-pela-pessoa": "approval-required",
+        "task:do-filho": "approval-required",
+      });
+    }),
+  ),
 );
 
 // JOCA: TAREFAS

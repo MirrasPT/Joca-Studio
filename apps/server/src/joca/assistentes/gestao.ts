@@ -24,10 +24,6 @@ import {
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
-  FORNECEDOR_FORA_DOS_ASSISTENTES,
-  serveParaAssistentes,
-} from "@t3tools/shared/jocaFornecedores";
-import {
   fallbackTextGenerationModelSelection,
   resolveTextGenerationModelSelection,
 } from "@t3tools/shared/serverSettings";
@@ -215,21 +211,6 @@ const make = Effect.gen(function* () {
       };
     });
 
-  const serve = Effect.fnUntraced(function* (modelo: ModelSelection) {
-    const doModelo = (yield* providerRegistry.getProviders).find(
-      ({ instanceId }) => instanceId === modelo.instanceId,
-    );
-    return serveParaAssistentes(doModelo?.driver ?? modelo.instanceId);
-  });
-
-  const exigirQueSirva = Effect.fnUntraced(function* (modelo: ModelSelection | null | undefined) {
-    if (modelo == null || (yield* serve(modelo))) return;
-    return yield* new JocaAssistantsError({
-      reason: "invalid",
-      detail: FORNECEDOR_FORA_DOS_ASSISTENTES,
-    });
-  });
-
   /** The model a new chat starts with on this provider, not the small one that writes titles. */
   const modeloDeConversa = (
     instanceId: ProviderInstanceId,
@@ -262,13 +243,12 @@ const make = Effect.gen(function* () {
       providers.some(
         (provider) =>
           provider.instanceId === instanceId &&
-          serveParaAssistentes(provider.driver) &&
           provider.enabled &&
           provider.installed &&
           provider.status !== "error" &&
           provider.auth.status !== "unauthenticated",
       );
-    // The app's own choice may be one an assistant cannot use, or one this computer does not have.
+    // The app's own choice may be one this computer does not have.
     const outro = aqui(daApp.instanceId)
       ? null
       : fallbackTextGenerationModelSelection(settings.providerInstances, aqui, settings);
@@ -425,7 +405,6 @@ const make = Effect.gen(function* () {
           detail: "Its folder already exists.",
         });
       }
-      yield* exigirQueSirva(input.modelSelection);
       const quando = yield* agora;
       yield* sql`
         INSERT INTO assistants (
@@ -518,7 +497,6 @@ const make = Effect.gen(function* () {
         detail: "This assistant changed on another device.",
       });
     }
-    yield* exigirQueSirva(patch.modelSelection);
     const mudouNome = patch.name !== undefined && patch.name !== atual.name;
     if (mudouNome || patch.modelSelection !== undefined) {
       const { projectId, threadId } = yield* garantirChatDe(linha);

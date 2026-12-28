@@ -7,6 +7,7 @@ Agents can render self-contained HTML visuals (charts, diagrams, tables, image c
 Ask an agent for a visual (e.g. "show this as a chart" or "make a collage of these screenshots"). The rendered page appears above the agent's reply, adapts to your light/dark theme, and runs sandboxed away from your Joca Studio session.
 
 - **Local images**: Embedded when published so they stay intact even if the original files move or are deleted. Only threads with Full access can reference a local image by path; other threads embed it as a `data:` URI.
+- **Files beside the page**: When the agent shows an HTML file, the images, style sheets and fonts in its folder and the folders below come with it. If one is missing, the page still appears, with a note under it.
 - **Preview browser**: Before publishing, agents verify their visual with Joca Studio's bundled headless Chromium (~120 MB one-time download, shared with [remote browser tabs](./remote-access.md#browser-host-setup)).
 - **Network restrictions**: Previews can load public CDN assets but block private/local-network IPs. If Clash/Mihomo fake-IP DNS causes CDN loads to fail, inline the resource, add the host to `fake-ip-filter`, or switch proxy DNS to `redir-host`.
 

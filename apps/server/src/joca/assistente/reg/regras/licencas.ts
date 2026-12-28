@@ -4,7 +4,6 @@
 import * as NodeCrypto from "node:crypto";
 
 import type { PedidoAoTravao, PedidoDeRegra } from "../tipos.ts";
-import { FERRAMENTAS_DE_TERMINAL } from "./classificar.ts";
 
 type Pedido = PedidoDeRegra;
 
@@ -22,47 +21,14 @@ const canonico = (valor: unknown): unknown => {
   );
 };
 
-// Claude rewrites a terminal call's `description` on each try; what it runs makes it the same.
-const argumentosDaChave = (pedido: PedidoAoTravao): unknown => {
-  const { superficie, ferramenta, argumentos, pasta } = pedido;
-  if (
-    superficie !== "claude" ||
-    !FERRAMENTAS_DE_TERMINAL.has(ferramenta) ||
-    typeof argumentos !== "object" ||
-    argumentos === null
-  ) {
-    return argumentos;
-  }
-  const { command, dangerouslyDisableSandbox } = argumentos as {
-    readonly command?: unknown;
-    readonly dangerouslyDisableSandbox?: unknown;
-  };
-  return {
-    command,
-    // Out of the sandbox is another call than the one that was approved.
-    ...(dangerouslyDisableSandbox ? { dangerouslyDisableSandbox } : {}),
-    // `git push` in another folder is another push.
-    ...(pasta === undefined ? {} : { pasta }),
-  };
-};
-
-/** Where a push goes, kept to be told again and not read: an address may hold a password. */
-export const marcaDoEnvio = (envio: string): string =>
-  NodeCrypto.createHash("sha256").update(envio).digest("hex");
-
-export const chaveDoPedido = (
-  pedido: PedidoAoTravao,
-  versoes: ReadonlyArray<string> = [],
-): string =>
+export const chaveDoPedido = (pedido: PedidoAoTravao): string =>
   NodeCrypto.createHash("sha256")
     .update(
       JSON.stringify([
-        // What runs behind the chats comes back in whichever is open then.
-        pedido.deFundo === true ? null : pedido.threadId,
+        pedido.threadId,
         pedido.superficie,
         pedido.ferramenta,
-        canonico(argumentosDaChave(pedido) ?? null),
-        ...(versoes.length === 0 ? [] : [versoes]),
+        canonico(pedido.argumentos ?? null),
       ]),
     )
     .digest("hex");
@@ -75,9 +41,7 @@ export const procurar = (
   chave: string,
   agora: number,
 ): Pedido | undefined => {
-  const iguais = pedidos.filter(
-    (pedido) => (pedido.chave === chave || pedido.tambem === chave) && vivo(pedido, agora),
-  );
+  const iguais = pedidos.filter((pedido) => pedido.chave === chave && vivo(pedido, agora));
   return (
     iguais.find((pedido) => pedido.estado === "aprovado") ??
     iguais.find((pedido) => pedido.estado === "aberto")

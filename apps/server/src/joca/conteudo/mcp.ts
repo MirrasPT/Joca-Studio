@@ -20,7 +20,7 @@ import { resolvePreviewResource } from "./previewResource.ts";
 
 const PreviewOpenTool = Tool.make(JOCA_PREVIEW_OPEN_TOOL, {
   description:
-    "Open a file of this thread in a browser tab the user sees: PDF, Word, Excel, PowerPoint, ZIP, HTML, image, video or sound. Use it when the user asks to open or see a file; `preview_open` is for web pages and dev servers. HTML runs alone, without network or other files; if `needsFullPage`, tell the user to use 'Open the page' under your reply.",
+    "Open a file of this thread in a browser tab the user sees: PDF, Word, Excel, PowerPoint, ZIP, HTML, image, video or sound. Use it when the user asks to open or see a file; `preview_open` is for web pages and dev servers. HTML runs offline with local CSS, fonts, images; if `needsFullPage`, tell the user to use 'Open the page' under your reply.",
   parameters: JocaPreviewOpenToolInput,
   success: JocaPreviewOpenToolResult,
   failure: Schema.Union([PreviewAutomationError, OrchestratorMcpFailure]),
@@ -102,6 +102,7 @@ export const handlersLayer = McpToolAccess.toLayer(
             kind: file.kind,
             fileName: file.fileName,
             ...(file.needsFullPage ? { needsFullPage: true as const } : {}),
+            ...(file.missingParts ? { missingParts: true as const } : {}),
           };
         }),
       ),

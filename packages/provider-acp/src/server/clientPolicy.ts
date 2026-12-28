@@ -10,7 +10,6 @@ export interface AcpRuntimePolicy {
   readonly approvalPolicy?: unknown;
   readonly sandboxPolicy?: unknown;
   readonly workspace?: { readonly extraRoots: ReadonlyArray<string> } | undefined;
-  readonly engineDecides?: true | undefined;
 }
 
 export type AcpPermissionDisposition = "allow" | "ask" | "deny";
@@ -255,16 +254,7 @@ function acpMutationStaysInWorkspace(
   return true;
 }
 
-/** What the policy says; where the engine decides, what it would let through is asked instead. */
 function acpOperationDisposition(
-  runtimePolicy: AcpRuntimePolicy,
-  operation: AcpPolicyOperation,
-): AcpPermissionDisposition {
-  const disposition = acpPolicyDisposition(runtimePolicy, operation);
-  return disposition === "allow" && runtimePolicy.engineDecides === true ? "ask" : disposition;
-}
-
-function acpPolicyDisposition(
   runtimePolicy: AcpRuntimePolicy,
   operation: AcpPolicyOperation,
 ): AcpPermissionDisposition {
@@ -339,9 +329,7 @@ export function acpMcpToolApprovalElicitationDisposition(
     return undefined;
   }
   // T3's authenticated MCP endpoint enforces scope; only explicit approval mode needs a user prompt.
-  return acpPolicyRequiresApproval(runtimePolicy) || runtimePolicy.engineDecides === true
-    ? "ask"
-    : "allow";
+  return acpPolicyRequiresApproval(runtimePolicy) ? "ask" : "allow";
 }
 
 export function acpClientExecuteDisposition(

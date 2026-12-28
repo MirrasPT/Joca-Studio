@@ -103,44 +103,11 @@ export const giveToAssistant = (
   projectId: task.projectId,
   workspaceStrategy: task.workspaceStrategy,
   modelSelection: task.modelSelection,
-  // It works alone from now on, so it asks until the person chooses otherwise.
-  runtimeMode: "approval-required",
+  runtimeMode: task.runtimeMode,
   interactionMode: task.interactionMode,
   assistantId: assistant.id,
   delivery: "bot",
 });
-
-/** The server makes a routine ask before it changes anything when it becomes a bot's. */
-const becomesABot = (
-  saved: ScheduledTask | null,
-  assistantId: string | undefined,
-  delivery: ScheduledTaskAssistantDelivery,
-): boolean =>
-  assistantId !== undefined &&
-  delivery === "bot" &&
-  (saved?.assistantId !== assistantId || saved.delivery !== "bot");
-
-/** What an assistant's routine does alone: the assistant's to have, never picked per routine. */
-export const ROUTINE_ASKS_FIRST =
-  "It reads and prepares on its own. Before it sends, deletes, publishes or pays, it asks you.";
-
-/**
- * `fixed`: it works in an assistant's folder or has a check, so there is nothing to choose. `new`: it
- * can be chosen once it is saved as the bot's.
- */
-export const routinePermission = (input: {
-  readonly saved: ScheduledTask | null;
-  readonly assistantId: string | undefined;
-  readonly delivery: ScheduledTaskAssistantDelivery;
-  readonly projectId: string | null;
-  readonly hasCheck: boolean;
-  readonly assistants: ReadonlyArray<RoutineOwner>;
-}): "fixed" | "new" | "chosen" => {
-  if (input.hasCheck || input.assistants.some((item) => item.projectId === input.projectId)) {
-    return "fixed";
-  }
-  return becomesABot(input.saved, input.assistantId, input.delivery) ? "new" : "chosen";
-};
 
 /** The zone to tell a server where the person is, or null when it knows already. */
 export const zoneToTell = (

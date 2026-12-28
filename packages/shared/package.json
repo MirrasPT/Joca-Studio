@@ -108,7 +108,6 @@
     "./jocaMemoria": "./src/jocaMemoria.ts",
     "./jocaSegredos": "./src/jocaSegredos.ts",
     "./jocaFala": "./src/jocaFala.ts",
-    "./jocaFornecedores": "./src/jocaFornecedores.ts",
     "./jocaConversa": "./src/jocaConversa.ts",
     "./jocaDeteccaoDeFala": "./src/jocaDeteccaoDeFala.ts",
     "./jocaPronuncia": "./src/jocaPronuncia.ts",

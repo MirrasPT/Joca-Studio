@@ -1,6 +1,6 @@
-// JOCA: ROT — o que a ferramenta `joca_routines` faz. Propor só cria o cartão do dono; nada muda
-// nas tarefas antes de ele aprovar. Guardar uma credencial gasta o `secretRef`: o modelo nunca vê
-// o valor, e a resposta só diz qual ficou guardada.
+// JOCA: ROT — o que a ferramenta `joca_routines` faz. Em acesso total faz logo; nos outros modos
+// propor só cria o cartão do dono, e nada muda antes de ele aprovar. Guardar uma credencial gasta
+// o `secretRef`: o modelo nunca vê o valor, e a resposta só diz qual ficou guardada.
 import {
   type AssistantId,
   OrchestratorMcpFailure,
@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 
 import * as McpInvocationContext from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
+import { loadCaller } from "../../../mcp/threadAccess.ts";
 import { assistenteQueChama, JocaRoutinesToolkit } from "./ferramenta.ts";
 import * as JocaRotinas from "./JocaRotinas.ts";
 
@@ -210,18 +211,23 @@ export const layer = McpToolAccess.toLayer(
             if (operation === "create" && dono !== undefined && draft?.schedule.type === "once") {
               return yield* marcar(draft, dono);
             }
-            yield* servico
-              .propor({
-                proposal: {
-                  operation,
-                  routineId: operation === "create" ? null : (input.routineId ?? null),
-                  draft: operation === "delete" ? null : draft,
-                  before: antes,
-                  threadId,
-                },
-                assistantId: dono,
-              })
-              .pipe(Effect.mapError(falha));
+            const pedido = {
+              proposal: {
+                operation,
+                routineId: operation === "create" ? null : (input.routineId ?? null),
+                draft: operation === "delete" ? null : draft,
+                before: antes,
+                threadId,
+              },
+              assistantId: dono,
+            };
+            // In Full access the chat is asked nothing: that is what the person chose for it.
+            const { limits } = yield* loadCaller();
+            if (limits.runtimeMode === "full-access") {
+              const routineId = yield* servico.aplicar(pedido).pipe(Effect.mapError(falha));
+              return { status: "done" as const, operation, routineId, name: name ?? routineId };
+            }
+            yield* servico.propor(pedido).pipe(Effect.mapError(falha));
             return { status: "waiting_owner" as const };
           }),
         ),

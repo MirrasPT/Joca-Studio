@@ -229,57 +229,6 @@ def run():
 
     seen["a backslash in a file address"] = refused(lambda: page.address("file:///home/assistant/Shared/..\\chromium/Default/"))
 
-    icon = '<svg width="20" height="20"><rect width="20" height="20"/></svg>'
-
-    def at_row(row, html):
-        return f'<div style="position:absolute;left:0;top:{row * 60}px">{html}</div>'
-
-    box = '<input style="width:200px;height:40px" {}>'
-    button = f'<button style="width:40px;height:40px">{icon}</button>'
-    link = '<a href="{}" style="display:block;width:40px;height:40px">{}</a>'
-    go("/twelve", "<!doctype html>" + document(
-        at_row(0, f'<form action="/faturas/3" method="post"><input type="hidden" name="_method" value="DELETE">{button}</form>')
-        + at_row(1, link.format("#!", icon))
-        + at_row(2, f'<form method="post">{box.format("id=caixa")}{button}</form>')
-        + at_row(3, f'<form action="/pesquisa">{button}</form>')
-        + at_row(4, link.format("/outra", '<img src="/x.png" width="40" height="40">'))
-        + at_row(5, box.format(""))
-        + at_row(6, link.format("/faturas/3", icon).replace("<a ", '<a data-method="delete" '))
-        + at_row(7, link.format("/faturas/3", icon).replace("<a ", '<a hx-delete="/faturas/3" ')),
-        height=600,
-    ))
-    presses = {}
-
-    def note(name, aimed, **press):
-        presses[name] = {**aimed, "press": press or {"action": "click"}}
-
-    for row, name in enumerate(["a Laravel delete", "a link to #!"]):
-        note(name, p.aim({"x": 20, "y": row * 60 + 20}))
-    for row, name in [(3, "a search's magnifier"), (4, "a link with only a picture"), (5, "a box"), (6, "a Rails link that deletes"), (7, "an htmx link that deletes")]:
-        note(name, p.aim({"x": 20, "y": row * 60 + 20}))
-    p.call("DOM.focus", {"backendNodeId": element("caixa")}, p.tab()[0])
-    note("Enter by a button with only an icon", p.aim({"focused": True}), action="press_key", key="Enter")
-
-    tick = '<input type="checkbox" id="marca" style="width:40px;height:40px">'
-    go("/busca", "<!doctype html>" + document(
-        at_row(0, f'<form role="search" action="/busca">{button}</form>')
-        + at_row(1, f'<form action="/busca"><input type="search" style="width:200px;height:40px">{button}</form>')
-        + at_row(2, f'<form action="/faturas/3" method="post"><input type="hidden" name="_method" value="DELETE">{tick}<button>Apagar</button></form>')
-        + at_row(3, f'<form action="/busca"><input type="search" style="width:200px;height:40px">{button.replace("<button", '<button name="delete" value="3"', 1)}</form>'),
-        height=600,
-    ))
-    note("a search's magnifier to its own page", p.aim({"x": 20, "y": 20}))
-    note("a magnifier beside a search field", p.aim({"x": 220, "y": 80}))
-    note("an icon with a name of its own beside a search field", p.aim({"x": 220, "y": 200}))
-    p.call("DOM.focus", {"backendNodeId": element("marca")}, p.tab()[0])
-    note("space on a checkbox", p.aim({"focused": True}), action="press_key", key="space")
-    note("Enter on a checkbox", p.aim({"focused": True}), action="press_key", key="Enter")
-    seen["presses"] = presses
-
-    PAGES["/x/base"] = '<base href="/">' + document(at_row(0, link.format("#!", icon)))
-    go("/x/base", PAGES["/x/base"])
-    note("a link to #! under a base", p.aim({"x": 20, "y": 20}))
-
     PAGES["/pagar"] = buttons("Pagar", scroll=0)
     go("/muda", document(frame("b.test", "/pagar", 0)), 2)
     aimed = p.aim({"x": 100, "y": 40})

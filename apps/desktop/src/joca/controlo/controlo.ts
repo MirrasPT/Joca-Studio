@@ -4,6 +4,7 @@
 // mesmo quando o disco recusa. Sem Electron, para se testar.
 import {
   JOCA_CONTROL_MOUSE_MS,
+  jocaControlAsksTogether,
   jocaControlMode,
   type JocaControlDesktopPedido,
   type JocaControlDesktopResposta,
@@ -83,8 +84,8 @@ export interface Dependencias {
   readonly escrever: (ficheiro: string, dono: JocaControlOwner) => void;
   /** Os processos desta app: nenhum agente mexe neles nem os lê. */
   readonly pids: () => ReadonlyArray<number>;
-  /** Mata o serviço que mexe no rato e no teclado. */
-  readonly matarDriver: () => void;
+  /** Mata o serviço que mexe no rato e no teclado. `false`: não se sabe se ele saiu. */
+  readonly matarDriver: () => Promise<boolean>;
   readonly mostrar: (sessao: JocaOverlaySession) => void;
   /** O cursor e os desenhos por cima do ecrã; a lista vazia apaga tudo. */
   readonly riscar: (desenhos: ReadonlyArray<Desenho>) => void;
@@ -172,6 +173,11 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
   /** Por chat. Sobrevive ao «Parar»: é então que a pessoa mais quer repor. */
   const arrumadas = new Map<string, Arrumado>();
   let pararDeOlhar: (() => void) | undefined;
+  /** A pessoa mandou cortar a ação a meio e o serviço pode não ter saído. */
+  let naoCortou = false;
+  let cortesAte = 0;
+  /** O último «Em conjunto» ou «À parte» que o disco recusou. */
+  let escolhaPerdida = false;
   let noEcra = "[]";
 
   const apagarTudo = () => {
@@ -321,12 +327,33 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
     parar();
     try {
       // Uma ação a meio cai com o serviço: nem o tempo nem o «Parar» esperam por ela.
-      if (aAgir) deps.matarDriver();
+      if (aAgir) cortar();
     } finally {
       deps.passarCliques(false);
     }
     // O que o agente injetou não conta como a pessoa a mexer na janela.
     deps.donoNaJanela([]);
+  };
+
+  /** Corta a ação a meio e mostra quando não o conseguiu: um «Parar» nunca falha calado. */
+  const cortar = () => {
+    const corte = cortesAte;
+    const acabou = (saiu: boolean) => {
+      // De antes de retomar, já não interessa.
+      if (corte !== cortesAte || naoCortou === !saiu) return;
+      naoCortou = !saiu;
+      desenhar();
+    };
+    try {
+      deps.matarDriver().then(acabou, () => acabou(false));
+    } catch {
+      acabou(false);
+    }
+  };
+
+  const esquecerCorte = () => {
+    cortesAte += 1;
+    naoCortou = false;
   };
 
   const tirarRato = () => {
@@ -397,6 +424,7 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
       return;
     }
     gravado = true;
+    escolhaPerdida = false;
     pararDeInsistir?.();
     pararDeInsistir = undefined;
   };
@@ -410,7 +438,7 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
 
   // Sem conseguir gravar, o servidor pode não saber que é para parar: desliga-se o serviço.
   const insistir = () => {
-    if (dono.stopped || dono.paused) deps.matarDriver();
+    if (dono.stopped || dono.paused) cortar();
     gravar(dono);
     if (!porGravar()) desenhar();
   };
@@ -458,7 +486,9 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
         target: null,
         paused: true,
         view: {
-          title: t("Parado por ti", "You stopped it"),
+          title: naoCortou
+            ? t("A última ação pode não ter parado", "The last action may not have stopped")
+            : t("Parado por ti", "You stopped it"),
           detail: porGravar()
             ? t(
                 "Há um problema: a ordem não ficou gravada. Continuo a tentar.",
@@ -490,10 +520,7 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
     for (const sessao of sessoes) {
       const modo = jocaControlMode(dono, sessao);
       // Só a pessoa liga «Em conjunto»: o pedido do agente fica à vista até ela carregar.
-      const pede =
-        modo === "separate" &&
-        sessao.asked?.mode === "together" &&
-        sessao.asked.clicks === (dono.clicks?.[sessao.threadId] ?? 0);
+      const pede = jocaControlAsksTogether(dono, sessao);
       const nome = sessao.name.slice(0, 60);
       if (rato?.threadId === sessao.threadId) {
         novas.set(linhaDe(sessao.sessionId), {
@@ -525,6 +552,12 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
               ? t("Em pausa: a ouvir-te", "Paused: listening")
               : t("Em pausa: estás a mexer", "Paused: you took over"),
           detail: [
+            naoCortou
+              ? t("A última ação pode não ter parado", "The last action may not have stopped")
+              : null,
+            escolhaPerdida
+              ? t("Não ficou gravado: carrega outra vez", "Not saved: press it again")
+              : null,
             pede
               ? t("Pede para trabalhar em conjunto", "Asks to work together")
               : modo === "separate"
@@ -654,10 +687,10 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
     // Primeiro o ficheiro: é o que impede a próxima ação, aconteça o que acontecer a seguir.
     esquecerPausas();
     gravar({ ...dono, stops: dono.stops + 1, stopped: true, paused: false, mouse: null });
+    cortar();
     anotarOndeFicam([]);
     apagarTudo();
     esquecerRato();
-    deps.matarDriver();
     desenhar();
   };
 
@@ -665,14 +698,15 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
   const travar = () => {
     esquecerPausas();
     gravar({ ...dono, stops: dono.stops + 1, paused: false, mouse: null });
+    cortar();
     anotarOndeFicam([]);
     apagarTudo();
     esquecerRato();
-    deps.matarDriver();
   };
 
   const retomar = () => {
     esquecerPausas();
+    esquecerCorte();
     soltar({ ...dono, stopped: false, paused: false });
     desenhar();
   };
@@ -685,6 +719,7 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
       modes: { ...dono.modes, [threadId]: junto ? "together" : "separate" },
       clicks: { ...dono.clicks, [threadId]: (dono.clicks?.[threadId] ?? 0) + 1 },
     });
+    escolhaPerdida = porGravar();
   };
 
   const aplicar = async (pedido: JocaControlDesktopPedido): Promise<JocaControlDesktopResposta> => {
@@ -722,6 +757,7 @@ export function criarControlo(deps: Dependencias, ficheiroPorOmissao: string): C
       esquecerPausas();
       recusado = null;
       tirarRato();
+      if (!dono.stopped) esquecerCorte();
       deps.largarParar();
       if (dono.paused || !gravado) gravar({ ...dono, paused: false });
       desenhar();

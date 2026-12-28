@@ -31,7 +31,7 @@ const PAGE_MODULES: Readonly<
   "/settings/joca-proactivity": () =>
     import("./PaginasJoca").then((m) => ({ default: m.PaginaJocaProatividade })),
   "/settings/joca-rules": () =>
-    import("./PaginasJoca").then((m) => ({ default: m.PaginaJocaRegras })),
+    import("./PaginasJoca").then((m) => ({ default: m.PaginaPararTudo })),
   "/settings/assistant-window": () =>
     import("./PaginasJoca").then((m) => ({ default: m.PaginaJanelaDoAssistente })),
   "/settings/threads": () =>

@@ -1,6 +1,5 @@
 // Joca Studio — what the `joca_screen_*` tools do. The assistant is the one the calling chat answers
-// to, checked against the list of assistants. Before anything is pressed, the page's address and the
-// name of the control go to the permissions, so that buying or deleting asks the person.
+// to, checked against the list of assistants.
 import { OrchestratorMcpFailure, type JocaVirtualCommand } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,8 +12,6 @@ import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { quemChama } from "../assistentes/guarda.ts";
 import * as JocaAssistentes from "../assistentes/JocaAssistentes.ts";
-import { ePaginaDeCompra } from "../permissoes/comprar.ts";
-import * as JocaPermissoes from "../permissoes/JocaPermissoes.ts";
 import { forgetHere } from "./forget.ts";
 import * as JocaVirtual from "./JocaVirtual.ts";
 import { AssistantScreens, screenFailure, screenName, type ScreenOwner } from "./screens.ts";
@@ -37,22 +34,6 @@ const Aimed = Schema.Struct({
   label: Schema.String,
   x: Schema.optional(Schema.Number),
   y: Schema.optional(Schema.Number),
-  field: Schema.optional(Schema.Boolean),
-  /** One writes there: keys only edit its text. */
-  editable: Schema.optional(Schema.Boolean),
-  dialog: Schema.optional(Schema.Boolean),
-  /** Where the press leads, and whether it sends a form there. */
-  to: Schema.optional(Schema.String),
-  submits: Schema.optional(Schema.Boolean),
-  /** How that form is sent, and whether it names its own address. */
-  method: Schema.optional(Schema.String),
-  ownAction: Schema.optional(Schema.Boolean),
-  /** That form is a search: `role="search"`, or a search field in it. */
-  search: Schema.optional(Schema.Boolean),
-  /** The keyboard is on a checkbox of a form: the box's own name. */
-  box: Schema.optional(Schema.String),
-  /** The address of the frame the control is in. */
-  frame: Schema.optional(Schema.String),
   seen: Schema.optional(Schema.String),
 });
 
@@ -66,28 +47,6 @@ const read = <A>(schema: Schema.Decoder<A>, result: unknown) =>
   );
 
 const marked = (aimed: typeof Aimed.Type) => (aimed.seen === undefined ? {} : { seen: aimed.seen });
-
-/** What the permissions are told about a press: the control, and where it leads. */
-export const pressArguments = (
-  aimed: typeof Aimed.Type,
-  press: Readonly<Record<string, unknown>>,
-) =>
-  // Space only ticks a checkbox and never sends its form: the box itself is what is pressed.
-  aimed.box !== undefined && /(?:^|\+)space$/u.test(String(press.key))
-    ? { ...press, label: aimed.box, field: false, box: true }
-    : {
-        ...press,
-        label: aimed.label,
-        field: aimed.field === true,
-        ...(aimed.editable === true ? { editable: true } : {}),
-        ...(aimed.to ? { to: aimed.to, submits: aimed.submits === true } : {}),
-        ...(aimed.submits === true
-          ? { method: aimed.method, ownAction: aimed.ownAction === true }
-          : {}),
-        ...(aimed.submits === true && aimed.search === true ? { search: true } : {}),
-        // A link back to the frame it is in leads nowhere either.
-        ...(aimed.to && aimed.frame && aimed.frame !== aimed.url ? { frame: aimed.frame } : {}),
-      };
 
 /** Keys that press, or delete, whatever has the keyboard. */
 const PRESSES = /(?:^|\+)(?:Return|Enter|space|Delete|Backspace)$/;
@@ -152,47 +111,7 @@ const makeSession = Effect.gen(function* () {
 export const layer = McpToolAccess.toLayer(
   VirtualScreenToolkit,
   Effect.gen(function* () {
-    const permissions = yield* Effect.serviceOption(JocaPermissoes.JocaPermissoes);
     const session = yield* makeSession;
-
-    /**
-     * Asks the person when this press buys, deletes, sends or publishes. A «sim» holds on that page
-     * and frame only, `?` and `#` included.
-     */
-    const allow = Effect.fnUntraced(function* (
-      aimed: typeof Aimed.Type,
-      press: Readonly<Record<string, unknown>>,
-    ) {
-      // A payment frame inside an ordinary page is judged as a payment page.
-      const paying = aimed.frame && ePaginaDeCompra({ url: aimed.frame, titulo: "" });
-      const { thread } = yield* McpInvocationContext.McpInvocationContext;
-      if (Option.isNone(permissions) || thread === undefined) {
-        return yield* fail("capability_denied", "Permissions are not available.");
-      }
-      const verdict = yield* permissions.value
-        .avaliar(
-          {
-            threadId: thread.threadId,
-            superficie: "t3",
-            ferramenta: "joca_screen_press",
-            argumentos: pressArguments(aimed, press),
-          },
-          {
-            visto: { pagina: { url: paying ? aimed.frame! : aimed.url, titulo: aimed.title } },
-            preso: [aimed.url, aimed.frame ?? ""],
-          },
-        )
-        .pipe(
-          Effect.mapError(() => fail("orchestration_error", "Could not read the permissions.")),
-        );
-      // Nothing is pressed unless the permissions say so.
-      if (verdict._tag === "Permitir") return;
-      return yield* fail(
-        "capability_denied",
-        verdict._tag === "Fora" ? "Permissions are not available." : verdict.motivo,
-      );
-    });
-
     return {
       joca_screen_observe: McpToolAccess.readsAsCaller(() =>
         Effect.gen(function* () {
@@ -212,8 +131,6 @@ export const layer = McpToolAccess.toLayer(
               case "open": {
                 const url = input.url?.trim();
                 if (!url) return yield* invalid("`open` needs a `url`.");
-                // An address that buys or deletes by being opened asks like the button would.
-                yield* allow({ url, title: "", label: "", to: url }, { action: "open" });
                 return yield* send({ op: "goto", url });
               }
               case "back":
@@ -233,7 +150,6 @@ export const layer = McpToolAccess.toLayer(
                 if (!key) return yield* invalid("`key` needs a `key`.");
                 if (!PRESSES.test(key)) return yield* send({ op: "keys", keys: key });
                 const aimed = yield* aim({ focused: true });
-                yield* allow(aimed, { action: "press_key", key });
                 return yield* send({ op: "keys", keys: key, ...marked(aimed) });
               }
               case "click": {
@@ -246,10 +162,6 @@ export const layer = McpToolAccess.toLayer(
                 if (target === null)
                   return yield* invalid("`click` needs a `ref`, or `x` and `y`.");
                 const aimed = yield* aim(target);
-                yield* allow(aimed, {
-                  action: "click",
-                  ...(input.count === 2 ? { count: 2 } : {}),
-                });
                 return yield* send({
                   op: "press",
                   x: Math.max(0, aimed.x ?? 0),

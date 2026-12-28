@@ -56,10 +56,6 @@ export const texts: JocaTexts = {
     "When an app calls": "Quando uma app chama",
     "Turned off, it stays saved and does not run.": "Desligada, fica guardada e não corre.",
     "What it can do alone": "O que pode fazer sozinho",
-    "It starts by asking before it changes anything. Once saved, you can change this here.":
-      "Começa por pedir licença antes de mudar alguma coisa. Depois de guardar, podes mudar isto aqui.",
-    "It reads and prepares on its own. Before it sends, deletes, publishes or pays, it asks you.":
-      "Lê e prepara sozinho. Antes de enviar, apagar, publicar ou pagar, pede-te.",
     "It didn't run": "Não correu",
     "It runs next": "Corre já a seguir",
     "The assistant is busy in its chat. It runs on its own as soon as that ends.":

@@ -3,13 +3,11 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   checkGithubProjects,
   githubProjectSummary,
-  machinesWithoutChoice,
 } from "@t3tools/client-runtime/state/joca-github";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
   type JocaGithubOverview,
-  type JocaGithubProjectStatus,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
@@ -35,13 +33,11 @@ import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useEnvironmentScope } from "~/state/session";
 import { formatShortTimestamp } from "~/timestampFormat";
 import { GithubGuide } from "./GithubGuide";
-import { MainBranchesDialog } from "./MainBranchesDialog";
 import {
   changeGithubAccount,
   readGithub,
   readGithubProject,
   useCanChangeGithubAccount,
-  useGithubMachines,
 } from "./rpc";
 import { useGithubSignIn } from "./useGithubSignIn";
 import { textoDoEcra } from "~/joca/i18n/texto";
@@ -82,12 +78,8 @@ function Connected({ environmentId }: { readonly environmentId: EnvironmentId })
   const [overview, setOverview] = useState<JocaGithubOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
-  const [editing, setEditing] = useState<
-    (JocaGithubProjectStatus & { readonly repositoryKey: string }) | null
-  >(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideClosed, setGuideClosed] = useState(false);
-  const machines = useGithubMachines();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const canConnect = useCanChangeGithubAccount(environmentId);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -158,7 +150,6 @@ function Connected({ environmentId }: { readonly environmentId: EnvironmentId })
   };
 
   const account = overview?.account ?? null;
-  const pushCheckOff = overview?.pushCheckOff ?? null;
   const showGuide = guideOpen || (!guideSeen && !guideClosed);
   return (
     <>
@@ -217,90 +208,27 @@ function Connected({ environmentId }: { readonly environmentId: EnvironmentId })
             )
           }
         />
-        {pushCheckOff === null ? null : (
-          <SettingsRow
-            title={gt`The check before sending is off`}
-            description={
-              pushCheckOff.gitVersion === null
-                ? gt`It did not start with the app. Until it does, a script that sends to a main branch by itself is not stopped. Commands that name the branch still ask you.`
-                : gt`This machine has Git ${{ version: pushCheckOff.gitVersion }} and it needs Git ${{ needed: pushCheckOff.neededVersion }} or newer. Until you update Git, a script that sends to a main branch by itself is not stopped. Commands that name the branch still ask you.`
-            }
-          />
-        )}
       </SettingsSection>
       {overview === null || overview.projects.length === 0 ? null : (
-        <SettingsSection
-          id="joca-github-projects"
-          title={gt`Projects`}
-          description={gt`On a main branch, agents ask you before they send or join anything.`}
-        >
-          {overview.projects.map((project) => {
-            const { repositoryKey } = project;
-            const older =
-              repositoryKey === null ? [] : machinesWithoutChoice(repositoryKey, machines);
-            return (
-              <SettingsRow
-                key={project.projectId}
-                title={<span data-joca-sem-traducao>{project.title}</span>}
-                // One element per sentence: each is translated on its own.
-                description={githubProjectSummary(project, (iso) =>
-                  formatShortTimestamp(iso, timestampFormat),
-                ).map((sentence, index) => (
-                  // oxlint-disable-next-line react/no-array-index-key -- the sentences keep no state
-                  <span key={index} className="block">
-                    {m(sentence)}
-                  </span>
-                ))}
-                status={
-                  project.protectedBranches.length === 0 ? null : (
-                    <>
-                      <span className="block">
-                        <T>Main branches:</T>{" "}
-                        <span data-joca-sem-traducao>{project.protectedBranches.join(", ")}</span>
-                      </span>
-                      {project.confirmed && !project.mainKnown ? (
-                        <span className="block">
-                          <T>
-                            GitHub did not say which is the main branch, so agents ask before they
-                            send.
-                          </T>
-                        </span>
-                      ) : null}
-                      {older.length === 0 ? null : (
-                        <span className="block">
-                          {gt`Still protecting the older list: ${{ machines: older.join(", ") }}.`}
-                        </span>
-                      )}
-                    </>
-                  )
-                }
-                control={
-                  repositoryKey === null ? null : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!canWrite}
-                      aria-label={gt`Change the main branches of ${{ project: project.title }}`}
-                      onClick={() => setEditing({ ...project, repositoryKey })}
-                    >
-                      <T>Change</T>
-                    </Button>
-                  )
-                }
-              />
-            );
-          })}
+        <SettingsSection id="joca-github-projects" title={gt`Projects`}>
+          {overview.projects.map((project) => (
+            <SettingsRow
+              key={project.projectId}
+              title={<span data-joca-sem-traducao>{project.title}</span>}
+              // One element per sentence: each is translated on its own.
+              description={githubProjectSummary(project, (iso) =>
+                formatShortTimestamp(iso, timestampFormat),
+              ).map((sentence, index) => (
+                // oxlint-disable-next-line react/no-array-index-key -- the sentences keep no state
+                <span key={index} className="block">
+                  {m(sentence)}
+                </span>
+              ))}
+            />
+          ))}
         </SettingsSection>
       )}
       {signIn.dialog}
-      {editing === null ? null : (
-        <MainBranchesDialog
-          environmentId={environmentId}
-          project={editing}
-          onClose={() => setEditing(null)}
-          onSaved={() => void reload()}
-        />
-      )}
     </>
   );
 }

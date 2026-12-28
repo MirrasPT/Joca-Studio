@@ -96,7 +96,8 @@ export const JocaPreviewResolveInput = Schema.Struct({
   threadId: ThreadId,
   /**
    * A project page with the network and the files of its folder. Only for a page the person
-   * clicked to open: without it, a page comes alone in its box. Attached pages always do.
+   * clicked to open: without it, a page comes in its box, with only the pictures, styles and
+   * fonts it names from its own folder. An attached page comes with none.
    */
   fullPage: Schema.optionalKey(Schema.Boolean),
 });
@@ -111,8 +112,10 @@ export const JocaPreviewResolveResult = Schema.Struct({
   sizeBytes: NonNegativeInt,
   /** Changes when the file does, unlike `relativeUrl`, which is signed again on every call. */
   revision: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
-  /** The page asks for styles, scripts or pictures that its box does not let it load. */
+  /** The page names scripts or pages beside it, which its box never loads: it is not shown there. */
   needsFullPage: Schema.optionalKey(Schema.Literal(true)),
+  /** The page shows, without something it names: on the internet, not there, or not allowed. */
+  missingParts: Schema.optionalKey(Schema.Literal(true)),
 });
 export type JocaPreviewResolveResult = typeof JocaPreviewResolveResult.Type;
 
@@ -154,6 +157,7 @@ export const JocaPreviewOpenToolResult = Schema.Struct({
   kind: JocaPreviewKind,
   fileName: Schema.String,
   needsFullPage: Schema.optionalKey(Schema.Literal(true)),
+  missingParts: Schema.optionalKey(Schema.Literal(true)),
 });
 export type JocaPreviewOpenToolResult = typeof JocaPreviewOpenToolResult.Type;
 

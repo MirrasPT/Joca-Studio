@@ -4,8 +4,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AssistantId,
   type JocaMemorySnapshot,
+  type JocaRoutineProposal,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
+  RunId,
+  type RuntimeMode,
   RuntimeRequestId,
   ScheduledTaskId,
   type ScheduledTask,
@@ -35,6 +39,7 @@ import { pedidoDoAviso } from "@t3tools/shared/jocaAvisos";
 
 import * as ServerSecretStore from "../../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../../config.ts";
+import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -140,6 +145,8 @@ const montar = (options: {
   readonly assistentes?: ReadonlyArray<ScheduledTaskService.ScheduledTaskAssistant>;
   /** The zone the app told the server. */
   readonly fuso?: string;
+  readonly chats?: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>;
+  readonly lingua?: "pt-PT" | "en";
 }) => {
   const sts = tarefasEmMemoria(options.assistentes ?? []);
   const despachos: Array<{ readonly type: string; readonly decision?: string }> = [];
@@ -169,7 +176,11 @@ const montar = (options: {
             getSettings: Effect.succeed({
               jocaRoutineTimeZone: options.fuso ?? null,
               jocaPerson: {
-                language: { value: '"en"', revision: 1, updatedAt: "2026-12-01T00:00:00.000Z" },
+                language: {
+                  value: JSON.stringify(options.lingua ?? "en"),
+                  revision: 1,
+                  updatedAt: "2026-12-01T00:00:00.000Z",
+                },
               },
               jocaDecisionProvider: "openai",
               textGenerationModelSelection: modelSelection,
@@ -220,7 +231,7 @@ const montar = (options: {
               }),
           }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
-            getThreadShell: () => Effect.succeed(null),
+            getThreadShell: (id) => Effect.sync(() => options.chats?.get(id) ?? null),
             getShellSnapshot: () =>
               Effect.succeed({
                 schemaVersion: 1,
@@ -296,7 +307,7 @@ const responder = Effect.fnUntraced(function* (
   return yield* rotinas.decidirAviso({ ...input, seen: pedidoDoAviso(aviso) }, aparelho);
 });
 
-it.effect("creates a routine only when the owner approves the card, asking for approval", () => {
+it.effect("creates a routine only when the owner approves the card, with full access", () => {
   const { sts, correr } = montar({ pendente: false });
   return correr(
     Effect.gen(function* () {
@@ -306,7 +317,7 @@ it.effect("creates a routine only when the owner approves the card, asking for a
       const aviso = yield* responder({ id: noticeId, decision: "approve" });
       assert.strictEqual(aviso.status, "approved");
       assert.strictEqual(sts.upserts.length, 1);
-      assert.strictEqual(sts.upserts[0]!.runtimeMode, "approval-required");
+      assert.strictEqual(sts.upserts[0]!.runtimeMode, "full-access");
       const snapshot = yield* rotinas.listar;
       const criada = snapshot.routines.find((routine) => routine.name === "Página");
       assert.strictEqual(criada?.check, "page");
@@ -395,6 +406,109 @@ it.effect("sets an alarm for its assistant at once, and it speaks in the assista
         .criarAlarme({ draft, assistantId: ana.assistantId, threadId })
         .pipe(Effect.flip);
       assert.strictEqual(repete.reason, "invalid");
+    }),
+  );
+});
+
+it.effect("done at once, a routine has no more access than the chat that made it", () => {
+  const noChat = (id: ThreadId, projectId: ProjectId, runtimeMode: RuntimeMode) =>
+    [id, { ...liveThreadShell(id, { runtimeMode }), projectId }] as const;
+  const noutraPasta = ThreadId.make("thread:noutra-pasta");
+  const { sts, correr } = montar({
+    pendente: false,
+    assistentes: [ana],
+    chats: new Map([
+      noChat(ana.mainThreadId, ana.projectId, "full-access"),
+      noChat(threadId, ana.projectId, "approval-required"),
+      noChat(noutraPasta, projectId, "auto-accept-edits"),
+    ]),
+  });
+  return correr(
+    Effect.gen(function* () {
+      const rotinas = yield* JocaRotinas.JocaRotinas;
+      const criar = (threadId: ThreadId) =>
+        rotinas.aplicar({
+          proposal: { operation: "create", routineId: null, draft, before: null, threadId },
+          assistantId: ana.assistantId,
+        });
+      const id = yield* criar(ana.mainThreadId);
+      assert.strictEqual(sts.tarefas.get(id)?.runtimeMode, "full-access");
+      assert.strictEqual(sts.tarefas.get(yield* criar(threadId))?.runtimeMode, "approval-required");
+      assert.strictEqual(
+        sts.tarefas.get(yield* criar(noutraPasta))?.runtimeMode,
+        "auto-accept-edits",
+      );
+      // What the person chose for a routine is not the assistant's to raise.
+      sts.tarefas.set(id, { ...sts.tarefas.get(id)!, runtimeMode: "approval-required" });
+      const mudar = { routineId: id, before: draft, threadId: ana.mainThreadId };
+      yield* rotinas.aplicar({
+        proposal: { ...mudar, operation: "update", draft: { ...draft, name: "Outra" } },
+        assistantId: ana.assistantId,
+      });
+      assert.deepInclude(sts.tarefas.get(id), { title: "Outra", runtimeMode: "approval-required" });
+      yield* rotinas.aplicar({
+        proposal: { ...mudar, operation: "delete", draft: null },
+        assistantId: ana.assistantId,
+      });
+      assert.isFalse(sts.tarefas.has(id));
+      assert.deepStrictEqual(yield* (yield* JocaAvisos.JocaAvisos).todos, []);
+    }),
+  );
+});
+
+it.effect.each([
+  ["pt-PT", "approval-required", "Pede-te antes de correr comandos e de mudar ficheiros."],
+  ["pt-PT", "auto-accept-edits", "Muda ficheiros sozinho e pede-te antes de outras ações."],
+  ["pt-PT", "auto", "O fornecedor aprova as ações normais e pede-te as outras"],
+  ["pt-PT", "full-access", "Faz sozinho o que as instruções dizem, sem te pedir."],
+  ["en", "approval-required", "It asks you before running commands and changing files."],
+  ["en", "auto-accept-edits", "It changes files on its own and asks you before other actions."],
+  ["en", "auto", "The provider approves routine actions and asks you about the rest"],
+  ["en", "full-access", "It does what the instructions say on its own, without asking you."],
+] as const)("the card says what a routine asks, in %s and %s", ([lingua, modo, frase]) => {
+  const chat = (id: ThreadId, runtimeMode: RuntimeMode) =>
+    [id, { ...liveThreadShell(id, { runtimeMode }), projectId: ana.projectId }] as const;
+  const outro = modo === "full-access" ? "approval-required" : "full-access";
+  const { sts, correr } = montar({
+    pendente: false,
+    lingua,
+    assistentes: [ana],
+    chats: new Map([chat(ana.mainThreadId, outro), chat(threadId, modo)]),
+  });
+  return correr(
+    Effect.gen(function* () {
+      const rotinas = yield* JocaRotinas.JocaRotinas;
+      const avisos = yield* JocaAvisos.JocaAvisos;
+      const cartao = (proposal: Partial<JocaRoutineProposal>) =>
+        rotinas
+          .propor({
+            proposal: {
+              operation: "create",
+              routineId: null,
+              draft,
+              before: null,
+              threadId,
+              ...proposal,
+            },
+            assistantId: ana.assistantId,
+          })
+          .pipe(Effect.flatMap(({ noticeId }) => avisos.obter(noticeId)));
+      const criar = yield* cartao({});
+      assert.include(criar.body, frase);
+      assert.notInclude(criar.body, "Lê e prepara sozinho");
+
+      // A change keeps the routine's own mode, whatever the chat that asks for it.
+      yield* responder({ id: criar.id, decision: "approve" });
+      const [feita] = sts.tarefas.values();
+      const mudar = { operation: "update", routineId: feita!.id, before: draft } as const;
+      const pelaOutra = yield* cartao({ ...mudar, threadId: ana.mainThreadId });
+      assert.include(pelaOutra.body, frase);
+      // A message is said in the permanent chat, in its mode.
+      const mensagem = yield* cartao({ draft: { ...draft, run: "message" } });
+      assert.notInclude(mensagem.body, frase);
+
+      const apagar = yield* cartao({ ...mudar, operation: "delete", draft: null });
+      assert.notMatch(apagar.body, /Modo:|Mode:/u);
     }),
   );
 });
@@ -558,17 +672,12 @@ it.effect("a slow answer on one notice holds back no other one", () => {
       const criar = (chave: string) =>
         avisos.criar({
           kind: "needsYou",
-          title: "Enviar o email?",
+          title: "Parar a rotina?",
           body: "",
           urgent: false,
           source: { type: "routine" },
-          action: {
-            type: "permission",
-            requestId: chave,
-            assistantId: "a1" as never,
-            canAlways: false,
-          },
-          chave: `permission:${chave}`,
+          action: { type: "longRun", threadId: ThreadId.make(chave), runId: RunId.make(chave) },
+          chave: `longRun:${chave}`,
         });
       const lento = yield* criar("lento");
       const rapido = yield* criar("rapido");
@@ -576,7 +685,7 @@ it.effect("a slow answer on one notice holds back no other one", () => {
       const libertar = yield* Deferred.make<void>();
       yield* Effect.acquireRelease(
         Effect.sync(() =>
-          registarDecisor("permission", ({ aviso }) =>
+          registarDecisor("longRun", ({ aviso }) =>
             aviso.id === lento.id
               ? Deferred.succeed(comecou, undefined).pipe(Effect.andThen(Deferred.await(libertar)))
               : Effect.void,
@@ -595,69 +704,48 @@ it.effect("a slow answer on one notice holds back no other one", () => {
   );
 });
 
-it.effect("sends a permission to whoever keeps permissions, and only offers what it can", () => {
+it.effect("closes a permission request from before 1.1.4, which nothing waits for", () => {
   const { correr } = montar({ pendente: false });
-  const recebidos: Array<string> = [];
-  const criar = (chave: string, canAlways: boolean) =>
+  return correr(
     Effect.gen(function* () {
       const avisos = yield* JocaAvisos.JocaAvisos;
-      return yield* avisos.criar({
+      const { id } = yield* avisos.criar({
         kind: "needsYou",
         title: "Enviar o email?",
         body: "",
         urgent: true,
         source: { type: "routine" },
-        action: { type: "permission", requestId: chave, assistantId: "a1" as never, canAlways },
-        chave: `permission:${chave}`,
+        action: {
+          type: "permission",
+          requestId: "enviar",
+          assistantId: ana.assistantId,
+          canAlways: true,
+        },
       });
-    });
-  return correr(
-    Effect.gen(function* () {
-      const comprar = yield* criar("comprar", false);
-      const enviar = yield* criar("enviar", true);
-      const semDono = yield* responder({ id: enviar.id, decision: "approve" }).pipe(Effect.flip);
-      assert.strictEqual(semDono.reason, "invalid");
-      yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          registarDecisor("permission", ({ aviso, decision, scope }) =>
-            Effect.sync(() => {
-              recebidos.push(`${aviso.id} ${decision} ${scope}`);
-            }),
-          ),
-        ),
-        (tirar) => Effect.sync(tirar),
-      );
-      // «For good» is refused from a notice, also one of the version before that still offers it.
-      for (const { id } of [comprar, enviar]) {
-        const sempre = yield* responder({ id, decision: "approve", scope: "always" }).pipe(
-          Effect.flip,
-        );
-        assert.strictEqual(sempre.reason, "invalid");
-      }
-      const aprovado = yield* responder({ id: enviar.id, decision: "approve" });
-      assert.strictEqual(aprovado.status, "approved");
-      assert.deepStrictEqual(recebidos, ["permission:enviar approve once"]);
-    }).pipe(Effect.scoped),
+      const erro = yield* responder({ id, decision: "approve" }).pipe(Effect.flip);
+      assert.strictEqual(erro.reason, "conflict");
+      assert.strictEqual((yield* avisos.obter(id)).status, "expired");
+    }),
   );
 });
 
 it.effect("an answer to a request the notice no longer shows decides nothing", () => {
   const { correr } = montar({ pendente: false });
   const recebidos: Array<string> = [];
-  const pedido = (chave: string) => ({
-    type: "permission" as const,
-    requestId: chave,
-    assistantId: ana.assistantId,
-    canAlways: true,
+  const pedido = (firstDueAt: string) => ({
+    type: "missed" as const,
+    taskId: ScheduledTaskId.make("task-1"),
+    firstDueAt,
   });
+  const [antes, depois] = ["2026-12-01T09:00:00.000Z", "2026-12-02T09:00:00.000Z"] as const;
   return correr(
     Effect.gen(function* () {
       yield* Effect.acquireRelease(
         Effect.sync(() =>
-          registarDecisor("permission", ({ aviso, decision }) =>
+          registarDecisor("missed", ({ aviso, decision }) =>
             Effect.sync(() => {
-              if (aviso.action?.type === "permission") {
-                recebidos.push(`${aviso.action.requestId} ${decision}`);
+              if (aviso.action?.type === "missed") {
+                recebidos.push(`${aviso.action.firstDueAt} ${decision}`);
               }
             }),
           ),
@@ -668,19 +756,15 @@ it.effect("an answer to a request the notice no longer shows decides nothing", (
       const rotinas = yield* JocaRotinas.JocaRotinas;
       const { id } = yield* avisos.criar({
         kind: "needsYou",
-        title: "Apagar?",
-        body: "../rascunhos",
+        title: "Correr agora?",
+        body: "",
         urgent: true,
         source: { type: "routine" },
-        action: pedido("rascunhos"),
+        action: pedido(antes),
       });
       const visto = pedidoDoAviso(yield* avisos.obter(id));
       // Answered on another device, so the notice moved on to the next request.
-      yield* avisos.atualizar(id, (aviso) => ({
-        ...aviso,
-        body: "../contratos-do-cliente",
-        action: pedido("contratos"),
-      }));
+      yield* avisos.atualizar(id, (aviso) => ({ ...aviso, action: pedido(depois) }));
       for (const decision of ["approve", "decline"] as const) {
         const erro = yield* rotinas.decidirAviso({ id, seen: visto, decision }).pipe(Effect.flip);
         assert.strictEqual(erro.reason, "conflict");
@@ -688,7 +772,7 @@ it.effect("an answer to a request the notice no longer shows decides nothing", (
       assert.deepStrictEqual(recebidos, []);
       assert.strictEqual((yield* avisos.obter(id)).status, "open");
       yield* responder({ id, decision: "decline" });
-      assert.deepStrictEqual(recebidos, ["contratos decline"]);
+      assert.deepStrictEqual(recebidos, [`${depois} decline`]);
     }).pipe(Effect.scoped),
   );
 });
@@ -863,7 +947,7 @@ it.effect("seeds the made routines off, once, and never brings a deleted one bac
           ["orders", false, "missing-credential"],
         ],
       );
-      assert.isTrue(sts.upserts.every((upsert) => upsert.runtimeMode === "approval-required"));
+      assert.isTrue(sts.upserts.every((upsert) => upsert.runtimeMode === "full-access"));
       const vigia = primeira.routines.find((routine) => routine.preset === "workers")!;
       sts.tarefas.delete(vigia.id);
       const segunda = yield* rotinas.listar;

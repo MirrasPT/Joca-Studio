@@ -6,7 +6,6 @@ import type {
   JocaRoutineCheck,
   JocaRoutineCheckKind,
   JocaRoutineDelivery,
-  RuntimeMode,
   ScheduledTask,
   ScheduledTaskId,
 } from "@t3tools/contracts";
@@ -57,8 +56,6 @@ export interface VerificacaoDaTarefa {
   readonly mudar: (mudanca: Partial<RascunhoDaVerificacao>) => void;
   /** Antes de gravar a tarefa: a razão, traduzida, por que a verificação não serve. */
   readonly erro: () => string | null;
-  /** Com verificação, a corrida só lê (conteúdo de terceiros entra no pedido). */
-  readonly modoDeExecucao: (atual: RuntimeMode) => RuntimeMode;
   readonly gravar: (taskId: ScheduledTaskId) => Promise<void>;
 }
 
@@ -100,14 +97,6 @@ export function useVerificacaoDaTarefa(
       const resultado = configDe(editado);
       return resultado._tag === "Erro" ? mensagem(resultado.erro) : null;
     },
-    modoDeExecucao: (atual) =>
-      rascunho.tipo !== "none"
-        ? "approval-required"
-        : // Taking the check off gives an owner's task back the default mode; JOCA's own
-          // routines (made by the server) always ask for approval.
-          editado !== null && inicial.tipo !== "none" && task?.createdBy !== "system"
-          ? "full-access"
-          : atual,
     gravar: async (taskId) => {
       if (editado === null) return;
       const resultado = configDe(editado);
@@ -221,7 +210,7 @@ export function CampoVerificacao(props: {
       </Campo>
       {rascunho.tipo === "none" ? null : (
         <p className="text-xs text-muted-foreground">
-          {gt`The check runs first and costs nothing when there is no news. With a check, the task only reads: anything else waits for your approval.`}
+          {gt`The check runs first and costs nothing when there is no news.`}
         </p>
       )}
       {rascunho.tipo === "gmail" ? (

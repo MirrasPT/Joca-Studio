@@ -260,34 +260,19 @@ export const callArguments = (input: unknown): { readonly callArguments?: string
 
 /** The header of a file in a context diff; its hunks open with a range between the same signs. */
 const CONTEXT_FILE = /^\*\*\* (?!\d+(?:,\d+)? \*{4}$)(.+)$/u;
-/** Of a line of a diff that names files on its own, the names as they are written. */
-const namesOfLine = (line: string): ReadonlyArray<string> | null => {
-  const both = /^diff --git[ \t](.+)$/u.exec(line)?.[1];
-  if (both !== undefined) {
-    const halves = /^("(?:\\.|[^"\\])*"|a\/.*?) ("(?:\\.|[^"\\])*"|b\/.*)$/u.exec(both);
-    return halves === null ? [both] : [halves[1]!, halves[2]!];
-  }
-  const one =
-    /^(?:(?:rename|copy) (?:from|to)[ \t]|Index:[ \t]?|diff --(?:cc|combined)[ \t])(.+)$/u.exec(
-      line,
-    )?.[1];
-  if (one !== undefined) return [one];
-  // `diff -u old new`: which words are files is not worth telling.
-  if (/^diff[ \t]./u.test(line)) return [line.slice(5)];
-  // One side is enough; in a context diff, a line like it opens a hunk.
-  return /^(?:---|\+\+\+)[ \t](?!\d+(?:,\d+)? -{4}$)/u.test(line) ? [sideName(line)] : null;
-};
-/** Of `--- name`, `+++ name` or `*** name`: a tab ends the name. */
-const sideName = (line: string): string => line.slice(4).split("\t")[0]!;
+/**
+ * A line of a diff that names files on its own. One side is enough; in a context diff, a line like
+ * the last one opens a hunk.
+ */
+const NAMES_FILES =
+  /^(?:(?:(?:rename|copy) (?:from|to)[ \t]|Index:|diff[ \t]).|(?:---|\+\+\+)[ \t](?!\d+(?:,\d+)? -{4}$))/u;
 
 /**
- * The lines of a diff that name files, and the names as they are written. What a hunk adds or
- * removes may look like one of them, so its lines are counted; but a count that is not true, or a
- * hunk right after them, tells that they do name a file.
+ * The lines of a diff that name files. What a hunk adds or removes may look like one of them, so
+ * its lines are counted; but a count that is not true, or a hunk right after them, tells that they
+ * do name a file.
  */
-export const diffFiles = (
-  text: string,
-): { readonly lines: ReadonlyArray<string>; readonly names: ReadonlyArray<string> } => {
+const diffFileLines = (text: string): ReadonlyArray<string> => {
   const all = text.split(/\r?\n/u);
   /** The lines that belong to a hunk, by the count it opened with. */
   const inHunk = new Set<number>();
@@ -304,51 +289,44 @@ export const diffFiles = (
     for (let line = index + 1; line < end; line += 1) inHunk.add(line);
     index = end - 1;
   }
-  const lines = new Map<number, ReadonlyArray<string>>();
+  const lines = new Set<number>();
   for (const [index, line] of all.entries()) {
-    const inside = inHunk.has(index);
-    // `patch` takes a diff with blanks before it.
-    const bare = line.trimStart();
-    const own = inside ? null : namesOfLine(bare);
-    if (own !== null) lines.set(index, own);
     const next = all[index + 1] ?? "";
-    if (inside) {
+    if (inHunk.has(index)) {
       if (
         /^---[ \t]/u.test(line) &&
         /^\+\+\+[ \t]/u.test(next) &&
         all[index + 2]?.startsWith("@@") === true
       ) {
-        for (const at of [index, index + 1]) lines.set(at, [sideName(all[at]!)]);
+        lines.add(index).add(index + 1);
       }
-    } else if (CONTEXT_FILE.test(bare) && /^\s*---[ \t]/u.test(next)) {
-      lines.set(index, [sideName(bare)]);
+      continue;
+    }
+    // `patch` takes a diff with blanks before it.
+    const bare = line.trimStart();
+    if (NAMES_FILES.test(bare) || (CONTEXT_FILE.test(bare) && /^\s*---[ \t]/u.test(next))) {
+      lines.add(index);
     }
   }
-  const found = [...lines].sort(([a], [b]) => a - b);
-  return { lines: found.map(([at]) => all[at]!), names: found.flatMap(([, names]) => names) };
+  return all.filter((_, index) => lines.has(index));
 };
 
 const PATCH_HEADER = /^\s*\*\*\*/u;
-const SHORT_LENGTH = 200;
 const shortened = (value: unknown): unknown => {
   if (typeof value === "string") {
     if (value.length <= 500) return value;
     const headers = [
       ...value.split("\n").filter((line) => PATCH_HEADER.test(line)),
-      ...diffFiles(value).lines,
+      ...diffFileLines(value),
     ];
     // One line alone would pass for a path; no path ends in a break.
-    return headers.length > 0 ? `${headers.join("\n")}\n` : `${value.slice(0, SHORT_LENGTH)}…`;
+    return headers.length > 0 ? `${headers.join("\n")}\n` : `${value.slice(0, 200)}…`;
   }
   if (Array.isArray(value)) return value.map(shortened);
   return typeof value === "object" && value !== null
     ? Object.fromEntries(Object.entries(value).map(([name, field]) => [name, shortened(field)]))
     : value;
 };
-
-/** Whether a text may be what `fileCallArguments` left of a longer one. */
-export const maybeShortened = (text: string): boolean =>
-  (text.length === SHORT_LENGTH + 1 && text.endsWith("…")) || PATCH_HEADER.test(text);
 
 /**
  * The same for a change of files, which names them whatever its size: with too much written in it,

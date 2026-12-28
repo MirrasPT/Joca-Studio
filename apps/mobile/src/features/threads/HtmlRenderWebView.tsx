@@ -313,6 +313,14 @@ export function ThreadHtmlRender(props: {
           </View>
         )}
       </View>
+      {props.render.missingParts ? (
+        <Text className="px-3 py-1.5 text-xs text-foreground-muted">
+          <T>
+            Something is missing from this page: a file it uses was not found or cannot be shown
+            here.
+          </T>
+        </Text>
+      ) : null}
     </View>
   );
 }

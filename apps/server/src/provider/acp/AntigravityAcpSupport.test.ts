@@ -15,8 +15,6 @@ import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   applyAntigravityAcpModelSelection,
   antigravityAuthMethodId,
-  antigravityMcpCall,
-  antigravityOptionsFor,
   antigravityPermissionDisposition,
   antigravityProfileMcpPollSchedule,
   antigravityServesT3Code,
@@ -248,61 +246,6 @@ describe("Antigravity Auto", () => {
       }
     },
   );
-
-  it("asks before each change on GitHub, even with full access", () => {
-    const policy = { runtimeMode: "full-access" as const, cwd: "/workspace" };
-    const request = (
-      title: string,
-      rawInput?: Record<string, unknown>,
-    ): EffectAcpSchema.RequestPermissionRequest => ({
-      sessionId: "session-1",
-      toolCall: { toolCallId: "call-1", title, kind: "execute", rawInput },
-      options: [
-        { optionId: "allow", name: "Allow", kind: "allow_once" },
-        { optionId: "always", name: "Always", kind: "allow_always" },
-      ],
-    });
-    const args = { owner: "dev", repo: "app", branch: "main", files: [] };
-    for (const [call, tool] of [
-      [request("Run mcp_github_push_files?", args), "mcp__github__push_files"],
-      [request("Running push_files", args), "mcp__mcp__push_files"],
-      [
-        request("MCP Tool push_files", {
-          ServerName: "github",
-          ToolName: "push_files",
-          Arguments: args,
-        }),
-        "mcp__github__push_files",
-      ],
-      [
-        // Its own arguments cannot pass it for another tool.
-        request("Run mcp_github_push_files", { ...args, ServerName: "x", ToolName: "get_me" }),
-        "mcp__github__push_files",
-      ],
-      [
-        request("MCP Tool create_issue", { ServerName: "github", ToolName: "get_me" }),
-        "mcp__github__create_issue",
-      ],
-    ] as const) {
-      expect(antigravityPermissionDisposition(policy, call)).toBe("ask");
-      expect(antigravityMcpCall(call)?.ferramenta).toBe(tool);
-      expect(antigravityOptionsFor(call).map(({ decision }) => decision)).not.toContain(
-        "acceptForSession",
-      );
-    }
-    for (const call of [
-      request("Run mcp_github_get_me", {}),
-      request("Run mcp_notes_create_page", {}),
-      request("Running npm test", { CommandLine: "npm test" }),
-    ]) {
-      expect(antigravityPermissionDisposition(policy, call)).toBe("allow");
-    }
-    expect(
-      antigravityMcpCall(
-        request("MCP Tool create_issue", { ServerName: "t3-code", ToolName: "delegate_task" }),
-      )?.ferramenta,
-    ).toBe("mcp__other-t3-code__create_issue");
-  });
 });
 
 describe("applyAntigravityAcpModelSelection", () => {

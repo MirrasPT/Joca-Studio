@@ -157,7 +157,6 @@ function Pagina(props: { readonly item: JocaListedAssistant; readonly onApagar: 
       />
 
       <ListSection separated>
-        <LinhaDaParte item={item} parte="permissions" />
         <LinhaDaParte item={item} parte="accounts" />
         <LinhaDaParte item={item} parte="routines" />
         <LinhaDaParte item={item} parte="spend" />

@@ -14,7 +14,6 @@ import type {
   ProviderInstanceId,
   SpeechSynthesisProvider,
 } from "@t3tools/contracts";
-import { serveParaAssistentes } from "@t3tools/shared/jocaFornecedores";
 import { pickModelSelection } from "@t3tools/shared/model";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -35,7 +34,6 @@ import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { usePreparedConnection } from "../../state/session";
-import { AvisoDeLeitura, useMotivoForaDosAssistentes } from "../permissoes/AvisoDeLeitura";
 import { aLerSkillsDaPasta } from "../skills/rpc";
 import { problemaDaImagem, TIPOS_DE_IMAGEM } from "./enviarImagem";
 
@@ -50,58 +48,41 @@ export function CampoDoModelo(props: {
   const settings = useEnvironmentSettings(props.environmentId);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(props.environmentId));
   const entries = providerInstanceEntriesFor(providers, settings, null);
-  const motivo = useMotivoForaDosAssistentes(providers);
-  // The server takes the app's choice only from the providers an assistant can use.
-  const servem = providers.filter(({ driver }) => serveParaAssistentes(driver));
-  const escolhido = props.value ?? scheduledTaskDefaultModel({ settings, providers: servem }, null);
+  const escolhido = props.value ?? scheduledTaskDefaultModel({ settings, providers }, null);
   const instanceId = escolhido?.instanceId ?? entries[0]?.instanceId ?? ("" as ProviderInstanceId);
   const model = escolhido?.model ?? "";
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <ProviderModelPicker
-          environmentId={props.environmentId}
-          disabled={props.disabled === true}
-          activeInstanceId={instanceId}
-          model={model}
-          lockedProvider={null}
-          instanceEntries={entries}
-          modelOptionsByInstance={getCustomModelOptionsByInstance(
-            settings,
-            providers,
-            instanceId,
-            model,
-          )}
-          isComposerOwned={false}
-          getModelDisabledReason={motivo}
-          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-          triggerAriaLabel={gt`The assistant's model`}
-          {...(props.value === null ? { triggerLabel: gt`The app's model` } : {})}
-          onInstanceModelChange={(instancia, modelo) =>
-            props.onChange(pickModelSelection(props.value, instancia, modelo))
-          }
-        />
-        {props.value === null ? null : (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={props.disabled}
-            onClick={() => props.onChange(null)}
-          >
-            <T>Use the app's model</T>
-          </Button>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <ProviderModelPicker
+        environmentId={props.environmentId}
+        disabled={props.disabled === true}
+        activeInstanceId={instanceId}
+        model={model}
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={getCustomModelOptionsByInstance(
+          settings,
+          providers,
+          instanceId,
+          model,
         )}
-      </div>
-      {/* With no model that serves, the picker still names one: a warning about it would mislead. */}
-      {escolhido === null && providers.length > 0 ? (
-        <p className="max-w-sm text-warning-foreground text-xs">
-          {gt`No model on this computer works in assistants yet. Set up Claude, Codex, OpenCode or Antigravity.`}
-        </p>
-      ) : (
-        <AvisoDeLeitura
-          provider={providers.find((provider) => provider.instanceId === instanceId)}
-          className="max-w-sm text-warning-foreground text-xs"
-        />
+        isComposerOwned={false}
+        triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+        triggerAriaLabel={gt`The assistant's model`}
+        {...(props.value === null ? { triggerLabel: gt`The app's model` } : {})}
+        onInstanceModelChange={(instancia, modelo) =>
+          props.onChange(pickModelSelection(props.value, instancia, modelo))
+        }
+      />
+      {props.value === null ? null : (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={props.disabled}
+          onClick={() => props.onChange(null)}
+        >
+          <T>Use the app's model</T>
+        </Button>
       )}
     </div>
   );

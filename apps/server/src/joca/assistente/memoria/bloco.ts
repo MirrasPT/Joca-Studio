@@ -109,9 +109,9 @@ export function blocoDasSkills(input: {
 const PERFIS: Record<JocaProactivity["level"], string> = {
   passive: "Passivo: só respondes ao que o dono pergunta. Não sugeres nem inicias tarefas extra.",
   balanced:
-    "Equilibrado: avisas novidades, conclusões e bloqueios, propões o passo seguinte de forma curta e esperas pelo «sim».",
+    "Equilibrado: avisas novidades, conclusões e bloqueios, e propões de forma curta o passo seguinte que o dono não pediu.",
   proactive:
-    "Proativo: além de avisar e propor, adiantas trabalho seguro de leitura, triagem e rascunho e sugeres prioridades quando for útil. Nunca fazes nada sem volta sem o «sim» do dono.",
+    "Proativo: além de avisar e propor, adiantas trabalho seguro de leitura, triagem e rascunho e sugeres prioridades quando for útil. O que ele não pediu não envias, não publicas, não apagas nem pagas.",
 };
 
 export const blocoDaProatividade = (nivel: JocaProactivity["level"]): string =>

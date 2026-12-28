@@ -90,7 +90,7 @@ export function HtmlRenderFrame(props: {
     return () => onFullscreenChange?.(false);
   }, [expanded, onFullscreenChange]);
 
-  return (
+  const frame = (
     <div ref={observeBox} className="group/html-render relative" style={{ height }}>
       {src !== null ? (
         <>
@@ -160,5 +160,17 @@ export function HtmlRenderFrame(props: {
         </p>
       ) : null}
     </div>
+  );
+  return props.htmlRender.missingParts ? (
+    <>
+      {frame}
+      <p className="px-3 py-1.5 text-xs text-muted-foreground">
+        <T>
+          Something is missing from this page: a file it uses was not found or cannot be shown here.
+        </T>
+      </p>
+    </>
+  ) : (
+    frame
   );
 }

@@ -6,6 +6,7 @@ import {
   type JocaAssistantCreateInput,
   type JocaAssistantsError,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ScheduledTaskId,
   type ServerProvider,
@@ -575,31 +576,20 @@ it.effect("a new assistant starts on a provider this computer has, not one it on
   ),
 );
 
-it.effect("an assistant is never made, changed or left on a provider it cannot use", () =>
+it.effect("an assistant works on any provider, with the app's own access mode", () =>
   Effect.gen(function* () {
     const gestao = yield* JocaGestao.JocaAssistentesGestao;
-    const assistentes = yield* JocaAssistentes.JocaAssistentes;
-    const settings = yield* ServerSettings.ServerSettingsService;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const cursor = { instanceId: ProviderInstanceId.make("cursor"), model: "auto" };
-    assert.equal(yield* motivo(gestao.criar(pedido({ modelSelection: cursor }))), "invalid");
-    assert.lengthOf(yield* assistentes.listar, 0);
-
-    // The app may use it for the person's own chats: the assistant starts on one of its own.
-    yield* settings.updateSettings({ defaultModelSelection: cursor });
-    const bia = yield* gestao.criar(pedido());
-    const doChat = Effect.map(
-      threads.getThreadShell(bia.mainThreadId!),
-      (chat) => chat?.modelSelection.instanceId,
-    );
-    const antes = yield* doChat;
-    assert.equal(antes, "codex");
-    assert.equal(
-      yield* motivo(gestao.atualizar(id, bia.revision, { name: "Rui", modelSelection: cursor })),
-      "invalid",
-    );
-    assert.equal((yield* assistentes.obter(id)).name, "Bia");
-    assert.equal(yield* doChat, antes);
+    yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+      providerInstances: {
+        [cursor.instanceId]: { driver: ProviderDriverKind.make("cursor"), enabled: true },
+      },
+    });
+    const bia = yield* gestao.criar(pedido({ modelSelection: cursor }));
+    const chat = yield* threads.getThreadShell(bia.mainThreadId!);
+    assert.equal(chat?.modelSelection.instanceId, "cursor");
+    assert.equal(chat?.runtimeMode, "full-access");
   }).pipe(
     Effect.provide(
       Layer.mergeAll(JocaGestao.layer, JocaAssistentes.layer, JocaSkills.layer).pipe(

@@ -2,6 +2,7 @@
 // mandou (ficheiro escrito pela app de computador) e, sem a app para lhe dar o «Parar», não começa.
 import {
   JOCA_CONTROL_OWNER_FILE,
+  jocaControlAsksTogether,
   jocaControlMode,
   type JocaControlDesktopPedido,
   type JocaControlDesktopResposta,
@@ -48,6 +49,10 @@ const ESPERA = 250;
 
 const SEM_ORDENS: JocaControlOwner = { stops: 0, stopped: false, paused: false, modes: {} };
 const decodeOwner = Schema.decodeUnknownEffect(Schema.fromJsonString(JocaControlOwner));
+
+/** Told once, to the chat whose request to work together ended with its turn. */
+export const PEDIDO_EXPIRADO =
+  "Your earlier request to work together expired: your turn ended before the user answered, so it left their screen.";
 
 const failure = (message: string) =>
   new OrchestratorMcpFailure({ code: "capability_denied", message });
@@ -97,6 +102,8 @@ export class JocaControlo extends Context.Service<
       patch: { readonly target: JocaControlSession["target"] },
     ) => Effect.Effect<JocaControlMode | undefined, OrchestratorMcpFailure>;
     readonly close: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Whether the chat's request to work together ended unanswered with its turn. True once. */
+    readonly askExpired: (threadId: ThreadId) => Effect.Effect<boolean>;
     /** The desktop app's processes: Joca Studio, whatever its windows call themselves. */
     readonly appPids: Effect.Effect<ReadonlySet<number>>;
     /** Borrows the real mouse for one window, once the owner said yes and let go of it. */
@@ -163,6 +170,8 @@ const make = Effect.gen(function* () {
   const lock = yield* Semaphore.make(1);
   /** Chats that drove the computer in this turn: what the owner picked for them ends with it. */
   const drove = new Set<ThreadId>();
+  /** Chats whose request ended unanswered with their turn, until they are told. */
+  const expiraram = new Set<ThreadId>();
   /** The newest message of the person to each chat, and the chats that have not read one. */
   const saidAt = new Map<ThreadId, number>();
   const porLer = new Set<ThreadId>();
@@ -286,11 +295,16 @@ const make = Effect.gen(function* () {
   // A turn that ends lets go of the computer and of what the owner picked for that chat.
   const turnEnded = (threadId: ThreadId) =>
     lock.withPermits(1)(
-      Effect.suspend(() => {
-        if (!drove.delete(threadId)) return Effect.void;
+      Effect.gen(function* () {
+        if (!drove.delete(threadId)) return;
+        const session = sessions.get(threadId);
+        // Read before the desktop forgets what the owner picked.
+        if (session !== undefined && jocaControlAsksTogether(yield* readOwner, session)) {
+          expiraram.add(threadId);
+        }
         sessions.delete(threadId);
         porLer.delete(threadId);
-        return push(sessions.values(), { ended: [threadId] }).pipe(Effect.asVoid);
+        yield* push(sessions.values(), { ended: [threadId] });
       }),
     );
 
@@ -371,6 +385,9 @@ const make = Effect.gen(function* () {
       return yield* modeOf(next);
     }, lock.withPermits(1)),
     close,
+    askExpired: Effect.fn("JocaControlo.askExpired")((threadId: ThreadId) =>
+      Effect.sync(() => expiraram.delete(threadId)),
+    ),
     appPids: Effect.succeed(appPids),
     takeMouse,
     mouseGate,

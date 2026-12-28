@@ -91,8 +91,8 @@ const JocaRoutinesTool = Tool.make("joca_routines", {
     "Reminders, alarms and routines of this assistant: this is how you do something later or again and again, and the app wakes you for it. " +
     "set_alarm: «remind me in 3 minutes», «wake me tomorrow at 7», «at 6 pm check X». Give `text` (what to say or do then) and either `inMinutes` or `at`, the person's local date and time with no offset (2027-07-01T09:00); an hour in another place takes that place's offset. It is set at once, no card. Then tell the person the `rings` it returns. " +
     "list: your routines and alarms, where their news goes and next runs. " +
-    "propose: create, update or delete a routine (`operation`); the owner confirms a card and nothing changes before that. On update send in `routine` only what the owner asked to change: the rest stays, also whether it is on. After a task the owner may want repeated, offer to save it. " +
-    "`routine.run`: message writes `instructions` in this chat at that time and you answer it (default for an alarm); bot works apart, may only read, and brings back just the result (default for the rest). " +
+    "propose: create, update or delete a routine (`operation`). Status done: it is already changed, so tell the person what you did. Status waiting_owner: the owner confirms a card and nothing changes before that. Only what they asked for. On update send in `routine` only what the owner asked to change: the rest stays, also whether it is on. After a task the owner may want repeated, offer to save it. " +
+    "`routine.run`: message writes `instructions` in this chat at that time and you answer it (default for an alarm); bot works apart and brings back just the result (default for the rest). " +
     "Checks (`routine.check.kind`): gmail (`account`: a Google account id from joca_consult connections, no credential; optional `query` in Gmail search syntax, e.g. `from:joana OR encomenda`); email (IMAP credential; `from`, `subject`); tasks (the task service; `newAssigned`, `dueToday`, `overdue`, `statusChanges`, each left out = on); webhook (`url` of a JSON or RSS endpoint, `format` json or rss, `secretName` of a vault secret, `secretHeader` (default Authorization: Bearer), JSON `itemsPath` and `idPath`); page (`url`, `contains`); workers; morning; always (no check: runs each time). " +
     "Schedule: interval `everyMs` of at least 600000, fixed_time `timeOfDay` HH:MM with optional `weekdays` (`timeZone` only for an hour in another place), or once `runAt`, local time with no offset. " +
     "`routine.delivery`: chat (this chat, then a short notice; the default except workers and morning), notice (a notice and phone push only) or both. " +
@@ -150,6 +150,12 @@ const JocaRoutinesTool = Tool.make("joca_routines", {
     }),
     // No notice id: an agent that had it could make a link that answers its own proposal.
     Schema.Struct({ status: Schema.Literal("waiting_owner") }),
+    Schema.Struct({
+      status: Schema.Literal("done"),
+      operation: Schema.Literals(["create", "update", "delete"]),
+      routineId: ScheduledTaskId,
+      name: Schema.String,
+    }),
     Schema.Struct({
       status: Schema.Literal("alarm_set"),
       routineId: ScheduledTaskId,

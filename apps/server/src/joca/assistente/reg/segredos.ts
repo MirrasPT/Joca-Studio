@@ -337,20 +337,18 @@ const eChaveDeSegredo = (chave: string) =>
   NOME_DE_CHAVE.test(chave.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase());
 const PROFUNDIDADE = 6;
 
-type Tapar = (texto: string) => string;
-
-/** `tapar` sees each text as written, before `JSON.stringify`, whose escapes would hide its end. */
-const semChavesDeSegredo = (valor: unknown, profundidade: number, tapar: Tapar): unknown => {
+/** Each text is cleaned as written, before `JSON.stringify`, whose escapes would hide its end. */
+const semChavesDeSegredo = (valor: unknown, profundidade: number): unknown => {
   if (profundidade <= 0) return "…";
-  if (typeof valor === "string") return tapar(valor);
+  if (typeof valor === "string") return limparParaRegisto(valor);
   if (Array.isArray(valor)) {
-    return valor.map((item) => semChavesDeSegredo(item, profundidade - 1, tapar));
+    return valor.map((item) => semChavesDeSegredo(item, profundidade - 1));
   }
   if (valor === null || typeof valor !== "object") return valor;
   const limpo: Record<string, unknown> = {};
   for (const [chave, item] of Object.entries(valor)) {
     if (eChaveDeSegredo(chave)) continue;
-    limpo[chave] = semChavesDeSegredo(item, profundidade - 1, tapar);
+    limpo[chave] = semChavesDeSegredo(item, profundidade - 1);
   }
   return limpo;
 };
@@ -376,7 +374,7 @@ const semTextoDaMemoria = (operacoes: unknown) =>
       })
     : comprimento(operacoes);
 
-const especificos = (nome: string, argumentos: Record<string, unknown>, tapar: Tapar): unknown => {
+const especificos = (nome: string, argumentos: Record<string, unknown>): unknown => {
   switch (nome) {
     case "request_secret":
       return apenas(argumentos, "label");
@@ -391,7 +389,7 @@ const especificos = (nome: string, argumentos: Record<string, unknown>, tapar: T
     }
     case "preview_evaluate":
       return typeof argumentos.expression === "string"
-        ? { ...argumentos, expression: tapar(argumentos.expression).slice(0, 80) }
+        ? { ...argumentos, expression: limparParaRegisto(argumentos.expression).slice(0, 80) }
         : argumentos;
     case "joca_memory":
       return { scope: argumentos.scope, operations: semTextoDaMemoria(argumentos.operations) };
@@ -400,58 +398,40 @@ const especificos = (nome: string, argumentos: Record<string, unknown>, tapar: T
   }
 };
 
-const semValoresDeSegredo = (valor: unknown, semRepetir: string | undefined): unknown => {
+const semValoresDeSegredo = (valor: unknown): unknown => {
   // Before `JSON.stringify`, whose escapes would hide where a secret ends.
   if (typeof valor === "string") return limparSegredos(valor);
-  if (Array.isArray(valor)) return valor.map((item) => semValoresDeSegredo(item, semRepetir));
+  if (Array.isArray(valor)) return valor.map(semValoresDeSegredo);
   if (valor === null || typeof valor !== "object") return valor;
   return Object.fromEntries(
-    Object.entries(valor)
-      .filter(([, item]) => item !== semRepetir)
-      .map(([chave, item]) => [
-        chave,
-        eChaveDeSegredo(chave) ? SEGREDO : semValoresDeSegredo(item, semRepetir),
-      ]),
+    Object.entries(valor).map(([chave, item]) => [
+      chave,
+      eChaveDeSegredo(chave) ? SEGREDO : semValoresDeSegredo(item),
+    ]),
   );
 };
 
 /**
  * Every argument of a call, for its card: a secret is named and hidden, and nothing is left out in
- * silence. `semRepetir` is the sentence shown beside it.
+ * silence.
  */
-export const argumentosPorInteiro = (
-  ferramenta: string,
-  argumentos: unknown,
-  semRepetir?: string,
-): string => {
-  const nome = nomeCurto(ferramenta);
-  const base =
-    nome === "preview_act" && argumentos !== null && typeof argumentos === "object"
-      ? especificos(nome, argumentos as Record<string, unknown>, limparSegredos)
-      : argumentos;
-  return taparNumerosDeCartao(JSON.stringify(semValoresDeSegredo(base, semRepetir)) ?? "");
-};
+export const argumentosPorInteiro = (argumentos: unknown): string =>
+  taparNumerosDeCartao(JSON.stringify(semValoresDeSegredo(argumentos)) ?? "");
 
 /** `mcp__<server>__<tool>` (Claude), `<server>.<tool>` (Codex) and bare names give the same name. */
 const nomeCurto = (ferramenta: string) => ferramenta.split(/__|\./u).at(-1) ?? ferramenta;
 
-const argumentosLimpos = (ferramenta: string, argumentos: unknown, tapar: Tapar): string => {
+export const limparArgumentosParaRegisto = (ferramenta: string, argumentos: unknown): string => {
   if (argumentos === undefined || argumentos === null) return "";
   const nome = nomeCurto(ferramenta);
   if (typeof argumentos === "string") {
-    const texto = nome === "joca_memory" ? comprimento(argumentos) : tapar(argumentos);
+    const texto = nome === "joca_memory" ? comprimento(argumentos) : limparParaRegisto(argumentos);
     return texto.slice(0, MAX_ARGUMENTOS);
   }
   const base =
     typeof argumentos === "object" && !Array.isArray(argumentos)
-      ? especificos(nome, argumentos as Record<string, unknown>, tapar)
+      ? especificos(nome, argumentos as Record<string, unknown>)
       : argumentos;
-  const texto = JSON.stringify(semChavesDeSegredo(base, PROFUNDIDADE, tapar)) ?? "";
+  const texto = JSON.stringify(semChavesDeSegredo(base, PROFUNDIDADE)) ?? "";
   return taparNumerosDeCartao(texto).slice(0, MAX_ARGUMENTOS);
 };
-
-export const limparArgumentos = (ferramenta: string, argumentos: unknown): string =>
-  argumentosLimpos(ferramenta, argumentos, limparSegredos);
-
-export const limparArgumentosParaRegisto = (ferramenta: string, argumentos: unknown): string =>
-  argumentosLimpos(ferramenta, argumentos, limparParaRegisto);

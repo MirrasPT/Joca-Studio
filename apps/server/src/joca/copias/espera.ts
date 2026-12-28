@@ -41,7 +41,8 @@ const doAssistente = (threadId: ThreadId): Effect.Effect<EstadoDaParagem> => {
 /**
  * Whether this chat may start something by itself. Stopped by the person holds only what answers to
  * an assistant; a restore holds every chat. `pedidoEm`: when the person asked for it, since what
- * they ask an assistant after stopping everything goes, like a message they type.
+ * they ask an assistant after stopping everything reaches the chat, like a message they type; the
+ * turn does not start, and the chat says why.
  */
 export const estadoDoFio = (
   sql: Sql,

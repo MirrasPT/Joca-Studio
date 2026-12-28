@@ -87,6 +87,11 @@ const rotinas = Effect.gen(function* () {
     }));
 });
 
+const modos = Effect.gen(function* () {
+  const { tasks } = yield* (yield* ScheduledTaskService.ScheduledTaskService).list();
+  return tasks.filter((task) => task.assistantId === id).map(({ runtimeMode }) => runtimeMode);
+});
+
 const motivo = <A, R>(effect: Effect.Effect<A, JocaAssistantsError, R>) =>
   Effect.flip(effect).pipe(Effect.map((error) => error.reason));
 
@@ -138,6 +143,20 @@ it.effect("moves an assistant with its routines stopped, and never leaves two ru
       assert.strictEqual(yield* motivo(passagem.receber(pacote)), "conflict");
       assert.deepStrictEqual(yield* passagem.ligarRotinas(id), { started: 1, failed: 0 });
       assert.deepStrictEqual(yield* rotinas, [{ title: "Ver encomendas", enabled: true }]);
+    }).pipe(comMaquina);
+  }),
+);
+
+it.effect("a routine that comes from an app before 1.1.4 gets full access", () =>
+  Effect.gen(function* () {
+    const pacote = yield* Effect.gen(function* () {
+      yield* criarBia;
+      const passagem = yield* JocaPassagem.JocaPassagem;
+      return yield* lerPacote(yield* passagem.sair({ assistantId: id, toMachine: "Portátil" }));
+    }).pipe(comMaquina);
+    yield* Effect.gen(function* () {
+      yield* (yield* JocaPassagem.JocaPassagem).receber({ ...pacote, app: "1.1.0" });
+      assert.deepStrictEqual(yield* modos, ["full-access"]);
     }).pipe(comMaquina);
   }),
 );

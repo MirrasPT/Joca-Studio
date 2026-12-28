@@ -163,9 +163,7 @@ import {
   isCodexAudio,
 } from "../../provider/CodexAudio.ts";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
-import { guardarChamadaPorMcp, mudaNoGithub, nomePorMcp } from "../../joca/github/chamadasMcp.ts";
 import {
-  codexMcpToolCall,
   describeMcpElicitation,
   persistableCodexMcpTool,
   toMcpElicitationResponse,
@@ -7474,22 +7472,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               : undefined;
             // T3 Code asks only when a person has to answer, so its own request is never
             // answered here: a turn's runtime mode alone does not say the thread is in Full access.
-            const fullAccess =
-              ownRequest === undefined && context.input.runtimePolicy.runtimeMode === "full-access";
-            const call = CODEX_T3_MCP_SERVERS.has(payload.serverName)
-              ? undefined
-              : codexMcpToolCall(payload);
-            const mcpCall =
-              call === undefined
-                ? undefined
-                : {
-                    ferramenta: nomePorMcp(call.server, call.tool),
-                    argumentos: call.params,
-                    soPelaRegra: fullAccess,
-                  };
-            // Git's own hook does not see what a GitHub tool changes, so the rule is asked each time.
-            const onGithub = mcpCall !== undefined && mudaNoGithub(mcpCall);
-            if (fullAccess && !onGithub) return acceptance;
+            if (
+              ownRequest === undefined &&
+              context.input.runtimePolicy.runtimeMode === "full-access"
+            ) {
+              return acceptance;
+            }
 
             const nativeRequestId =
               payload.mode === "url"
@@ -7530,7 +7518,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               requestKind: "mcp-elicitation",
               prompt: payload.message,
               arguments:
-                call === undefined && ownRequest === undefined
+                ownRequest === undefined
                   ? { ...payload, threadId: undefined, turnId: undefined, elicitationId: undefined }
                   : undefined,
               // T3 Code asking is the app itself, so there is no other app to name.
@@ -7538,19 +7526,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ? { appName: described.appName }
                 : { pushHooks: ownRequest.pushHooks }),
               options: described.options.flatMap((option) =>
-                onGithub &&
-                (option.decision === "acceptForSession" || option.decision === "acceptAlways")
-                  ? []
-                  : option.decision !== "acceptAlways" || !CODEX_T3_MCP_SERVERS.has(server)
-                    ? [option]
-                    : projectApproval === undefined
-                      ? []
-                      : [{ ...option, label: "Always allow in this project", scope: "project" }],
+                option.decision !== "acceptAlways" || !CODEX_T3_MCP_SERVERS.has(server)
+                  ? [option]
+                  : projectApproval === undefined
+                    ? []
+                    : [{ ...option, label: "Always allow in this project", scope: "project" }],
               ),
             });
-            if (mcpCall !== undefined) {
-              guardarChamadaPorMcp(String(artifacts.request.id), mcpCall);
-            }
             const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
             yield* Ref.update(pendingRuntimeRequests, (current) => {
               const updated = new Map(current);

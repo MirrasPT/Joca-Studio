@@ -24,7 +24,6 @@ import { newMessageId } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { threadEnvironment } from "../../state/threads";
-import { useChatDeAssistente } from "../permissoes/AvisoDeLeitura";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 
 /** Read on render: a limit that resets shows up with the next change on screen. */
@@ -46,10 +45,6 @@ export function useContinuarComOutroModelo(input: {
 
   const { environmentId, projection, providers } = input;
   const run = projection === null ? null : jocaParadaPeloLimite(projection);
-  const ofAssistant = useChatDeAssistente(
-    projection === null ? null : scopeThreadRef(environmentId, projection.thread.id),
-    projection?.thread.projectId ?? null,
-  );
   if (projection === null || run === null) return null;
   const { thread } = projection;
   const accounts = accountsNow({
@@ -60,7 +55,6 @@ export function useContinuarComOutroModelo(input: {
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     canHandOff: threadSupportsProviderHandoff(projection),
-    ofAssistant,
   });
   const first = accounts[0];
   if (first === undefined) return null;

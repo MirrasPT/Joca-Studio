@@ -4,7 +4,6 @@ import { msg } from "gt-react-native";
 export const PARTES = [
   "instructions",
   "proactivity",
-  "permissions",
   "accounts",
   "routines",
   "spend",
@@ -17,7 +16,6 @@ export type Parte = (typeof PARTES)[number];
 export const TITULO_DA_PARTE: Record<Parte, string> = {
   instructions: msg("Instructions"),
   proactivity: msg("When it may talk to you"),
-  permissions: msg("What it may do"),
   accounts: msg("Accounts it may use"),
   routines: msg("Routines and alarms"),
   spend: msg("Assistant spend"),

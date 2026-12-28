@@ -4,6 +4,7 @@
 import {
   type AssistantId,
   CommandId,
+  isRuntimeModeAbove,
   type JocaCredentialName,
   type JocaNotice,
   type JocaNoticeDecideInput,
@@ -21,6 +22,8 @@ import {
   type JocaRoutineSummary,
   type JocaRoutinesSnapshot,
   type ModelSelection,
+  type OrchestrationV2ThreadShell,
+  type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskId,
   type SecretRef,
@@ -48,7 +51,12 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import { decisorDe } from "../../avisos/decisores.ts";
 import { abrirInteiros } from "../../avisos/inteiros.ts";
 import { semProvaDeLeitura } from "../../avisos/pedido.ts";
-import { linguaDaPessoa, motivoDaParagem, tituloDaParagem } from "../../gasto/frases.ts";
+import {
+  type Lingua,
+  linguaDaPessoa,
+  motivoDaParagem,
+  tituloDaParagem,
+} from "../../gasto/frases.ts";
 import { aceitarParagem, paragemPorResponder } from "../../gasto/paragens.ts";
 import { jocaViveNoutraMaquina } from "../casa.ts";
 import * as JocaMemoria from "../memoria/JocaMemoria.ts";
@@ -94,7 +102,7 @@ import {
   nomeDoFuso,
   semFusoDaqui,
 } from "./hora.ts";
-import { rascunhoParaTarefa } from "./tarefa.ts";
+import { acessoTotal, rascunhoParaTarefa } from "./tarefa.ts";
 import { JOCA_NOTICE_EXPIRY_MS, presetConhecido, type RotinaGuardada } from "./tipos.ts";
 
 const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -158,11 +166,38 @@ const TITULOS = {
   delete: (nome: string) => `Apagar a rotina «${nome}»?`,
 };
 
+/** What the routine will ask the person, by the mode it runs in. */
+const O_QUE_PEDE: Record<Lingua, Record<RuntimeMode, string>> = {
+  pt: {
+    "approval-required":
+      "Modo: Supervisionado. Pede-te antes de correr comandos e de mudar ficheiros.",
+    "auto-accept-edits":
+      "Modo: Aceitar edições automaticamente. Muda ficheiros sozinho e pede-te antes de outras ações.",
+    auto: "Modo: Automático. O fornecedor aprova as ações normais e pede-te as outras; sem essa função, pede-te sempre.",
+    "full-access":
+      "Modo: Acesso total. Faz sozinho o que as instruções dizem, sem te pedir. Só o cofre pergunta.",
+  },
+  en: {
+    "approval-required":
+      "Mode: Supervised. It asks you before running commands and changing files.",
+    "auto-accept-edits":
+      "Mode: Auto-accept edits. It changes files on its own and asks you before other actions.",
+    auto: "Mode: Auto. The provider approves routine actions and asks you about the rest; without that feature, it always asks.",
+    "full-access":
+      "Mode: Full access. It does what the instructions say on its own, without asking you. Only the vault asks.",
+  },
+};
+
 const corpoDaProposta = (
   proposal: JocaRoutineProposal,
   fuso: Fuso,
   /** Left out: a card that takes the routine away. */
-  corrida: { readonly modelo: string; readonly ligada: boolean } | null,
+  corrida: {
+    readonly modelo: string;
+    readonly ligada: boolean;
+    readonly modo: RuntimeMode;
+    readonly lingua: Lingua;
+  } | null,
 ) => {
   const draft = proposal.draft ?? proposal.before;
   if (draft === null) return "";
@@ -178,7 +213,7 @@ const corpoDaProposta = (
         ]),
     `Verificação: ${descreverVerificacao(draft.check)}`,
     `Instruções: ${draft.instructions}`,
-    "Lê e prepara sozinho. Antes de enviar, apagar, publicar ou pagar, pede-te.",
+    ...(corrida === null ? [] : [O_QUE_PEDE[corrida.lingua][corrida.modo]]),
   ].join("\n");
 };
 
@@ -202,6 +237,14 @@ const chaveDaParagem = (id: ScheduledTaskId) => `${PREFIXO_DA_PARAGEM}${id}`;
 
 const erro = (reason: JocaRoutineError["reason"], detail: string) =>
   new JocaRoutineError({ reason, detail });
+
+const doChat = ({
+  modelSelection,
+  runtimeMode,
+}: Pick<OrchestrationV2ThreadShell, "modelSelection" | "runtimeMode">) => ({
+  modelSelection,
+  runtimeMode,
+});
 
 // One per process: two reads at once must not seed the same routine twice.
 const cadeadoDeSemear = Semaphore.makeUnsafe(1);
@@ -295,6 +338,11 @@ export class JocaRotinas extends Context.Service<
       /** Left out: the assistant brought from the previous app. */
       readonly assistantId?: AssistantId | undefined;
     }) => Effect.Effect<{ readonly noticeId: string }, JocaRoutineError>;
+    /** Does it at once, with no card: for a chat in Full access. */
+    readonly aplicar: (input: {
+      readonly proposal: JocaRoutineProposal;
+      readonly assistantId?: AssistantId | undefined;
+    }) => Effect.Effect<ScheduledTaskId, JocaRoutineError>;
     /** «Remind me at 6» is already the request, so an alarm has no card. */
     readonly criarAlarme: (input: {
       readonly draft: JocaRoutineDraft;
@@ -425,25 +473,47 @@ const make = Effect.gen(function* () {
     } satisfies Dono;
   });
 
-  /** The model of the chat a proposal came from, else JOCA's chat, else the text model. */
-  const modeloDaRotina = Effect.fn("JocaRotinas.modeloDaRotina")(function* (
+  /**
+   * The model and access of the chat a proposal came from, else of the assistant's own chat. With
+   * no chat to follow: the text model, and full access. Never more access than the chat it came from.
+   */
+  const comoOChat = Effect.fn("JocaRotinas.comoOChat")(function* (
+    dono: Dono,
+    threadId: ThreadId | null,
+  ) {
+    const origem =
+      threadId === null
+        ? null
+        : yield* threads
+            .getThreadShell(threadId)
+            .pipe(Effect.mapError(() => erro("io", "Could not read what this chat may do.")));
+    const escolha = yield* modeloEAcesso(dono, threadId);
+    return origem !== null && isRuntimeModeAbove(escolha.runtimeMode, origem.runtimeMode)
+      ? { ...escolha, runtimeMode: origem.runtimeMode }
+      : escolha;
+  });
+
+  const modeloEAcesso = Effect.fnUntraced(function* (
     { projectId, chat: permanente }: Dono,
     threadId: ThreadId | null,
   ) {
     for (const id of [threadId, permanente?.threadId ?? null]) {
       if (id === null) continue;
       const shell = yield* threads.getThreadShell(id).pipe(Effect.orElseSucceed(() => null));
-      if (shell !== null && shell.projectId === projectId) return shell.modelSelection;
+      if (shell !== null && shell.projectId === projectId) return doChat(shell);
     }
     const snapshot = yield* threads
       .getShellSnapshot({ projectId })
       .pipe(Effect.orElseSucceed(() => ({ threads: [] as const })));
     const chat = chatPrincipalDoJoca(snapshot.threads);
-    if (chat !== null) return chat.modelSelection;
+    if (chat !== null) return doChat(chat);
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError(() => erro("io", "Could not read the settings.")),
     );
-    return settings.textGenerationModelSelection as ModelSelection;
+    return {
+      modelSelection: settings.textGenerationModelSelection as ModelSelection,
+      runtimeMode: acessoTotal(settingsService),
+    };
   });
 
   // JOCA: TAREFAS — another version's routines of the connected service become this version's,
@@ -523,7 +593,7 @@ const make = Effect.gen(function* () {
         (preset !== "tasks" || (servico !== undefined && !emEspera)),
     );
     if (faltam.length === 0) return;
-    const modelSelection = yield* modeloDaRotina(dono, null);
+    const comoChat = yield* comoOChat(dono, null);
     const temEmail = (yield* comContexto(presencas)).email;
     for (const preset of faltam) {
       // JOCA: LIMPO — every made routine is born off, the email one too even with its credential.
@@ -534,9 +604,7 @@ const make = Effect.gen(function* () {
           : PRESETS[preset].draft;
       const bloqueada = preset === "email" ? !temEmail : semCredencial;
       const { task } = yield* scheduledTasks
-        .upsert(
-          rascunhoParaTarefa(draft, { projectId, modelSelection, assistantId, enabled: false }),
-        )
+        .upsert(rascunhoParaTarefa(draft, { projectId, ...comoChat, assistantId, enabled: false }))
         .pipe(Effect.mapError(() => erro("io", `Could not create the ${preset} routine.`)));
       yield* comContexto(
         gravarRotina(
@@ -666,9 +734,14 @@ const make = Effect.gen(function* () {
       proposal.routineId === null
         ? undefined
         : (yield* tarefas).tasks.find((task) => task.id === proposal.routineId);
-    const modelo =
-      atual?.modelSelection ??
-      (dono === null ? null : yield* modeloDaRotina(dono, proposal.threadId));
+    const corre = atual ?? (dono === null ? null : yield* comoOChat(dono, proposal.threadId));
+    // A message is said in the assistant's permanent chat, in the mode of that chat.
+    const naConversa = dono?.chat != null && (pedida.draft?.run ?? atual?.delivery) === "message";
+    const modo = naConversa ? (yield* comoOChat(dono, null)).runtimeMode : corre?.runtimeMode;
+    const lingua = yield* settingsService.getSettings.pipe(
+      Effect.map(linguaDaPessoa),
+      Effect.orElseSucceed(() => "pt" as const),
+    );
     const agora = yield* DateTime.now;
     const aviso = yield* avisos.criar({
       kind: "needsYou",
@@ -676,9 +749,14 @@ const make = Effect.gen(function* () {
       body: corpoDaProposta(
         proposal,
         yield* fuso,
-        modelo === null || proposal.operation === "delete"
+        corre === null || modo === undefined || proposal.operation === "delete"
           ? null
-          : { modelo: modelo.model, ligada: proposal.enabled ?? atual?.enabled ?? true },
+          : {
+              modelo: corre.modelSelection.model,
+              ligada: proposal.enabled ?? atual?.enabled ?? true,
+              modo,
+              lingua,
+            },
       ),
       urgent: false,
       source: {
@@ -707,7 +785,7 @@ const make = Effect.gen(function* () {
           { ...draft, schedule: semFusoDaqui(draft.schedule) },
           {
             projectId: dono.projectId,
-            modelSelection: yield* modeloDaRotina(dono, threadId),
+            ...(yield* comoOChat(dono, threadId)),
             assistantId: dono.assistantId ?? undefined,
           },
         ),
@@ -734,7 +812,8 @@ const make = Effect.gen(function* () {
   const aplicarProposta = Effect.fn("JocaRotinas.aplicarProposta")(function* (
     proposal: JocaRoutineProposal,
     assistantId: AssistantId | undefined,
-    noticeId: string,
+    /** An answer that reaches here twice, after a crash, must not leave two routines. */
+    noticeId?: string,
   ) {
     const dono = yield* donoOuNada(assistantId);
     if (dono === null) return yield* erro("unavailable", "JOCA is not set up on this server.");
@@ -743,7 +822,7 @@ const make = Effect.gen(function* () {
       if (proposal.routineId === null) return yield* erro("invalid", "Nothing to delete.");
       yield* scheduledTasks.delete({ id: proposal.routineId }).pipe(Effect.mapError(falhou));
       yield* comContexto(apagarRotina(proposal.routineId));
-      return;
+      return proposal.routineId;
     }
     if (proposal.draft === null) return yield* erro("invalid", "The proposal has no routine.");
     const draft = yield* comHora(proposal.draft);
@@ -766,6 +845,7 @@ const make = Effect.gen(function* () {
             {
               projectId: atual.projectId,
               modelSelection: atual.modelSelection,
+              runtimeMode: atual.runtimeMode,
               enabled: proposal.enabled ?? atual.enabled,
               workspaceStrategy: atual.workspaceStrategy,
               interactionMode: atual.interactionMode,
@@ -807,11 +887,20 @@ const make = Effect.gen(function* () {
             draft.delivery ?? (Option.isSome(anterior) ? anterior.value.delivery : undefined),
         }),
       );
-      return;
+      return routineId;
     }
-    // An answer that reaches here twice, after a crash, must not leave two routines.
-    yield* guardarNova(dono, draft, proposal.threadId, CommandId.make(`joca-aviso:${noticeId}`));
+    const nova = yield* guardarNova(
+      dono,
+      draft,
+      proposal.threadId,
+      noticeId === undefined ? undefined : CommandId.make(`joca-aviso:${noticeId}`),
+    );
+    return nova.id;
   });
+
+  const aplicar: JocaRotinas["Service"]["aplicar"] = Effect.fn("JocaRotinas.aplicar")(
+    ({ proposal, assistantId }) => aplicarProposta(proposal, assistantId),
+  );
 
   const pedidoPendente = Effect.fn("JocaRotinas.pedidoPendente")(function* (
     threadId: ThreadId,
@@ -898,11 +987,7 @@ const make = Effect.gen(function* () {
           return yield* fechar("seen");
         case "rule":
           yield* regras
-            .decidirPedido({
-              requestId: action.requestId,
-              decision: input.decision,
-              ...(input.scope === "chat" ? { sempreNoChat: true } : {}),
-            })
+            .decidirPedido({ requestId: action.requestId, decision: input.decision })
             .pipe(
               // Answered before and left open: the card goes, and the person is told why.
               Effect.tapError((error) =>
@@ -918,41 +1003,18 @@ const make = Effect.gen(function* () {
           if (aprovar) return yield* erro("invalid", "This chat goes on by itself.");
           return yield* fechar("declined");
         case "permission":
+          // Asked before 1.1.4. Nothing waits for the answer any more.
+          yield* fechar("expired");
+          return yield* erro("conflict", "The request is no longer waiting.");
         case "longRun":
         case "missed": {
           const decidir = decisorDe(action.type);
           if (decidir === undefined) {
             return yield* erro("invalid", "This version cannot decide this notice.");
           }
-          const scope = input.scope ?? "once";
-          // Whatever the notice offers: a system notification and a link come in by here too.
-          if (scope === "always") {
-            return yield* erro(
-              "invalid",
-              "A notice only approves this once. To allow it from now on, answer in the chat.",
-            );
-          }
-          if (
-            scope === "chat" &&
-            (action.type !== "permission" || aviso.chatAlways === undefined)
-          ) {
-            return yield* erro("invalid", "This is asked for every time.");
-          }
-          yield* decidir({
-            aviso,
-            decision: input.decision,
-            scope,
-            proof: input.proof,
-            aparelho,
-          });
+          yield* decidir({ aviso, decision: input.decision });
           const depois = yield* avisos.obter(aviso.id);
-          // Permissões já o fechou, ou já mostra nele o pedido seguinte.
-          const mudou =
-            depois.status !== "open" ||
-            (action.type === "permission" &&
-              depois.action?.type === "permission" &&
-              depois.action.requestId !== action.requestId);
-          if (mudou) return depois;
+          if (depois.status !== "open") return depois;
           return yield* fechar(aprovar ? "approved" : "declined");
         }
         case "payment":
@@ -1299,6 +1361,7 @@ const make = Effect.gen(function* () {
     listar,
     rascunhoAtual,
     propor,
+    aplicar,
     criarAlarme,
     suspender,
     pedirParaLigar,

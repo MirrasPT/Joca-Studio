@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   createJocaAssistantsListAtom,
   jocaAssistantActivity,
+  jocaAssistantOfChat,
   jocaCreationMachine,
   jocaEmptyAssistantsList,
   readJocaField,
@@ -177,6 +178,32 @@ it("says the most urgent thing first", () => {
     "suspended",
   );
   expect(jocaAssistantActivity({ ...item, openRequests: 1, connected: false }, null)).toBe("off");
+});
+
+it("finds whose computer a chat uses, never one of another machine by its folder", () => {
+  const listed = [
+    {
+      environmentId: mac,
+      assistant: { id: "ana", mainThreadId: "permanent", projectId: "folder" },
+    },
+  ] as unknown as Parameters<typeof jocaAssistantOfChat>[0];
+  const of = (
+    environmentId: EnvironmentId,
+    threadId: string,
+    projectId: string | null,
+    launcher: string | null = null,
+  ) =>
+    jocaAssistantOfChat(listed, {
+      environmentId,
+      threadId,
+      projectId,
+      launcher: launcher === null ? null : { environmentId: mac, threadId: launcher },
+    })?.assistant.id ?? null;
+  expect(of(mac, "permanent", null)).toBe("ana");
+  expect(of(mac, "other", "folder")).toBe("ana");
+  expect(of(windows, "bot", "elsewhere", "permanent")).toBe("ana");
+  expect(of(windows, "permanent", "folder")).toBeNull();
+  expect(of(mac, "other", "elsewhere")).toBeNull();
 });
 
 it("notices that another device saved the field while it was being written", () => {

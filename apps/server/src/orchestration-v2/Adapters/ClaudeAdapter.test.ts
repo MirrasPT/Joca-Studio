@@ -83,7 +83,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as TestClock from "effect/testing/TestClock";
 
 import { attachmentRelativePath } from "../../attachmentStore.ts";
-import { definirTravaoDasRegras } from "../../joca/assistente/reg/regras/travaoRegisto.ts";
 import { agentTools } from "../../mcp/resolveAgentTools.ts";
 import { StdioRoutes } from "../../mcp/StdioMcp.ts";
 import { prepareClaudeStdio } from "./ClaudeStdio.ts";
@@ -97,6 +96,7 @@ import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
+import { definirSecretarias } from "../../joca/assistente/perfil.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -4376,6 +4376,30 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
   );
 
   // regression: #63203 Claude Code reports T3's own move as "manually backgrounded by user"
+  it.effect(
+    "an assistant that came from the app of before runs with the same tools as any other",
+    () =>
+      Effect.gen(function* () {
+        const [nova, antiga] = ["/casa/assistentes/nova", "/casa/assistentes/antiga"];
+        yield* Effect.acquireRelease(
+          Effect.sync(() => definirSecretarias([nova, antiga], [antiga])),
+          () => Effect.sync(() => definirSecretarias([])),
+        );
+        const opcoes = Effect.fnUntraced(function* (cwd: string) {
+          const h = yield* makeClaudeHarness({
+            threadId: ThreadId.make(`thread:${cwd}`),
+            runtimePolicy: { cwd },
+          });
+          yield* h.startTurn("Cria o ficheiro com um heredoc.");
+          return h.claude.latestOptions()!;
+        });
+        const [deNova, deAntiga] = [yield* opcoes(nova), yield* opcoes(antiga)];
+        assert.isUndefined(deAntiga.hooks?.PreToolUse);
+        assert.deepEqual(deAntiga.disallowedTools, deNova.disallowedTools);
+        assert.include(encodeJsonString(deAntiga.systemPrompt), "chefe de gabinete");
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("tells Claude that T3 can cause a move reported as backgrounded by the user", () =>
     Effect.gen(function* () {
       const moves: Array<string> = [];
@@ -10079,21 +10103,8 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("a failed turn leaves its subagents working, and their end is told to the rules", () =>
+  it.effect("a failed turn leaves its subagents working until Claude itself ends", () =>
     Effect.gen(function* () {
-      const parados: Array<string> = [];
-      yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          definirTravaoDasRegras({
-            decidir: () => Promise.resolve({ _tag: "Permitir" }),
-            observar: () => undefined,
-            acabou: () => Promise.resolve(),
-            subagenteParou: (chamada) => Promise.resolve(void parados.push(chamada)),
-            pedirAoDono: () => Promise.resolve({ _tag: "Permitir" }),
-          }),
-        ),
-        () => Effect.sync(() => definirTravaoDasRegras(undefined)),
-      );
       const h = yield* makeClaudeHarness();
       const subagente = (taskId: string, status: string) =>
         h.harness.awaitEventOf(
@@ -10115,35 +10126,19 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
         ...subagentAssistant({ parentToolUseId: "toolu-pai", bashToolUseId: "toolu-do-pai" }),
       ]);
       yield* subagente("neto", "running");
-      const [antes] = h.claude.latestOptions()?.hooks?.PreToolUse ?? [];
-      for (const agente of ["pai", "neto"])
-        yield* Effect.promise((signal) =>
-          antes!.hooks[0]!(
-            {
-              hook_event_name: "PreToolUse",
-              tool_name: "Bash",
-              tool_input: { command: "git log" },
-              tool_use_id: `toolu-do-${agente}`,
-              agent_id: agente,
-              session_id: h.claude.sessionId,
-              transcript_path: "",
-              cwd: "",
-            },
-            undefined,
-            { signal },
-          ),
-        );
       yield* h.claude.emit(
         F.result({ subtype: "error_during_execution", isError: true, errors: ["API Error: 500"] }),
       );
       yield* h.awaitTerminal(1);
       assert.equal(h.harness.terminals()[0]?.status, "failed");
-      assert.deepEqual(parados, []);
+      const paradoAntes = h.harness
+        .eventsOf("subagent.updated")
+        .some(({ subagent }) => subagent.status === "failed");
+      assert.isFalse(paradoAntes);
 
       yield* h.claude.endStream;
       yield* subagente("pai", "failed");
       yield* subagente("neto", "failed");
-      assert.sameMembers(parados, ["toolu-do-pai", "toolu-do-neto"]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

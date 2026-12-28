@@ -60,6 +60,7 @@ import {
   ClaudeSettingsLaunchArgError,
 } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { START_GAVE_UP_MESSAGE } from "../orchestration-v2/ProviderTurnStartService.ts";
+import { RuntimePolicyAboveCeilingError } from "../orchestration-v2/RuntimePolicy.ts";
 import { projectMutationFailureMessage } from "../project/ProjectMutation.ts";
 import {
   ProjectConflictError,
@@ -143,6 +144,13 @@ const failureMessages = () => [
   makeProviderFailure({}).message,
   makeProviderFailure({ message: "413 Request Entity Too Large" }).message,
   START_GAVE_UP_MESSAGE,
+  new RuntimePolicyAboveCeilingError({
+    threadId,
+    runtimeMode: "full-access",
+    maxRuntimeMode: "full-access",
+    organization: "",
+    assistantsStopped: true,
+  }).message,
   makeProviderFailure({ cause: new ContextHandoffBudgetError() }).message,
   makeProviderFailure({ cause: new ContextHandoffBackgroundWorkError() }).message,
   makeProviderFailure({ cause: { _tag: "ContextHandoffDeliveryUncertainError" } }).message,

@@ -97,7 +97,6 @@ export const texts: JocaTexts = {
     // Already Portuguese ("You"); the dictionary knows it as the English short for Tuesday.
     Tu: "Tu",
     "What is startup?": "Para que serve o arranque?",
-    "This version does not keep permissions yet.": "Esta versão ainda não guarda permissões.",
     "Follow-ups": "Mensagens seguintes",
     Composer: "Caixa de escrita",
     "Show options": "Mostrar as opções",

@@ -20,7 +20,6 @@ import "~/index.css";
 
 import {
   answerRpc,
-  CODEX_PROVIDER,
   ENVIRONMENT_ID,
   type FakeDriver,
   installFakeEnvironment,
@@ -287,15 +286,4 @@ it("keeps the warning of a move that may have arrived, and says what stayed behi
   await aviso().toContain("stayed behind: 3.");
   // Another try could only say it is stopped here, over the warning.
   await expect.element(passar).toBeDisabled();
-});
-
-it("says that no model here works in assistants, and nothing about one not set up", async () => {
-  using _environment = installFakeEnvironment([], {
-    providers: [{ ...CODEX_PROVIDER, installed: false }],
-  });
-  using _list = serveAssistants();
-  await using _app = await openAssistant(nina);
-
-  await expect.element(page.getByText(/No model on this computer works/)).toBeInTheDocument();
-  expect(page.getByText(/With Codex or Antigravity/).query()).toBeNull();
 });

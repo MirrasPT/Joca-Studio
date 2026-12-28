@@ -127,34 +127,6 @@ function parseClaudeWorkflowProgress(message: unknown): {
   return phases.length === 0 && agents.length === 0 ? null : { phases, agents };
 }
 
-/**
- * Reads what one process sends, in order, and says which subagents Claude tells are over. The end of
- * a workflow is the end of every member it had, those of an attempt that was repeated included.
- */
-export function claudeEndedAgents(): (message: unknown) => ReadonlySet<string> {
-  const membersByTask = new Map<string, Set<string>>();
-  return (message) => {
-    const ended = new Set<string>();
-    const subtype = field(message, "subtype");
-    const taskId = text(field(message, "task_id"));
-    if (taskId === undefined || (subtype !== "task_progress" && subtype !== "task_notification")) {
-      return ended;
-    }
-    const members = membersByTask.get(taskId) ?? new Set<string>();
-    for (const { agentId, state } of parseClaudeWorkflowProgress(message)?.agents ?? []) {
-      if (agentId === undefined) continue;
-      members.add(agentId);
-      if (state === "completed" || state === "failed") ended.add(agentId);
-    }
-    if (subtype === "task_progress") {
-      if (members.size > 0) membersByTask.set(taskId, members);
-      return ended;
-    }
-    membersByTask.delete(taskId);
-    return members.add(taskId);
-  };
-}
-
 const attemptKey = (agent: OrchestrationV2WorkflowAgent) => `${agent.index}:${agent.attempt ?? 1}`;
 
 /** The attempts that have failed so far, for `failedBeforeStop`. */

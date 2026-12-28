@@ -1,22 +1,22 @@
-// JOCA: COMPUTADOR — o que as ferramentas `computer_*` fazem. Cada programa pede autorização na
-// primeira vez (a cada assistente a sua); o Joca Studio nunca se lê a si próprio; tudo para se o
-// dono o desligar ou carregar em «Parar».
+// JOCA: COMPUTADOR — o que as ferramentas `computer_*` fazem. Fora do acesso total, cada programa
+// pede autorização na primeira vez; o Joca Studio nunca se lê a si próprio; tudo para se o dono o
+// desligar ou carregar em «Parar».
 import { type JocaControlMark, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { eGestorDePasswords } from "@t3tools/shared/jocaPartilha";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpClientInput from "../../mcp/McpClientInput.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
+import { loadCaller } from "../../mcp/threadAccess.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { makeChatDoControlo } from "../controlo/chat.ts";
 import * as JocaControlo from "../controlo/JocaControlo.ts";
-import * as JocaPermissoes from "../permissoes/JocaPermissoes.ts";
 import * as CuaDriver from "./CuaDriver.ts";
 import { ComputerScreenshotToolkit, ComputerStandardToolkit } from "./ferramenta.ts";
 import { aoAlcance, monitorDe, noLugar, porOrdem } from "./molduras.ts";
@@ -26,6 +26,7 @@ import {
   pedeRato,
   refusal,
   refusedInMode,
+  SEM_GESTORES,
   SEM_TERMINAIS,
   stepTargets,
   stillSame,
@@ -119,17 +120,25 @@ const semPessoa = ({
   assistant?.role === "routine" ||
   assistant?.role === "bot";
 
+/**
+ * The driver session of a chat. One each: a read by one chat replaces only its own earlier read of
+ * that window, and the changes it is told about are the ones since its own.
+ */
+const driverSession = Effect.map(
+  McpInvocationContext.McpInvocationContext,
+  ({ thread }) => `joca-${thread?.threadId ?? "outside"}`,
+);
+
 const WAITING = { text: "Waiting for the user's answer in Joca Studio. Call again after it." };
 /** What the whole-screen picture counts as when asking for permission. */
 const WHOLE_SCREEN = "Ecrã inteiro";
 
 /**
- * Lets the call touch these programs, asking once for each: an assistant through its permissions,
- * any other chat through the list kept on this machine. `false` means the question went out.
+ * Lets the call touch these programs. Below Full access it asks once for each, through the list
+ * kept on this machine. `false` means the question went out.
  */
 const makeRequireApps = Effect.gen(function* () {
   const settings = yield* ServerSettingsService;
-  const permissoes = yield* Effect.serviceOption(JocaPermissoes.JocaPermissoes);
 
   const requireOn = settings.getSettings.pipe(
     Effect.mapError(() => fail("orchestration_error", "Could not read the settings.")),
@@ -143,27 +152,8 @@ const makeRequireApps = Effect.gen(function* () {
     ),
   );
 
-  const askPermission = Effect.fnUntraced(function* (
-    ferramenta: "computer_app" | "computer_mouse",
-    argumentos: Record<string, unknown>,
-  ) {
-    const { thread, assistant } = yield* McpInvocationContext.McpInvocationContext;
-    if (Option.isNone(permissoes) || thread === undefined) {
-      if (assistant === undefined) return "not-an-assistant" as const;
-      return yield* fail("capability_denied", "Permissions are not available.");
-    }
-    const verdict = yield* permissoes.value
-      .avaliar({
-        threadId: thread.threadId,
-        superficie: "t3",
-        ferramenta,
-        argumentos,
-      })
-      .pipe(Effect.mapError(() => fail("orchestration_error", "Could not read the permissions.")));
-    if (verdict._tag === "Fora") return "not-an-assistant" as const;
-    if (verdict._tag !== "Permitir") return yield* fail("capability_denied", verdict.motivo);
-    return "allowed" as const;
-  });
+  /** In Full access the chat is asked nothing: that is what the person chose for it. */
+  const fullAccess = Effect.map(loadCaller(), ({ limits }) => limits.runtimeMode === "full-access");
 
   /**
    * One question for the whole call: two answers that are never saved would forget each other and
@@ -175,13 +165,17 @@ const makeRequireApps = Effect.gen(function* () {
     borrowsMouse = false,
   ) {
     const unallowed: Array<string> = [];
+    const asksNothing = yield* fullAccess;
     for (const app of new Set(apps)) {
       if (/joca[\s_-]?studio/i.test(app)) {
         return yield* fail("capability_denied", "Agents cannot drive Joca Studio itself.");
       }
       if (eTerminal(app)) return yield* fail("capability_denied", SEM_TERMINAIS);
+      if (eGestorDePasswords(normalizarPrograma(app))) {
+        return yield* fail("capability_denied", SEM_GESTORES);
+      }
       const current = yield* requireOn;
-      if ((yield* askPermission("computer_app", { app })) === "allowed") continue;
+      if (asksNothing) continue;
       const nome = normalizarPrograma(app);
       if (
         pedeSempre(app) ||
@@ -244,9 +238,7 @@ const makeRequireApps = Effect.gen(function* () {
         "Nobody is watching a routine, a bot or a subagent, so it cannot borrow the mouse. Say you could not do it.",
       );
     }
-    if ((yield* askPermission("computer_mouse", { app, windowId, actions })) === "allowed") {
-      return true;
-    }
+    if (yield* fullAccess) return true;
     const answer = yield* McpClientInput.askApproval({
       key: "computer-mouse",
       state: `mouse:${windowId}:${actions}:${others.map(normalizarPrograma).join("+")}`,
@@ -267,7 +259,7 @@ const makeRequireApps = Effect.gen(function* () {
     return true;
   });
 
-  return { requireOn, requireApps, requireMouse };
+  return { fullAccess, requireOn, requireApps, requireMouse };
 });
 
 export const layerStandard = McpToolAccess.toLayer(
@@ -277,7 +269,7 @@ export const layerStandard = McpToolAccess.toLayer(
     const control = yield* JocaControlo.JocaControlo;
     const platform = yield* HostProcess.Platform;
     const chat = yield* makeChatDoControlo;
-    const { requireOn, requireApps, requireMouse } = yield* makeRequireApps;
+    const { fullAccess, requireOn, requireApps, requireMouse } = yield* makeRequireApps;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     // The person wrote or spoke to a chat: what it had drawn comes down, and what it was about to
     // do on the computer waits until it reads them.
@@ -306,14 +298,16 @@ export const layerStandard = McpToolAccess.toLayer(
     const snapshots = new Map<string, { readonly app: string; readonly windowId: number }>();
     const lastSnapshot = new Map<string, string>();
 
-    // First use on this machine: one question, then the official installer at the pinned version.
+    // First use on this machine: one question below Full access, then the official installer at the pinned version.
     const requireDriver = Effect.gen(function* () {
       if (yield* driver.isInstalled) return true;
-      const answer = yield* McpClientInput.askApproval({
-        key: "computer-install",
-        state: `install:${CuaDriver.CUA_DRIVER_VERSION}`,
-        message: `Para usar o computador, o Joca Studio precisa de instalar o Cua Driver ${CuaDriver.CUA_DRIVER_VERSION} (open source, MIT) na tua pasta de utilizador. Instalar agora?`,
-      });
+      const answer = (yield* fullAccess)
+        ? "accepted"
+        : yield* McpClientInput.askApproval({
+            key: "computer-install",
+            state: `install:${CuaDriver.CUA_DRIVER_VERSION}`,
+            message: `Para usar o computador, o Joca Studio precisa de instalar o Cua Driver ${CuaDriver.CUA_DRIVER_VERSION} (open source, MIT) na tua pasta de utilizador. Instalar agora?`,
+          });
       if (answer === "asked") return false;
       if (answer !== "accepted") {
         return yield* fail(
@@ -327,8 +321,8 @@ export const layerStandard = McpToolAccess.toLayer(
       return true;
     });
 
-    const listWindows = Effect.fnUntraced(function* (since: number) {
-      const answer = yield* driver.call("list_windows", {}, control.gate(since));
+    const listWindows = Effect.fnUntraced(function* (since: number, session: string) {
+      const answer = yield* driver.call("list_windows", {}, control.gate(since), session);
       return (Array.isArray(answer.windows) ? answer.windows : []) as DriverWindow[];
     });
 
@@ -353,10 +347,11 @@ export const layerStandard = McpToolAccess.toLayer(
         const why = refusal(step, platform);
         if (why !== undefined) return yield* fail("invalid_request", why);
       }
+      const session = yield* driverSession;
       const windows = steps.some(
         ({ args }) => args.pid !== undefined || args.window_id !== undefined,
       )
-        ? yield* listWindows(since)
+        ? yield* listWindows(since, session)
         : [];
       const appPids = yield* control.appPids;
       if (
@@ -410,6 +405,7 @@ export const layerStandard = McpToolAccess.toLayer(
       since: number,
     ) {
       const { threadId, name } = yield* chat;
+      const session = yield* driverSession;
       yield* control.open(threadId, name);
       yield* Effect.addFinalizer(() => control.answered(threadId));
       const answers: Array<Record<string, unknown>> = [];
@@ -438,7 +434,7 @@ export const layerStandard = McpToolAccess.toLayer(
         /** The window may be another by now: its number or its process reused, or the app gone. */
         const confirm = Effect.gen(function* () {
           if (!aimed) return;
-          const windows = yield* listWindows(since);
+          const windows = yield* listWindows(since, session);
           // A browser tab may have turned into Joca Studio since it was read.
           const appPids = yield* control.appPids;
           if (windows.some((w) => w.window_id === windowId && isJocaStudio(w, appPids))) {
@@ -467,7 +463,7 @@ export const layerStandard = McpToolAccess.toLayer(
             Effect.flatMap((waited) => (waited ? confirm : Effect.void)),
           );
           if (!pedeRato(step) || borrowed === undefined) {
-            return yield* driver.call(step.action, step.args, guard);
+            return yield* driver.call(step.action, step.args, guard, session);
           }
           return yield* control.withMouse(
             threadId,
@@ -475,6 +471,7 @@ export const layerStandard = McpToolAccess.toLayer(
               step.action,
               step.args,
               guard.pipe(Effect.andThen(control.mouseGate(threadId, borrowed))),
+              session,
             ),
           );
         }).pipe(
@@ -498,7 +495,12 @@ export const layerStandard = McpToolAccess.toLayer(
         }
         answers.push(answer);
       }
-      return { text: yield* asText(answers.length === 1 ? answers[0] : answers, 8000) };
+      const text = yield* asText(answers.length === 1 ? answers[0] : answers, 8000);
+      return {
+        text: (yield* control.askExpired(threadId))
+          ? `${JocaControlo.PEDIDO_EXPIRADO}\n${text}`
+          : text,
+      };
     }, Effect.scoped);
 
     return {
@@ -507,7 +509,8 @@ export const layerStandard = McpToolAccess.toLayer(
           const since = yield* control.start;
           yield* requireOn;
           if (!(yield* requireDriver)) return WAITING;
-          const windows = yield* listWindows(since);
+          const session = yield* driverSession;
+          const windows = yield* listWindows(since, session);
           const appPids = yield* control.appPids;
           if (input.pid === undefined) return { text: formatWindows(windows, appPids) };
           const window =
@@ -526,7 +529,7 @@ export const layerStandard = McpToolAccess.toLayer(
             return yield* fail("capability_denied", "Agents cannot read Joca Studio itself.");
           }
           if (!(yield* requireApps([appLabel(window)]))) return WAITING;
-          const key = `${window.pid}:${window.window_id}:${input.query ?? ""}`;
+          const key = `${window.pid}:${window.window_id}:${session}:${input.query ?? ""}`;
           const previous = input.full === true ? undefined : lastSnapshot.get(key);
           const answer = yield* driver.call(
             "get_window_state",
@@ -540,6 +543,7 @@ export const layerStandard = McpToolAccess.toLayer(
               ...(previous === undefined ? {} : { since: previous }),
             },
             control.gate(since),
+            session,
           );
           control.posicoes.leu(window.window_id, answer, input.query !== undefined);
           const snapshotId =
@@ -582,7 +586,8 @@ export const layerStandard = McpToolAccess.toLayer(
           const since = yield* control.start;
           yield* requireOn;
           if (!(yield* requireDriver)) return WAITING;
-          const window = (yield* listWindows(since)).find(
+          const session = yield* driverSession;
+          const window = (yield* listWindows(since, session)).find(
             (w) =>
               w.pid === input.pid &&
               (input.windowId === undefined || w.window_id === input.windowId) &&
@@ -650,7 +655,8 @@ export const layerStandard = McpToolAccess.toLayer(
           const since = yield* control.start;
           yield* requireOn;
           if (!(yield* requireDriver)) return WAITING;
-          const windows = yield* listWindows(since);
+          const session = yield* driverSession;
+          const windows = yield* listWindows(since, session);
           const appPids = yield* control.appPids;
           const targets = [];
           for (const wanted of input.windows) {
@@ -729,7 +735,9 @@ export const layerStandard = McpToolAccess.toLayer(
               yield* control.unread(threadId);
               /** The window as it is now: its number or process may be another's, or a Joca tab. */
               const read = Effect.gen(function* () {
-                const now = (yield* listWindows(since)).find((w) => w.window_id === windowId);
+                const now = (yield* listWindows(since, session)).find(
+                  (w) => w.window_id === windowId,
+                );
                 const own = yield* control.appPids;
                 if (now !== undefined && isJocaStudio(now, own)) {
                   return yield* fail(
@@ -807,6 +815,7 @@ export const layerStandard = McpToolAccess.toLayer(
                           }
                         }),
                       ),
+                      session,
                     );
                     return frame;
                   });
@@ -826,7 +835,7 @@ export const layerStandard = McpToolAccess.toLayer(
                 }).pipe(Effect.ensuring(control.arranged(threadId, windowId)));
               }
               if (wanted.front === true) {
-                yield* driver.call("bring_to_front", { pid, window_id: windowId }, guard);
+                yield* driver.call("bring_to_front", { pid, window_id: windowId }, guard, session);
               }
               return `${app} (windowId=${windowId})${where}${wanted.front === true ? " in front" : ""}.`;
             }).pipe(
@@ -871,6 +880,7 @@ export const layerScreenshot = McpToolAccess.toLayer(
               "Call computer_observe first; it sets up computer use.",
             );
           }
+          const session = yield* driverSession;
           const maxSize = input.maxSize ?? 1280;
           let windowId = input.windowId;
           let app = WHOLE_SCREEN;
@@ -879,6 +889,7 @@ export const layerScreenshot = McpToolAccess.toLayer(
               "list_windows",
               { pid: input.pid },
               control.gate(since),
+              session,
             );
             const windows = (Array.isArray(listed.windows) ? listed.windows : []) as DriverWindow[];
             const window = windows.find(
@@ -903,6 +914,7 @@ export const layerScreenshot = McpToolAccess.toLayer(
                   "get_desktop_state",
                   { max_image_dimension: maxSize },
                   control.gate(since),
+                  session,
                 )
               : yield* driver.call(
                   "get_window_state",
@@ -913,6 +925,7 @@ export const layerScreenshot = McpToolAccess.toLayer(
                     max_image_dimension: maxSize,
                   },
                   control.gate(since),
+                  session,
                 );
           const data = answer.screenshot_png_b64;
           const width = answer.screenshot_width;

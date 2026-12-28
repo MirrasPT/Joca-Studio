@@ -171,6 +171,7 @@
     "./state/joca-assistentes-ao-vivo": "./src/state/joca-assistentes-ao-vivo.ts",
     "./state/joca-conteudo": "./src/state/joca-conteudo.ts",
     "./state/joca-bots": "./src/state/joca-bots.ts",
+    "./state/joca-bots-linha": "./src/state/joca-bots-linha.ts",
     "./state/joca-bots-notices": "./src/state/joca-bots-notices.ts",
     "./state/joca-permissoes": "./src/state/joca-permissoes.ts",
     "./state/joca-rotinas": "./src/state/joca-rotinas.ts",

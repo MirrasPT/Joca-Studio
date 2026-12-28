@@ -17,8 +17,9 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import { travaoDasRegras } from "../assistente/reg/regras/travaoRegisto.ts";
 import { eChatDoDono } from "../assistente/rotinas/ferramenta.ts";
-import * as JocaPermissoes from "../permissoes/JocaPermissoes.ts";
+import { MOTIVO_ERRO } from "../permissoes/frases.ts";
 import { makeOwner } from "../virtual/screenHandlers.ts";
 import * as VirtualScreens from "../virtual/screens.ts";
 import { esperaDaCasa, maosDoCofre } from "./ligacoes.ts";
@@ -59,24 +60,21 @@ export const handlersLayer = McpToolAccess.toLayer(
     const cofre = yield* Effect.serviceOption(JocaCofre);
     const screens = yield* Effect.serviceOption(VirtualScreens.AssistantScreens);
     const owner = yield* makeOwner;
-    const permissions = yield* Effect.serviceOption(JocaPermissoes.JocaPermissoes);
 
     /** Why the assistant may not sign in on this site yet; null: the person lets it. */
     const refusal = (threadId: ThreadId, username: string | undefined) => (origin: string) =>
-      Effect.gen(function* () {
-        const verdict = Option.isNone(permissions)
-          ? undefined
-          : yield* permissions.value.avaliar({
-              threadId,
-              superficie: "t3",
-              ferramenta: "joca_vault_signin",
-              argumentos: { site: origin, ...(username === undefined ? {} : { username }) },
-            });
-        if (verdict?._tag === "Permitir") return null;
-        return verdict === undefined || verdict._tag === "Fora"
-          ? "Permissions are not available."
-          : verdict.motivo;
-      }).pipe(Effect.orElseSucceed(() => "Could not read the permissions."));
+      Effect.promise(async () => {
+        const travao = travaoDasRegras();
+        // Nobody can be asked, so nobody could have said yes.
+        if (travao === undefined) return MOTIVO_ERRO;
+        const verdict = await travao.decidir({
+          threadId,
+          superficie: "t3",
+          ferramenta: "joca_vault_signin",
+          argumentos: { site: origin, ...(username === undefined ? {} : { username }) },
+        });
+        return verdict._tag === "Permitir" ? null : verdict.motivo;
+      });
 
     /** Waits for the vault's machine, when that is why nothing was typed. */
     const answer = Effect.fnUntraced(function* (

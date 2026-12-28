@@ -23,7 +23,7 @@ import {
   type RuntimeMode,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
-import { beforeEach, describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -42,11 +42,6 @@ import {
   v2PullRequestThread,
 } from "../../../../testkit/PullRequestFixtures.ts";
 import * as GitManager from "../../../git/GitManager.ts";
-import {
-  type AcaoNumBranch,
-  definirRegraDoGithub,
-  definirRegraDosEnvios,
-} from "../../../joca/github/regraRegisto.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -189,31 +184,6 @@ const layerBaseSupport = WorkspaceFolders.layer.pipe(
     }),
   ),
 );
-
-const noQuestions = {
-  avaliar: () => Effect.succeed(null),
-  deixarPassar: () => Effect.void,
-  comandoComecou: () => Effect.void,
-  comandoAcabou: () => Effect.void,
-  esquecerPassesParados: Effect.void,
-  avaliarEnvio: () => Effect.succeed(null),
-};
-
-// The rule itself is tested with real repositories in `joca/github`.
-beforeEach(() => {
-  definirRegraDoGithub({
-    ...noQuestions,
-    recusa: () => Effect.succeed(null),
-  });
-  definirRegraDosEnvios({
-    autorizarPullRequest: () =>
-      Effect.succeed({
-        pino: { commit: "abc123", ref: "refs/heads/feature", urls: null },
-        repositorio: "github.com/owner/repo",
-        enviado: Effect.void,
-      }),
-  });
-});
 
 const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
   options: HarnessOptions = {},
@@ -1327,110 +1297,6 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
-    it.effect("merges and opens nothing the owner's GitHub rule refuses", () =>
-      Effect.gen(function* () {
-        const asked: Array<string | null | undefined> = [];
-        const said: Array<string> = [];
-        definirRegraDoGithub({
-          ...noQuestions,
-          recusa: ({ branch, what }) =>
-            Effect.sync(() => {
-              asked.push(branch);
-              said.push(what);
-              return "Waiting for the owner.";
-            }),
-        });
-        definirRegraDosEnvios({
-          autorizarPullRequest: ({ head }) =>
-            Effect.sync(() => {
-              asked.push(head);
-              return { recusa: "Waiting for the owner." };
-            }),
-        });
-        const reached: Array<string> = [];
-        const harness = yield* makeHarness({
-          thread: branchThread,
-          git: {
-            createPullRequest: () => Effect.sync(() => reached.push("create")).pipe(Effect.die),
-          },
-          pullRequests: {
-            runAction: () => Effect.sync(() => void reached.push("merge")),
-            summary: () => Effect.succeed(makeSummary({ state: "open", baseBranch: "trunk" })),
-          },
-        });
-        for (const [tool, input] of [
-          ["pull_request_merge", { expectedHeadSha: "abc123" }],
-          ["pull_request_merge", { expectedHeadSha: "abc123", auto: true }],
-          ["pull_request_create", { title: "Release", body: "All", head: "trunk" }],
-        ] as const) {
-          const error = yield* harness.call(tool, input).pipe(Effect.flip);
-          expect(error).toMatchObject({ local: "needs-owner" });
-        }
-        definirRegraDoGithub(undefined);
-        const unchecked = yield* harness
-          .call("pull_request_merge", { expectedHeadSha: "abc123" })
-          .pipe(Effect.flip);
-        expect(unchecked).toMatchObject({ local: "needs-owner" });
-        expect(asked).toEqual(["trunk", "trunk", "trunk"]);
-        // What enters later, by itself, is part of what the owner agrees to.
-        expect(said.map((what) => what.includes("O que for enviado depois"))).toEqual([
-          false,
-          true,
-        ]);
-        expect(reached).toEqual([]);
-      }),
-    );
-
-    it.effect("asks by the main branches of the project the pull request changes", () =>
-      Effect.gen(function* () {
-        const asked: Array<AcaoNumBranch> = [];
-        definirRegraDoGithub({
-          ...noQuestions,
-          recusa: (action) =>
-            Effect.sync(() => {
-              asked.push(action);
-              return "Waiting for the owner.";
-            }),
-        });
-        const named = (id: string, name: string) => ({
-          ...makeProject(),
-          id: ProjectId.make(id),
-          workspaceRoot: `/repos/${name}`,
-          repositoryIdentity: {
-            canonicalKey: `github.com/acme/${name}`,
-            locator: {
-              source: "git-remote" as const,
-              remoteName: "origin",
-              remoteUrl: `https://github.com/acme/${name}.git`,
-            },
-            provider: SourceControlProviderKind.make("github"),
-            owner: "acme",
-            name,
-          },
-        });
-        const own = named("project-a", "app");
-        const harness = yield* makeHarness({
-          thread: branchThread,
-          project: own,
-          projects: [own, named("project-b", "other")],
-          pullRequests: {
-            summary: () =>
-              Effect.succeed(makeSummary({ state: "open", baseBranch: "Producao/Atual" })),
-          },
-        });
-        for (const repository of ["acme/other", "acme/unknown"]) {
-          yield* harness
-            .call("pull_request_merge", { repository, number: 9, expectedHeadSha: "abc123" })
-            .pipe(Effect.flip);
-        }
-        expect(asked).toMatchObject([
-          { projectId: "project-b", folder: "/repos/other", branch: "Producao/Atual" },
-          // No project here is that repository, so nothing says its branch is a work one.
-          { projectId: "project-a", branch: null },
-        ]);
-      }),
-    );
-
     it.effect("merges pinned to the head the agent checked", () =>
       Effect.gen(function* () {
         const actions: Array<PullRequestActionInput> = [];
@@ -1461,15 +1327,6 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
     it.effect("a stack merge pins every open layer up to the PR", () =>
       Effect.gen(function* () {
         const actions: Array<PullRequestActionInput> = [];
-        const asked: Array<string> = [];
-        definirRegraDoGithub({
-          ...noQuestions,
-          recusa: ({ branch, what }) =>
-            Effect.sync(() => {
-              if (branch === null) asked.push(what);
-              return null;
-            }),
-        });
         let lowerHead: string | undefined = "bbb";
         let targetHead = "stale";
         const layer = (number: number, state: "open" | "merged", headSha: string | undefined) => ({
@@ -1512,8 +1369,6 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
             ],
           },
         ]);
-        expect(asked[0]).toContain("#41, #42");
-        expect(asked[0]).toContain("«main», «layer-41»");
         const fullHead = "c0ffee1234567890abcdef1234567890abcdef12";
         targetHead = fullHead;
         yield* harness.call("pull_request_merge", { expectedHeadSha: "c0ffee1", stack: true });
@@ -1576,7 +1431,6 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           readonly cwd: string;
           readonly draft: boolean | undefined;
           readonly private: boolean | undefined;
-          readonly repository: string | undefined;
         }> = [];
         const harness = yield* makeHarness({
           thread: {
@@ -1586,12 +1440,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           git: {
             createPullRequest: (input) =>
               Effect.sync(() =>
-                opened.push({
-                  cwd: input.cwd,
-                  draft: input.draft,
-                  private: input.private,
-                  repository: input.repository,
-                }),
+                opened.push({ cwd: input.cwd, draft: input.draft, private: input.private }),
               ).pipe(
                 Effect.as({
                   status: "created" as const,
@@ -1611,14 +1460,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           private: true,
         });
         expect(result).toMatchObject({ number: 43, created: true });
-        expect(opened).toEqual([
-          {
-            cwd: "/workspace/worktree",
-            draft: true,
-            private: true,
-            repository: "github.com/owner/repo",
-          },
-        ]);
+        expect(opened).toEqual([{ cwd: "/workspace/worktree", draft: true, private: true }]);
         expect(yield* Ref.get(harness.commands)).toMatchObject([
           { type: "thread.pull-request.link", number: 43, source: "created" },
         ]);

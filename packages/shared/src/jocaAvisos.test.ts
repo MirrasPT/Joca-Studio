@@ -12,7 +12,6 @@ import {
   dadosParaTelemovel,
   criarToque,
   INTERVALO_ENTRE_TOQUES_MS,
-  notaDoChat,
   NO_AVISO_DO_SISTEMA,
   NO_AVISO_DO_TELEMOVEL,
   pedeConfirmacao,
@@ -50,7 +49,8 @@ describe("botoesDoAviso", () => {
     [{ type: "permission", canAlways: false }, ["once", "no"]],
     [{ type: "missed" }, ["run", "skip"]],
     [{ type: "vaultWait" }, ["stopWaiting"]],
-    [{ ...regra("send"), order: true }, ["confirmOrder", "refuseOrder"]],
+    // What a linked 1.1.3 machine still asks has an answer, with the plain buttons.
+    [{ ...regra("send"), order: true }, ["approve", "decline"]],
     [{ type: "payment", paymentId: "p" }, []],
     [{ type: "approver", enrollmentId: "e" }, []],
     [undefined, []],
@@ -102,7 +102,7 @@ describe("botoesDoAviso", () => {
     const cortado = (action: unknown) => aviso({ action, incomplete: true });
     // The card in the chat has all of it.
     expect(botoesDoCartao(cortado({ type: "approval" }))).toEqual([]);
-    expect(botoesDoCartao(cortado({ type: "permission", canAlways: true }))).toEqual([]);
+    expect(botoesDoCartao(cortado({ type: "permission", canAlways: true }))).toEqual(["no"]);
     expect(botoesDoCartao(cortado(regra("publish")))).toEqual(["decline"]);
     for (const hidden of ["masked", "cut"]) {
       const action = { ...regra("publish"), requestId: "r" };
@@ -112,24 +112,6 @@ describe("botoesDoAviso", () => {
       expect(botoesDoCartao(tapado, true)).toEqual(["approve", "decline"]);
       expect(botoesDoAviso(tapado, NO_AVISO_DO_TELEMOVEL)).toEqual([]);
     }
-  });
-
-  it("offers «always in this chat» on the card that says what it covers, never outside the app", () => {
-    for (const [action, botoes] of [
-      [regra("send"), ["approve", "chat", "decline"]],
-      [{ type: "permission", canAlways: false }, ["once", "chat", "no"]],
-    ] as const) {
-      const coberto = aviso({ action, chatAlways: "Correr testes" });
-      expect(botoesDoCartao(coberto)).toEqual(botoes);
-      expect(notaDoChat(coberto, botoesDoCartao(coberto))).toEqual({ phrase: "Correr testes" });
-      expect(botoesDoAviso(coberto, NO_AVISO_DO_TELEMOVEL)).not.toContain("chat");
-    }
-    const sempre = aviso({ action: regra("publish"), everyTime: true });
-    expect(botoesDoCartao(sempre)).toEqual(["approve", "decline"]);
-    expect(notaDoChat(sempre, botoesDoCartao(sempre))).toBe("everyTime");
-    // From a server of before it: only once, and nothing said.
-    const antigo = aviso({ action: regra("publish") });
-    expect(notaDoChat(antigo, botoesDoCartao(antigo))).toBeNull();
   });
 
   it("offers nothing where the answer is given in the chat", () => {
@@ -242,7 +224,7 @@ describe("a request its card would cut", () => {
   // Past 2000 unseen characters a card drops the middle, where the delete is.
   const body = `${"a\u200B".repeat(2001)} rm -rf ~/Documentos ${"b".repeat(4100)}`;
   const cortado = aviso({
-    action: { type: "permission", canAlways: true },
+    action: { type: "approval" },
     body,
   });
 

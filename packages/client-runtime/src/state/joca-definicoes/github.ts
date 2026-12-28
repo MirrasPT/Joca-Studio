@@ -10,8 +10,8 @@ export const sections: ReadonlyArray<JocaSettingsSection> = [
     order: 10,
     title: { en: "GitHub", pt: "GitHub" },
     help: {
-      en: "Where your projects are kept with every version. Connect once; the agents save and send, and ask you before touching a main branch, publishing or deleting.",
-      pt: "Onde os teus projetos ficam guardados com todas as versões. Ligas uma vez; os agentes guardam e enviam, e pedem-te antes de mexer num branch principal, publicar ou apagar.",
+      en: "Where your projects are kept with every version. Connect once, and the agents save and send for you.",
+      pt: "Onde os teus projetos ficam guardados com todas as versões. Ligas uma vez, e os agentes guardam e enviam por ti.",
     },
     options: [
       {
@@ -27,8 +27,8 @@ export const sections: ReadonlyArray<JocaSettingsSection> = [
         kind: "data",
         key: "jocaProtectedBranches",
         targetId: "joca-github-projects",
-        title: { en: "Projects and main branches", pt: "Projetos e branches principais" },
-        terms: ["main", "master", "branch", "repositório", "repository", "protegido", "push"],
+        title: { en: "Projects on GitHub", pt: "Projetos no GitHub" },
+        terms: ["main", "master", "branch", "repositório", "repository", "push"],
         scope: "project",
         availability: withMachine,
       },

@@ -24,7 +24,7 @@ const HtmlPath = Schema.String.annotate({
 
 const PAGE_RULES = [
   "Self-contained: inline <style> and <script>. Local images as absolute paths are inlined in full-access threads. Remote URLs load as-is.",
-  "Relative paths do not load; embed fonts and other local files as data: URIs.",
+  "With path, relative images, CSS and fonts in the page's folder or below are inlined; other local files need data: URIs.",
   "Let content set height: vh, vb, vmax and their s/d/l variants are rejected; height:100% on html/body loops.",
 ].join(" ");
 
@@ -55,6 +55,7 @@ export const HtmlPreviewTool = Tool.make("html_preview", {
       }),
     ),
     missingImages: Schema.optional(Schema.Array(Schema.String)),
+    notice: Schema.optional(Schema.String),
     screenshot: Schema.Struct({
       mimeType: Schema.Literal("image/png"),
       data: Schema.String,
@@ -96,6 +97,7 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
       title: Schema.String,
       height: Schema.Number,
       heights: Schema.optional(Schema.Array(Schema.Tuple([Schema.Int, Schema.Int]))),
+      missingParts: Schema.optional(Schema.Literal(true)),
     }),
     message: Schema.String,
   }),

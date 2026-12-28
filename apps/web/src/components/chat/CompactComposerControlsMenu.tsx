@@ -1,3 +1,4 @@
+import type { RuntimeMode } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { memo, useRef } from "react";
 import { EllipsisIcon } from "lucide-react";
@@ -6,16 +7,15 @@ import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
 import { useComposerMenuState } from "./useComposerMenuState";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
-import { type PermissionMode, YOLO_LABEL } from "./runtimeModeConfig";
 
 export const CompactComposerControlsMenu = memo(function CompactComposerControlsMenu(props: {
-  runtimeMode: PermissionMode;
+  runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   showPermissions: boolean;
   size?: "sm" | "xs";
   /** Close the portaled popup when its trigger hides. */
   hidden?: boolean;
-  onRuntimeModeChange: (mode: PermissionMode) => void;
+  onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
   const gt = useGT();
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -40,7 +40,6 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
           />
         }
       >
-        {props.runtimeMode === "yolo" ? YOLO_LABEL : null}
         <ComposerControlIcon icon={EllipsisIcon} size={size} />
       </MenuTrigger>
       <MenuPopup align="start" {...composerFloatingLayerProps}>

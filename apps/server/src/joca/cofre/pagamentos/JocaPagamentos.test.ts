@@ -36,7 +36,6 @@ import {
   type EntradaNova,
   JocaLimites,
   JocaRegisto,
-  JocaRegras,
 } from "../../assistente/reg/tipos.ts";
 import * as JocaRegistoLayer from "../../assistente/reg/registo/JocaRegisto.ts";
 import * as JocaAvisos from "../../assistente/rotinas/avisos/JocaAvisos.ts";
@@ -122,7 +121,6 @@ const montar = (opcoes: { readonly host?: EnvironmentId } = {}) => {
   const entradas: Array<{ readonly number: string; readonly cvc: string }> = [];
   const logs: Array<string> = [];
   const estado = {
-    regra: "ask" as "ask" | "block",
     limites: [] as Array<AvaliacaoDoPagamento>,
     entrar: { _tag: "Submetido" } as ResultadoDaEntrada,
     avisoFalha: false,
@@ -197,13 +195,6 @@ const montar = (opcoes: { readonly host?: EnvironmentId } = {}) => {
             const indice = avisos.findIndex((aviso) => aviso.id === id);
             avisos[indice] = mudar(avisos[indice]!);
             return avisos[indice]!;
-          }),
-      }),
-      Layer.mock(JocaRegras)({
-        regraPara: () =>
-          Effect.sync(() => {
-            ordem.push("regras");
-            return estado.regra;
           }),
       }),
       Layer.mock(JocaLimites)({
@@ -332,7 +323,7 @@ it.effect("asks after the rules and limits, and pays once with a signed approval
     Effect.gen(function* () {
       const pedido1 = yield* pagamentos.pedir(pedido);
       assert.strictEqual(pedido1.status, "waiting_owner");
-      assert.deepStrictEqual(ordem, ["regras", "limites", "preparar"]);
+      assert.deepStrictEqual(ordem, ["limites", "preparar"]);
       const aviso = avisos[0]!;
       assert.strictEqual(aviso.title, "Aprovar pagamento: 12,50 EUR em loja.test");
       assert.isTrue(aviso.urgent);
@@ -366,7 +357,7 @@ it.effect("asks after the rules and limits, and pays once with a signed approval
       const aprovado = yield* pagamentos.decidir({ paymentId, decision: "approve", proof: prova });
       assert.strictEqual(aprovado.state, "approved");
       yield* Fiber.join(emFundo.get(paymentId)!);
-      assert.deepStrictEqual(ordem, ["regras", "limites", "preparar", "limites", "entrar"]);
+      assert.deepStrictEqual(ordem, ["limites", "preparar", "limites", "entrar"]);
       assert.deepStrictEqual(entradas, [{ number: "4242424242424242", cvc: "987" }]);
       assert.strictEqual((yield* pagamentos.ler(paymentId)).state, "paid");
       assert.include(mensagens.at(-1)!, "••4242");
@@ -394,15 +385,10 @@ it.effect("asks after the rules and limits, and pays once with a signed approval
   );
 });
 
-it.effect("a rule block or the limits refuse before the page is prepared", () => {
+it.effect("the limits refuse before the page is prepared", () => {
   const { ordem, avisos, registos, estado, correr, tudoSemSegredos } = montar();
   return correr(({ pagamentos }) =>
     Effect.gen(function* () {
-      estado.regra = "block";
-      const bloqueado = yield* pagamentos.pedir(pedido);
-      assert.strictEqual(bloqueado.status, "refused");
-      assert.deepStrictEqual(ordem, ["regras"]);
-      estado.regra = "ask";
       estado.limites.push({ _tag: "Recusar", razao: "perPayment", motivo: "Passa o máximo." });
       const recusado = yield* pagamentos.pedir(pedido);
       assert.deepStrictEqual(recusado, { status: "refused", reason: "Passa o máximo." });
@@ -410,9 +396,9 @@ it.effect("a rule block or the limits refuse before the page is prepared", () =>
       assert.notInclude(ordem, "preparar");
       assert.deepStrictEqual(
         registos.filter((entrada) => entrada.kind === "payment").map((e) => e.payment?.state),
-        ["refused", "refused"],
+        ["refused"],
       );
-      tudoSemSegredos([bloqueado, recusado]);
+      tudoSemSegredos([recusado]);
     }),
   );
 });
@@ -437,7 +423,7 @@ it.effect("pauses over the monthly limit and resumes by preparing the page again
         criadoEm: "",
         expiraEm: "",
       });
-      assert.deepStrictEqual(ordem, ["regras", "limites", "preparar"]);
+      assert.deepStrictEqual(ordem, ["limites", "preparar"]);
       assert.strictEqual(avisos[0]?.action?.type, "payment");
       assert.strictEqual((yield* pagamentos.ler(pausado.paymentId!)).state, "asked");
       const ficheiro = yield* ficheiroDoRegisto;

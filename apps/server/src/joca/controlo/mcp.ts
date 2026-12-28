@@ -68,12 +68,15 @@ export const handlersLayer = McpToolAccess.toLayer(
           }
           yield* control.start;
           const mode = yield* control.open(threadId, name, input.mode);
+          const text =
+            input.mode === undefined || mode === input.mode
+              ? `The computer is yours in ${mode} mode.`
+              : `Asked. You stay in ${mode} mode until the user presses Together in the small window on their screen. The request leaves their screen when your turn ends.`;
           return {
             mode,
-            text:
-              input.mode === undefined || mode === input.mode
-                ? `The computer is yours in ${mode} mode.`
-                : `Asked. You stay in ${mode} mode until the user presses Together in the small window on their screen.`,
+            text: (yield* control.askExpired(threadId))
+              ? `${JocaControlo.PEDIDO_EXPIRADO} ${text}`
+              : text,
           };
         }),
       ),

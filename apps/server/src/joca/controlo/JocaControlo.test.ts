@@ -48,9 +48,9 @@ const layerFor = (
       Layer.mergeAll(
         layerChannel(answer),
         Layer.succeed(JocaAssistentes.JocaAssistentes, { mudancas: snapshots } as never),
-        PreviewAgentActivity.layer,
       ),
     ),
+    Layer.provideMerge(PreviewAgentActivity.layer),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-joca-controlo-" })),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
@@ -156,6 +156,39 @@ describe("computer control", () => {
       yield* ownerWrites({ modes: { [thread]: "together" }, clicks: { [thread]: 1 } });
       expect(yield* control.open(thread, "Ana")).toBe("together");
     }).pipe(Effect.provide(layerFor(ready))),
+  );
+
+  it.live("tells the chat once that its request ended unanswered with its turn", () =>
+    Effect.gen(function* () {
+      const ended = yield* Queue.unbounded<ReadonlyArray<string>>();
+      yield* Effect.gen(function* () {
+        const control = yield* JocaControlo.JocaControlo;
+        const activity = yield* PreviewAgentActivity.PreviewAgentActivity;
+        const turn = Effect.fnUntraced(function* (owner: Partial<JocaControlOwner>) {
+          yield* ownerWrites(owner);
+          const end = yield* activity.begin(thread);
+          yield* control.open(thread, "Ana", "together");
+          expect(yield* control.askExpired(thread)).toBe(false);
+          yield* end;
+          // The turn's end is handled apart, and tells the desktop last.
+          yield* Queue.take(ended);
+        });
+        yield* turn({});
+        expect(yield* control.askExpired(thread)).toBe(true);
+        expect(yield* control.askExpired(thread)).toBe(false);
+        // The owner had said yes: nothing expired.
+        yield* turn({ modes: { [thread]: "together" } });
+        expect(yield* control.askExpired(thread)).toBe(false);
+      }).pipe(
+        Effect.provide(
+          layerFor((pedido) =>
+            (pedido.ended === undefined ? Effect.void : Queue.offer(ended, pedido.ended)).pipe(
+              Effect.as({ ready: true }),
+            ),
+          ),
+        ),
+      );
+    }),
   );
 
   it.live("an order file that goes missing after a session means stopped", () =>

@@ -1,12 +1,7 @@
 // JOCA: REG
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  limparArgumentos,
-  limparArgumentosParaRegisto,
-  limparParaRegisto,
-  limparSegredos,
-} from "./segredos.ts";
+import { limparArgumentosParaRegisto, limparParaRegisto, limparSegredos } from "./segredos.ts";
 
 const PROIBIDOS = ["hunter2", "sk-TESTE-1234567890", "4242", "abc.def.ghi", "xyz", "MIIEvQ"];
 
@@ -136,12 +131,11 @@ describe("limparParaRegisto", () => {
     );
   });
 
-  it("hides before cutting, and a permission request still says what it asks", () => {
+  it("hides before cutting", () => {
     const argumentos = { expression: `${"x".repeat(70)}; login("O PIN é 4821")` };
     expect(limparArgumentosParaRegisto("preview_evaluate", argumentos)).not.toContain("PIN");
     const pedido = { message: "O PIN é 4821" };
     expect(limparArgumentosParaRegisto("t3_thread_send", pedido)).toBe('{"message":"[segredo]"}');
-    expect(limparArgumentos("t3_thread_send", pedido)).toBe('{"message":"O PIN é 4821"}');
   });
 });
 
@@ -278,7 +272,7 @@ describe("a password no pattern can cut short", () => {
 
   it("hides the password MySQL takes from MYSQL_PWD", () => {
     expect(limparSegredos("MYSQL_PWD=Zq9inventado mysql loja")).not.toMatch(/Zq9|inventado/);
-    expect(limparArgumentos("x", { MYSQL_PWD: "Zq9inventado" })).toBe("{}");
+    expect(limparArgumentosParaRegisto("x", { MYSQL_PWD: "Zq9inventado" })).toBe("{}");
   });
 
   it("goes on being hidden after what an older rule left half hidden", () => {
@@ -309,13 +303,17 @@ describe("a password no pattern can cut short", () => {
   });
 });
 
-describe("limparArgumentos", () => {
+describe("limparArgumentosParaRegisto", () => {
   it("keeps only the label of request_secret and the tab of preview_fill_login", () => {
     expect(
-      limparArgumentos("request_secret", { label: "Gmail", reason: "x", value: "hunter2" }),
+      limparArgumentosParaRegisto("request_secret", {
+        label: "Gmail",
+        reason: "x",
+        value: "hunter2",
+      }),
     ).toBe('{"label":"Gmail"}');
     expect(
-      limparArgumentos("mcp__t3-code__preview_fill_login", {
+      limparArgumentosParaRegisto("mcp__t3-code__preview_fill_login", {
         tabId: "t1",
         username: "eu",
         password: "hunter2",
@@ -324,7 +322,7 @@ describe("limparArgumentos", () => {
   });
 
   it("replaces typed text in preview_act with its length", () => {
-    const texto = limparArgumentos("preview_act", {
+    const texto = limparArgumentosParaRegisto("preview_act", {
       action: "type",
       text: "MinhaPass!",
       locator: "#p",
@@ -335,10 +333,10 @@ describe("limparArgumentos", () => {
 
   it("cuts preview_evaluate and drops secret keys at any depth", () => {
     const longa = "x".repeat(200);
-    expect(limparArgumentos("preview_evaluate", { expression: longa })).toBe(
+    expect(limparArgumentosParaRegisto("preview_evaluate", { expression: longa })).toBe(
       `{"expression":"${"x".repeat(80)}"}`,
     );
-    const texto = limparArgumentos("joca_routines", {
+    const texto = limparArgumentosParaRegisto("joca_routines", {
       action: "credential",
       secretRef: "ref-1",
       nested: { appPassword: "hunter2", api_key: "k", maxTokens: 5 },
@@ -349,7 +347,7 @@ describe("limparArgumentos", () => {
   });
 
   it("scrubs secrets inside values and never exceeds 200 characters", () => {
-    const texto = limparArgumentos("Bash", {
+    const texto = limparArgumentosParaRegisto("Bash", {
       command: `curl -H "Authorization: Bearer abc.def.ghi" ${"a".repeat(300)}`,
     });
     expect(texto).not.toContain("abc.def.ghi");

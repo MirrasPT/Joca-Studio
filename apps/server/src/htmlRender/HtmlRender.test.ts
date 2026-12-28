@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- plain local servers stand in for LAN services.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, type RuntimeMode, ThreadId } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
@@ -18,6 +19,12 @@ import * as NodeURL from "node:url";
 import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as HtmlRender from "./HtmlRender.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
+import * as HtmlHandlers from "../mcp/toolkits/html/handlers.ts";
+import { HtmlRenderToolkit } from "../mcp/toolkits/html/tools.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 
@@ -50,6 +57,61 @@ const layerHtmlRender = (
 const layerTest = layerHtmlRender();
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** The page a thread keeps, by the id its reference carries. */
+const readStored = Effect.fn(function* (attachmentId: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  return yield* fileSystem.readFileString(
+    resolveAttachmentPathById({ attachmentsDir, attachmentId }) ?? "",
+  );
+});
+
+/** `html_render` as an agent of a thread with this access calls it. */
+const callHtmlRender = Effect.fn(function* (
+  runtimeMode: RuntimeMode,
+  source: { readonly html: string } | { readonly path: string },
+) {
+  const context = yield* Effect.context<Layer.Success<typeof layerTest>>();
+  const threadId = ThreadId.make("thread-html-tool");
+  const services = Layer.mergeAll(
+    Layer.succeedContext(context),
+    Layer.succeed(ThreadManagementService.ThreadManagementService, {
+      getThreadShell: () =>
+        Effect.succeed(McpToolAccessTestkit.liveThreadShell(threadId, { runtimeMode })),
+    } as never),
+  );
+  const toolkit = yield* HtmlRenderToolkit.pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(HtmlHandlers.layerRender).pipe(Layer.provide(services)),
+    ),
+  );
+  const results = yield* toolkit
+    .handle("html_render", { ...source, title: "Page", height: 200 })
+    .pipe(
+      Stream.unwrap,
+      Stream.runCollect,
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        environmentId: EnvironmentId.make("html-render-environment"),
+        requestNamespace: "session-1",
+        thread: {
+          threadId,
+          providerSessionId: "session-1",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["preview"] as const),
+        issuedAt: 0,
+      }),
+      Effect.provide(services),
+    );
+  return Array.from(results).at(-1)!.result;
+});
+
+const shownPage = (result: Effect.Success<ReturnType<typeof callHtmlRender>>) => {
+  if (!("htmlRender" in result)) throw new Error(`Not shown: ${JSON.stringify(result)}`);
+  return result;
+};
 
 describe("HtmlRender", () => {
   it.effect("refuses to read an existing local image for a caller without local images", () =>
@@ -316,7 +378,7 @@ describe("HtmlRender", () => {
       };
       yield* mcpSessions.set(session);
 
-      const reference = yield* htmlRender.publish({
+      const { reference } = yield* htmlRender.publish({
         localImages: true,
         threadId,
         html: `<p>Quarterly revenue</p>${" ".repeat(8_000)}`,
@@ -352,11 +414,23 @@ describe("HtmlRender", () => {
       ).toBe(undefined);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(reference);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
-      const reused = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const { reference: reused } = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+      });
       yield* mcpSessions.set({ ...session, browserToolsAvailable: true });
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(reused);
-      const first = yield* htmlRender.publish({ localImages: true, threadId, ...page });
-      const second = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const { reference: first } = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+      });
+      const { reference: second } = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+      });
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(first);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(second);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
@@ -368,7 +442,11 @@ describe("HtmlRender", () => {
         providerInstanceId: ProviderInstanceId.make("antigravity"),
         authorizationHeader: "Bearer replacement-token",
       });
-      const replacement = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const { reference: replacement } = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+      });
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(replacement);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
       // Clearing the thread's MCP session drops the pages it kept.
@@ -391,11 +469,23 @@ describe("HtmlRender", () => {
       yield* fileSystem.writeFileString(file, "<!doctype html><p>First draft</p>");
       const page = { path: file, title: "Report", height: 300 };
 
-      const first = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const { reference: first } = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+      });
       yield* fileSystem.writeFileString(file, "<!doctype html><p>Second draft</p>");
-      const second = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const { reference: second } = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+      });
       const inline = { html: "<!doctype html><p>First draft</p>", title: "Report", height: 300 };
-      const inlineReference = yield* htmlRender.publish({ localImages: true, threadId, ...inline });
+      const { reference: inlineReference } = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...inline,
+      });
 
       const stored = yield* fileSystem.readFileString(
         resolveAttachmentPathById({
@@ -649,7 +739,7 @@ describe("HtmlRender", () => {
       const longUnicodePage = path.join(spacedDir, `${"中".repeat(40)}.html`);
       yield* fileSystem.writeFileString(longUnicodePage, html);
       for (const pageRef of [page, pageFileUrl, NodeURL.pathToFileURL(longUnicodePage).href]) {
-        const published = yield* htmlRender.publish({
+        const { reference: published } = yield* htmlRender.publish({
           localImages: true,
           threadId,
           path: pageRef,
@@ -688,5 +778,170 @@ describe("HtmlRender", () => {
       );
       expect(prepared).toContain(`<img src="data:image/png;base64,${Base64.encode(PNG_BYTES)}">`);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("brings the files a page names from its own folder, and says what is missing", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const folder = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-page-" });
+      yield* fileSystem.makeDirectory(path.join(folder, "css"));
+      yield* fileSystem.writeFile(path.join(folder, "foto.png"), PNG_BYTES);
+      yield* fileSystem.writeFileString(path.join(folder, "css", "letra.woff2"), "FONT");
+      const sheet = path.join(folder, "css", "site.css");
+      yield* fileSystem.writeFileString(
+        sheet,
+        "@font-face{font-family:L;src:url(letra.woff2)}p{background:url(../foto.png)}",
+      );
+      const file = path.join(folder, "page.html");
+      const online = `<link rel="stylesheet" href="https://cdn.exemplo.pt/a.css"><img srcset="//cdn.exemplo.pt/a.png 2x"><script type="module">import a from "react"</script>`;
+      const body = `<link rel="stylesheet" href="css/site.css"><img src="foto.png">${online}`;
+      const whole = `<!doctype html>${body}`;
+      yield* fileSystem.writeFileString(file, whole);
+      const photo = `data:image/png;base64,${Base64.encode(PNG_BYTES)}`;
+
+      const shown = shownPage(yield* callHtmlRender("full-access", { path: file }));
+      const stored = yield* readStored(shown.htmlRender.attachmentId);
+      expect(stored).toContain(`<img src="${photo}">`);
+      expect(stored).toContain(
+        `<style>@font-face{font-family:L;src:url("data:font/woff2;base64,${Base64.encode("FONT")}")}p{background:url("${photo}")}</style>`,
+      );
+      expect(stored).toContain(online);
+      expect(shown.htmlRender.missingParts).toBeUndefined();
+      expect(shown.message).not.toContain("Missing");
+
+      yield* fileSystem.writeFileString(
+        file,
+        `${whole}<img src="falta.png"><script src="a.js"></script>`,
+      );
+      const lacking = shownPage(yield* callHtmlRender("full-access", { path: file }));
+      expect(lacking.htmlRender.missingParts).toBe(true);
+      expect(lacking.message).toContain(`Missing from the page: "falta.png", "a.js".`);
+      expect(yield* readStored(lacking.htmlRender.attachmentId)).toContain(photo);
+
+      // Written in the call, the same page has no folder to look in.
+      const inline = shownPage(yield* callHtmlRender("full-access", { html: whole }));
+      expect(inline.htmlRender.missingParts).toBe(true);
+      expect(inline.message).toContain(`"css/site.css", "foto.png"`);
+      expect(inline.message).toContain("pass path instead");
+      expect(yield* readStored(inline.htmlRender.attachmentId)).toContain(body);
+      const supervised = shownPage(yield* callHtmlRender("approval-required", { html: whole }));
+      expect(supervised.message).toContain("embed them as data: URIs");
+
+      // On a page that says where its addresses start, they are on the internet.
+      const based = `<base href="https://cdn.exemplo.pt/">${body}`;
+      const remote = shownPage(yield* callHtmlRender("full-access", { html: based }));
+      expect(remote.htmlRender.missingParts).toBeUndefined();
+
+      // A sheet that would make the frame grow without end is refused, as one in the page is.
+      yield* fileSystem.writeFileString(sheet, "p{height:100vh}");
+      expect(yield* callHtmlRender("full-access", { path: file })).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("100vh"),
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("reads images by absolute path in full-access threads only", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const folder = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-page-" });
+      const elsewhere = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-images-" });
+      const png = path.join(elsewhere, "shot.png");
+      yield* fileSystem.writeFile(png, PNG_BYTES);
+      const file = path.join(folder, "page.html");
+      const html = `<!doctype html><img src="${png}">`;
+      yield* fileSystem.writeFileString(file, html);
+
+      for (const source of [{ html }, { path: file }]) {
+        const shown = shownPage(yield* callHtmlRender("full-access", source));
+        expect(shown.htmlRender.missingParts).toBeUndefined();
+        expect(yield* readStored(shown.htmlRender.attachmentId)).toContain(
+          `<img src="data:image/png;base64,${Base64.encode(PNG_BYTES)}">`,
+        );
+        for (const mode of ["approval-required", "auto-accept-edits"] as const) {
+          expect(yield* callHtmlRender(mode, source)).toMatchObject({ code: "capability_denied" });
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("brings nothing from outside the page's folder, and still shows the page", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const base = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-page-" });
+      const site = path.join(base, "site");
+      const outside = path.join(base, "outside");
+      const secret = new Uint8Array([...PNG_BYTES, ...new TextEncoder().encode("SECRET-CONTENT")]);
+      for (const folder of [base, outside, path.join(site, ".git"), path.join(site, "real")]) {
+        yield* fileSystem.makeDirectory(folder, { recursive: true });
+        yield* fileSystem.writeFile(path.join(folder, "x.png"), secret);
+        yield* fileSystem.writeFileString(path.join(folder, "x.css"), "/*SECRET-CONTENT*/");
+      }
+      for (const name of [".x.png", "a~1.png", "dados.json", "chave.pem", ".env"]) {
+        yield* fileSystem.writeFile(path.join(site, name), secret);
+      }
+      const slashed = (name: string) => path.join(outside, name).replaceAll("\\", "/");
+      const sheet = slashed("x.css");
+      // An absolute path in a sheet that came in is not one the page itself names.
+      yield* fileSystem.writeFileString(
+        path.join(site, "leva.css"),
+        `@import "${sheet}";p{background:url("${slashed("x.png")}")}`,
+      );
+      // Junctions need no Windows privilege, unlike file links.
+      yield* Effect.promise(async () => {
+        const { symlink } = await import("node:fs/promises");
+        await symlink(outside, path.join(site, "fora"), "junction");
+        await symlink(path.join(site, "real"), path.join(site, "dentro"), "junction");
+      });
+      const file = path.join(site, "page.html");
+      const encoded = Base64.encode(secret).slice(0, 24);
+
+      for (const address of [
+        "../x.png",
+        "..\\x.png",
+        "real/../../x.png",
+        "%2e%2e/x.png",
+        "..%5Cx.png",
+        "../x.css",
+        "../outside/x.css",
+        "fora/x.png",
+        "fora/x.css",
+        "dentro/x.png",
+        ".git/x.png",
+        ".x.png",
+        "a~1.png",
+        ".env",
+        "chave.pem",
+        "dados.json",
+        "dados.json:x.png",
+        "nao-existe.png",
+        "leva.css",
+        sheet,
+        NodeURL.pathToFileURL(sheet).href,
+      ]) {
+        const inCss = address.replaceAll("\\", "\\\\");
+        for (const named of [
+          `<img src="${address}">`,
+          `<link rel="stylesheet" href="${address}">`,
+          `<style>@import "${inCss}";</style>`,
+          `<style>p{background:url("${inCss}")}</style>`,
+          `<style>@font-face{font-family:F;src:url("${inCss}")}</style>`,
+        ]) {
+          yield* fileSystem.writeFileString(file, `<!doctype html>${named}<h1>Still here</h1>`);
+          const shown = shownPage(yield* callHtmlRender("full-access", { path: file }));
+          expect([named, shown.message.includes("Missing from the page")]).toEqual([named, true]);
+          const stored = yield* readStored(shown.htmlRender.attachmentId);
+          expect(stored).toContain("Still here");
+          expect([named, stored.includes("SECRET-CONTENT"), stored.includes(encoded)]).toEqual([
+            named,
+            false,
+            false,
+          ]);
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });

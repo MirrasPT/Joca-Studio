@@ -1,31 +1,17 @@
 /** What the GitHub screens share on web and mobile. Texts resolve on the screen and are translated in `../joca/textos/github.ts`. */
 import {
-  type EnvironmentId,
   JOCA_GITHUB_DEVICE_URL,
   type JocaGithubAccountInput,
   type JocaGithubAccountResult,
   type JocaGithubProjectStatus,
-  type JocaGithubTrustResult,
-  type JocaMainBranches,
-  jocaMainBranchesKey,
-  type JocaPersonEntries,
-  type JocaPersonEntry,
-  jocaPersonValue,
-  JocaProtectedBranches,
-  JocaTrustedPush,
   type ProjectId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { joinJocaPersonEntry, nextJocaPersonEntry } from "@t3tools/shared/jocaPessoa";
-import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
-import * as Schema from "effect/Schema";
+import type { Atom } from "effect/reactivity";
 import { type Msg, msg } from "gt-i18n";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import type { createEnvironmentCatalogAtoms } from "./connections.ts";
 import { createEnvironmentRpcCommand } from "./runtime.ts";
-import type { createServerEnvironmentAtoms } from "./server.ts";
 
 export { JOCA_GITHUB_DEVICE_URL };
 
@@ -47,10 +33,6 @@ export function createJocaGithubCommands<R, E>(
     account: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:joca:github-account",
       tag: WS_METHODS.jocaGithubAccount,
-    }),
-    trust: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:joca:github-trust",
-      tag: WS_METHODS.jocaGithubTrust,
     }),
   };
 }
@@ -186,130 +168,6 @@ export async function checkGithubProjects(input: {
   };
   await Promise.all([next(), next(), next()]);
 }
-
-const decodeBranches = Schema.decodeUnknownOption(JocaProtectedBranches);
-
-/** One name per line: Git allows commas in a name. `null` when a line could not be a branch. */
-export const branchesWritten = (text: string): ReadonlyArray<string> | null =>
-  Option.getOrNull(
-    decodeBranches([
-      ...new Set(
-        text
-          .split(/\r?\n/u)
-          .map((line) => line.trim())
-          .filter(Boolean),
-      ),
-    ]),
-  );
-
-const decodeTrusted = Schema.decodeUnknownOption(JocaTrustedPush);
-
-/** A place agents may send to without asking, as the person wrote it; `null` when it cannot be one. */
-export const trustedPushWritten = (address: string, branch: string): JocaTrustedPush | null =>
-  Option.getOrNull(decodeTrusted({ address: address.trim(), branch: branch.trim() }));
-
-/** Why the machine did not add a place to the list. */
-export const TRUST_REFUSED: Readonly<
-  Record<Exclude<JocaGithubTrustResult["state"], "saved">, string>
-> = {
-  public: msg("Anyone can see that repository, so sending there always asks you."),
-  unknown: msg(
-    "Nobody could say whether that repository is private, so it was not added. Try again later.",
-  ),
-  full: msg("The list is full. Remove one first."),
-};
-
-/**
- * What a written list changes. `removed` stops being protected, so the person confirms it. A branch
- * protected since the list was opened was never seen there, so leaving it out does not free it.
- */
-export function mainBranchesChange(
-  project: Pick<
-    JocaGithubProjectStatus,
-    "protectedBranches" | "releasedBranches" | "repositoryKey"
-  >,
-  written: ReadonlyArray<string>,
-  machines: ReadonlyArray<GithubMachine>,
-): { readonly value: JocaMainBranches; readonly removed: ReadonlyArray<string> } {
-  const removed = project.protectedBranches.filter((branch) => !written.includes(branch));
-  const key = jocaMainBranchesKey(project.repositoryKey ?? "");
-  const newest = newestChoice(key, machines);
-  const now = (
-    newest === undefined ? { protect: [] } : jocaPersonValue({ [key]: newest }, key)
-  ) as Pick<JocaMainBranches, "protect">;
-  const since = now.protect.filter(
-    (branch) => !project.protectedBranches.includes(branch) && !written.includes(branch),
-  );
-  return {
-    removed,
-    value: {
-      protect: [...written, ...since],
-      release: [
-        ...new Set([
-          ...project.releasedBranches.filter((branch) => !written.includes(branch)),
-          ...removed,
-        ]),
-      ],
-    },
-  };
-}
-
-export interface GithubMachine {
-  readonly environmentId: EnvironmentId;
-  readonly name: string;
-  /** What this app last read there; null when it never did. */
-  readonly choices: JocaPersonEntries | null;
-}
-
-const newestChoice = (key: string, machines: ReadonlyArray<GithubMachine>) =>
-  machines.reduce<JocaPersonEntry | undefined>((newest, { choices }) => {
-    const entry = choices?.[key];
-    return entry === undefined ? newest : joinJocaPersonEntry(key, newest, entry);
-  }, undefined);
-
-/** The choice to save, newer than the one any machine has. */
-export function mainBranchesEntry(
-  repositoryKey: string,
-  value: JocaMainBranches,
-  machines: ReadonlyArray<GithubMachine>,
-  updatedAt: string,
-): JocaPersonEntries {
-  const key = jocaMainBranchesKey(repositoryKey);
-  return { [key]: nextJocaPersonEntry(key, newestChoice(key, machines), value, updatedAt) };
-}
-
-/** Machines that still protect the older list, as far as this app knows. */
-export function machinesWithoutChoice(
-  repositoryKey: string,
-  machines: ReadonlyArray<GithubMachine>,
-): ReadonlyArray<string> {
-  const key = jocaMainBranchesKey(repositoryKey);
-  const newest = newestChoice(key, machines);
-  if (newest === undefined) return [];
-  return machines
-    .filter(({ choices }) => {
-      const held = choices?.[key];
-      return (
-        held?.revision !== newest.revision ||
-        held.updatedAt !== newest.updatedAt ||
-        held.value !== newest.value
-      );
-    })
-    .map(({ name }) => name);
-}
-
-/** Every machine this app knows, connected or not, with the person's choices it last had. */
-export const createGithubMachinesAtom = (
-  catalog: Pick<ReturnType<typeof createEnvironmentCatalogAtoms>, "catalogValueAtom">,
-  server: Pick<ReturnType<typeof createServerEnvironmentAtoms>, "settingsValueAtom">,
-) =>
-  Atom.make((get): ReadonlyArray<GithubMachine> =>
-    [...get(catalog.catalogValueAtom).entries].map(([environmentId, { target }]) => ({
-      environmentId,
-      name: target.label,
-      choices: get(server.settingsValueAtom(environmentId))?.jocaPerson ?? null,
-    })),
-  ).pipe(Atom.withLabel("joca:github-machines"));
 
 /** The four words the first visit explains. */
 export const GITHUB_WORDS: ReadonlyArray<{ readonly word: string; readonly meaning: string }> = [

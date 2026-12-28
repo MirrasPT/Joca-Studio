@@ -140,6 +140,8 @@ export default function SideThreadPane(props: {
   readonly onClose: () => void;
   readonly onBackToSubagents?: (() => void) | undefined;
   readonly onOpenInMainView?: (() => void) | undefined;
+  /** Stands in for the pane's own header. */
+  readonly header?: ReactNode;
 }) {
   const { parentRef, surface } = props;
   const { threadId } = surface;
@@ -347,7 +349,9 @@ export default function SideThreadPane(props: {
       data-testid="side-thread-pane"
       className="flex h-full min-h-0 flex-col"
     >
-      {isSideChat ? (
+      {props.header !== undefined ? (
+        props.header
+      ) : isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
           <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
             {title}

@@ -323,11 +323,7 @@ export class PullRequestService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<ProviderCheckLog>, PullRequestError>;
     /** Re-runs the failing checks, or only the named check. */
     readonly rerunChecks: (
-      input: PullRequestRef & {
-        readonly check?: string;
-        /** Why the checks about to run may not, or null when they may. */
-        readonly recusa?: (nomes: ReadonlyArray<string>) => Effect.Effect<string | null>;
-      },
+      input: PullRequestRef & { readonly check?: string },
     ) => Effect.Effect<ReadonlyArray<ProviderCheckRerun>, PullRequestError>;
     readonly update: (input: PullRequestUpdateInput) => Effect.Effect<void, PullRequestError>;
     readonly comment: (input: PullRequestCommentInput) => Effect.Effect<void, PullRequestError>;
@@ -5006,13 +5002,8 @@ const make = Effect.gen(function* () {
     );
     const checks = yield* selectChecks(project, input, "rerunChecks");
     if (checks.length === 0) return [];
-    const { recusa, ...pedido } = input;
-    const motivo = yield* recusa?.(checks.map(({ name }) => name)) ?? Effect.succeed(null);
-    if (motivo !== null) {
-      return yield* new PullRequestOperationError({ operation: "rerunChecks", detail: motivo });
-    }
     const ref = {
-      ...pedido,
+      ...input,
       projectId: project.project.id,
       host: project.host,
       repository: project.repository,

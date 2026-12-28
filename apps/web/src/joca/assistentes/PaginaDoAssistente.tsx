@@ -31,7 +31,6 @@ import { PainelMemoria } from "../assistente/memoria/PainelMemoria";
 import { CalarAssistenteRow } from "../avisos/definicoes";
 import { JocaAssistantAccounts } from "../permissoes/Contas";
 import { JocaDoneAlone } from "../permissoes/FezSozinho";
-import { JocaPermissionList } from "../permissoes/ListaDePermissoes";
 import { GastoDoAssistente } from "../gasto/GastoDoAssistente";
 import { useRenderedSettingsLocation } from "../definicoes/usePaginaDefinicoes";
 import { SeccaoDasRotinas } from "../rotinas/SeccaoDasRotinas";
@@ -561,16 +560,6 @@ function PaginaDoAssistente(props: {
             onRepetir={() => void gravar({})}
           />
         )}
-      </SettingsSection>
-
-      <SettingsSection title={<T>Permissions</T>}>
-        <div className="px-3 py-3 sm:px-4">
-          {ligada ? (
-            <JocaPermissionList environmentId={environmentId} assistantId={assistente.id} />
-          ) : (
-            <SoComAMaquinaLigada />
-          )}
-        </div>
       </SettingsSection>
 
       <SettingsSection title={<T>Accounts</T>}>

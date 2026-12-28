@@ -40,6 +40,8 @@ function ambiente(registado = true, inicial: JocaControlOwner = SEM_ORDENS, semA
     registado,
     atalhoRebenta: false,
     matarRebenta: false,
+    /** O que se sabe do serviço depois de o mandar sair. */
+    saiu: true,
     lugar: "aqui" as string | null | undefined,
     ilegivel: false,
     fechadas: [] as number[],
@@ -65,6 +67,7 @@ function ambiente(registado = true, inicial: JocaControlOwner = SEM_ORDENS, semA
       matarDriver: () => {
         if (estado.matarRebenta) throw new Error("matar");
         passos.push("matar");
+        return Promise.resolve(estado.saiu);
       },
       pids: () => [101, 102],
       ultimoToque: () => estado.toque,
@@ -226,6 +229,39 @@ describe("controlo do computador", () => {
     vigias.at(-1)?.();
     expect(ler()).toMatchObject({ stopped: true, stops: 1 });
     expect(linhas.at(-1)?.view.detail).not.toContain("problema");
+  });
+
+  it("«Parar» diz quando não sabe se a ação a meio parou, até a pessoa retomar", async () => {
+    const falhas: ReadonlyArray<(estado: ReturnType<typeof ambiente>["estado"]) => void> = [
+      (estado) => void (estado.saiu = false),
+      (estado) => void (estado.matarRebenta = true),
+    ];
+    for (const falhar of falhas) {
+      const { controlo, linhas, estado, ler } = ambiente();
+      await controlo.receber(pedido);
+      falhar(estado);
+      controlo.carregar("control:s1", "parar");
+      await Promise.resolve();
+      expect(ler()).toMatchObject({ stops: 1, stopped: true });
+      expect(linhas.at(-1)?.view.title).toContain("pode não ter parado");
+      controlo.retomar();
+      expect(linhas.at(-1)?.view.title).toBe("Ana está a usar o computador");
+      expect(linhas.at(-1)?.view.detail).not.toContain("pode não ter parado");
+    }
+  });
+
+  it("«Em conjunto» que o disco recusa não muda nada e diz-o", async () => {
+    const { controlo, linhas, vigias, estado, ler } = ambiente();
+    await controlo.receber(pedido);
+    estado.discoCheio = true;
+    controlo.carregar("control:s1", "modo");
+    expect(ler().modes).toEqual({});
+    expect(linhas.at(-1)?.view.detail).toContain("Não ficou gravado");
+    estado.discoCheio = false;
+    vigias.at(-1)?.();
+    expect(linhas.at(-1)?.view.detail).not.toContain("Não ficou gravado");
+    controlo.carregar("control:s1", "modo");
+    expect(ler().modes).toEqual({ t1: "together" });
   });
 
   it("sem conseguir gravar, nada deixa o agente avançar", async () => {
@@ -585,7 +621,7 @@ describe("controlo do computador", () => {
         "o serviço não se deixa matar",
         ({ controlo, estado }) => {
           estado.matarRebenta = true;
-          expect(() => controlo.parar()).toThrow("matar");
+          controlo.parar();
         },
       ],
       ["a app fecha", ({ controlo }) => controlo.fechar()],
@@ -896,10 +932,18 @@ describe("controlo do computador", () => {
       matar: (pid: number, sinal: string) => void mortos.push([pid, sinal]),
       esperar: async () => {},
     });
-    await forcarDriver("driver", [], sistema("win32", '"notepad.exe","77","Console"'));
-    await forcarDriver("driver", [], sistema("linux", "firefox\n"));
+    // O número já é de outro programa: o serviço saiu.
+    expect(await forcarDriver("driver", [], sistema("win32", '"notepad.exe","77","Console"'))).toBe(
+      true,
+    );
+    expect(await forcarDriver("driver", [], sistema("linux", "firefox\n"))).toBe(true);
+    // Sem conseguir ver que programa é, não mata nem diz que parou.
+    expect(await forcarDriver("driver", [], sistema("win32", ""))).toBe(false);
     expect(mortos).toEqual([]);
-    await forcarDriver("driver", [], sistema("win32", '"cua-driver.exe","77","Console"'));
+    // Continua lá depois de morto: não parou, e é isso que responde.
+    expect(
+      await forcarDriver("driver", [], sistema("win32", '"cua-driver.exe","77","Console"')),
+    ).toBe(false);
     expect(mortos).toEqual([[77, "SIGTERM"]]);
     mortos.length = 0;
     await forcarDriver("driver", [], sistema("darwin", "/usr/local/bin/cua-driver\n"));

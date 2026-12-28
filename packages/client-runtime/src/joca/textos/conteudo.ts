@@ -22,6 +22,8 @@ export const texts: JocaTexts = {
       "Esta página pode correr código e usar a internet.",
     "This page needs its folder's files or the internet to look right. Open the page to see it.":
       "Esta página precisa dos ficheiros da pasta dela ou da internet para se ver bem. Abre a página para a ver.",
+    "Something is missing from this page: a file it uses was not found or cannot be shown here.":
+      "Falta alguma coisa nesta página: um ficheiro que ela usa não foi encontrado ou não pode ser mostrado aqui.",
     "Only files of this conversation can be opened.": "Só se podem abrir ficheiros desta conversa.",
     "Open this link?": "Abrir esta ligação?",
     Open: "Abrir",

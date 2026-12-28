@@ -55,7 +55,8 @@ import pt from "./pt-PT.json";
 import { definirTextoDoEcra, textoDoEcra } from "./texto";
 
 const marca = [marcaEn as DicionarioJson, marcaServidor as DicionarioJson];
-const N1 = "This model doesn't work in assistants yet. Choose another one to continue.";
+const N1 =
+  "Everything is stopped, so this chat did not start. Press Resume in Settings → Assistants, then send the message again.";
 const linguas = [
   { lingua: "en", tradutor: criarTradutor(...marca), frase: "Open project", erro: N1 },
   {

@@ -39,7 +39,9 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
-import { useCabecalhoDosBots } from "../../joca/bots/estado";
+import { useCabecalhoDosBots } from "../../joca/bots/cabecalho";
+import { TrocaDeBots } from "../../joca/bots/TrocaDeBots";
+import { useCabecalhoDoComputador } from "../../joca/virtual/cabecalho";
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -127,10 +129,10 @@ export function ThreadHeader(props: {
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const bots = useCabecalhoDosBots(
-    props.draft || !props.thread ? null : { environmentId, threadId: props.thread.id },
-  );
-  const actions: AppBarAction[] = [...bots.actions];
+  const chat = props.draft || !props.thread ? null : { environmentId, threadId: props.thread.id };
+  const bots = useCabecalhoDosBots(chat);
+  const computador = useCabecalhoDoComputador(chat);
+  const actions: AppBarAction[] = [...bots.actions, ...computador.actions];
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
@@ -171,7 +173,10 @@ export function ThreadHeader(props: {
     <AppBar
       title={props.title}
       titleMenu={{ items: titleMenu, paneWidth: panes.contentPaneWidth }}
-      subtitle={[bots.texto, props.subtitle].filter(Boolean).join(" · ")}
+      // A connection's status (`subtitleAccent`) is never taken off the bar.
+      subtitle={[bots.texto, bots.soTexto && !props.subtitleAccent ? null : props.subtitle]
+        .filter(Boolean)
+        .join(" · ")}
       subtitleAccent={props.subtitleAccent}
       onBackToList={goBack}
       backInSplitView={
@@ -188,16 +193,24 @@ export function ThreadHeader(props: {
       hideBottomBorder
     />
   );
-  if (!thread || !customFor || customFor !== snoozeKey) return bar;
+  const snoozing = thread && customFor !== null && customFor === snoozeKey ? thread : null;
+  const sheets = [bots.folha, computador.folha].some((folha) => folha !== null);
   return (
     <>
       {bar}
-      <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1 }}>
-        <CustomSnoozeSheet
-          onClose={() => setCustomFor(null)}
-          onSnooze={(until) => void triage.snoozeThread(thread, until)}
-        />
-      </View>
+      {chat === null ? null : <TrocaDeBots chat={chat} />}
+      {snoozing === null && !sheets ? null : (
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1 }}>
+          {snoozing === null ? null : (
+            <CustomSnoozeSheet
+              onClose={() => setCustomFor(null)}
+              onSnooze={(until) => void triage.snoozeThread(snoozing, until)}
+            />
+          )}
+          {bots.folha}
+          {computador.folha}
+        </View>
+      )}
     </>
   );
 }

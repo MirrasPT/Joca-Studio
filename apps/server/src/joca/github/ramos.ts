@@ -13,12 +13,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 
-import * as ProjectService from "../../project/ProjectService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
-import { caminhoReal } from "../permissoes/caminhos.ts";
 import { GithubCredentialStore } from "./conta.ts";
-import { maisUmaVez } from "./publico.ts";
 import {
   type Destination,
   mainThere,
@@ -30,16 +27,10 @@ import {
 } from "./repositorio.ts";
 
 const USUAL = ["main", "master"];
-/** Followed to where it leads: Git answers `/private/var` for a project opened at `/var`. */
-export const samePath = (path: string) => caminhoReal(path).replace(/\/+$/u, "").toLowerCase();
-
-export const isMain = (branches: ReadonlyArray<string>, branch: string) =>
-  branches.some((name) => name.toLowerCase() === branch.toLowerCase());
 
 export const makeRamos = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const projects = yield* ProjectService.ProjectService;
   const store = yield* GithubCredentialStore;
 
   /** The app's account for an HTTPS address on GitHub; anywhere else Git signs in as it always does. */
@@ -61,12 +52,16 @@ export const makeRamos = Effect.gen(function* () {
         const destination = yield* readRemote(git, folder, name);
         if (destination === null) return null;
         const signIn = yield* signInTo(destination);
-        return yield* maisUmaVez(mainThere(git, folder, signIn, readsFrom(destination)));
+        return yield* mainThere(git, folder, signIn, readsFrom(destination)).pipe(
+          Effect.repeat({ until: (main) => main !== null, times: 1 }),
+          Effect.timeoutOption("15 seconds"),
+          Effect.map(Option.getOrNull),
+        );
       }).pipe(Effect.orElseSucceed(() => null));
     },
     {
       capacity: 200,
-      // Without an answer it is asked again soon: until then every branch may be the main one.
+      // Without an answer it is asked again soon.
       timeToLive: (exit) =>
         Exit.isSuccess(exit) && exit.value !== null ? "5 minutes" : "5 seconds",
     },
@@ -80,13 +75,13 @@ export const makeRamos = Effect.gen(function* () {
   });
 
   const protectedBranches = Effect.fn("JocaGithub.protectedBranches")(function* (
-    projectId: ProjectId | null,
-    folder: string | null,
+    projectId: ProjectId,
+    folder: string,
     /** Without asking the destination, for a page of many projects: what it said last, if anything. */
-    quick = false,
+    quick: boolean,
   ) {
     const { jocaPerson, projectSettingsOverrides } = yield* settings.getSettings;
-    const destination = folder === null ? null : yield* readRemote(git, folder);
+    const destination = yield* readRemote(git, folder);
     const chosen =
       destination === null
         ? { protect: [], release: [] }
@@ -101,35 +96,15 @@ export const makeRamos = Effect.gen(function* () {
           : yield* Cache.get(mains, key);
     const main =
       asked === null && quick && destination !== null
-        ? yield* mainAtLastFetch(folder!, destination.name)
+        ? yield* mainAtLastFetch(folder, destination.name)
         : asked;
-    const before =
-      projectId === null ? undefined : projectSettingsOverrides[projectId]?.jocaProtectedBranches;
+    const before = projectSettingsOverrides[projectId]?.jocaProtectedBranches;
     const all = [...USUAL, ...(main === null ? [] : [main]), ...(before ?? []), ...chosen.protect];
     return {
       branches: [...new Set(all)].filter((branch) => !chosen.release.includes(branch)),
       released: chosen.release,
-      /** Without a remote there is no main branch elsewhere to get wrong. */
-      known: destination === null || main !== null,
-      remote: destination !== null,
     };
   });
 
-  /** One name for a repository, from any of its folders. */
-  const repositoryOf = (folder: string) =>
-    readGit(git, folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).pipe(
-      Effect.map((common) => (common === null ? null : samePath(common).replace(/\/\.git$/u, ""))),
-    );
-
-  /** The list that applies in `folder`: its own project's, whichever chat asks. */
-  const protectedLists = Effect.fnUntraced(function* (projectId: ProjectId, folder: string | null) {
-    const root = folder === null ? null : yield* repositoryOf(folder);
-    const owner =
-      root === null
-        ? undefined
-        : (yield* projects.listShells()).find((shell) => samePath(shell.workspaceRoot) === root);
-    return yield* protectedBranches(owner?.id ?? projectId, folder);
-  });
-
-  return { protectedBranches, protectedLists, repositoryOf, signInTo };
+  return { protectedBranches, signInTo };
 });

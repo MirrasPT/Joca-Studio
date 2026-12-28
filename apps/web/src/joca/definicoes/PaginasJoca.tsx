@@ -10,11 +10,8 @@ import { EXPLICACOES } from "./explicacoes";
 import { JocaAssistantWindowRow } from "../assistente/DefinicaoJanela";
 import { JocaProatividadeRow } from "../assistente/DefinicaoProatividade";
 import { JocaRotinasRow } from "../assistente/avisos/DefinicaoRotinas";
-import { JocaRegrasRow } from "../assistente/regras/DefinicaoRegras";
+import { JocaPararTudoRow } from "../assistente/regras/PararTudo";
 import { JocaComputadorRows } from "../computador/DefinicaoComputador";
-import { JocaTrustedPushesRow } from "../github/TrustedPushesRow";
-import { JocaChatPermissionsRow } from "../permissoes/ChatsPermitidos";
-import { JocaPoucasAprovacoesRow } from "../permissoes/DefinicaoDeAprovacoes";
 
 export function PaginaJocaJanela() {
   const gt = useGT();
@@ -100,19 +97,12 @@ export function PaginaJocaProatividade() {
   );
 }
 
-export function PaginaJocaRegras() {
+export function PaginaPararTudo() {
   const gt = useGT();
   return (
     <SettingsPageContainer>
-      <SettingsSection
-        titleAction={<BotaoExplicacao explicacao={EXPLICACOES.jocaRules} />}
-        id="joca-rules"
-        title={gt`Rules`}
-      >
-        <JocaPoucasAprovacoesRow />
-        <JocaChatPermissionsRow />
-        <JocaTrustedPushesRow />
-        <JocaRegrasRow />
+      <SettingsSection id="joca-rules" title={gt`Stop everything`}>
+        <JocaPararTudoRow />
       </SettingsSection>
     </SettingsPageContainer>
   );

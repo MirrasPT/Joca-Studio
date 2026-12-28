@@ -1,18 +1,12 @@
 /** The projects on GitHub: where each stands, and what an agent sends, brings, joins and publishes. */
 import {
   type EnvironmentId,
-  JOCA_TRUSTED_PUSHES_MAX,
   JocaGithubError,
   type JocaGithubMachine,
   type JocaGithubOverview,
   type JocaGithubProjectStatus,
   type JocaGithubSyncInput,
   type JocaGithubSyncResult,
-  type JocaGithubTrustInput,
-  type JocaGithubTrustResult,
-  jocaMainBranchesKey,
-  type JocaMainBranches,
-  jocaPersonValue,
   type OrchestrationProjectShell,
   type ProjectId,
   type RuntimeMode,
@@ -29,19 +23,13 @@ import * as Semaphore from "effect/Semaphore";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../peer/PeerMcpClient.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
-import * as ServerSettings from "../../serverSettings.ts";
 import * as SourceControlDiscovery from "../../sourceControl/SourceControlDiscovery.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
-import { barreiraDoGit, GIT_COM_GANCHOS } from "./barreiraRegisto.ts";
-import { changePersonSettings } from "../definicoes/preferencias.ts";
 import { makeEnvio } from "./envio.ts";
+import { definirAnotarEnvio } from "./enviosRegisto.ts";
 import { JOCA_GITHUB_PEER_TOOL, PeerAnswer, type PeerRequest } from "./pares.ts";
 import { makePedidos } from "./pedidos.ts";
-import { curto, pergunta } from "./pergunta.ts";
-import { isMain } from "./ramos.ts";
-import { makeRegra } from "./regra.ts";
-import { temNomeInteiro } from "./publico.ts";
-import { definirRegraDoGithub, definirRegraDosEnvios } from "./regraRegisto.ts";
+import { makeRamos } from "./ramos.ts";
 import {
   bringBranch,
   changedHere,
@@ -77,10 +65,6 @@ export class JocaGithub extends Context.Service<
       input: JocaGithubSyncInput,
       caller: SyncCaller,
     ) => Effect.Effect<JocaGithubSyncResult, JocaGithubError>;
-    /** Only ever called for a person: where a normal push of the agents goes without asking. */
-    readonly trust: (
-      input: JocaGithubTrustInput,
-    ) => Effect.Effect<JocaGithubTrustResult, JocaGithubError>;
     /** Answers another of the person's machines. */
     readonly answerPeer: (request: PeerRequest) => Effect.Effect<PeerAnswer, JocaGithubError>;
   }
@@ -110,7 +94,7 @@ const nothingKnown = (project: OrchestrationProjectShell): JocaGithubProjectStat
   problem: null,
   protectedBranches: [],
   releasedBranches: [],
-  mainKnown: false,
+  mainKnown: true,
   machines: [],
   state: "unreadable",
 });
@@ -119,26 +103,17 @@ const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
   const projects = yield* ProjectService.ProjectService;
-  const settings = yield* ServerSettings.ServerSettingsService;
   const discovery = yield* SourceControlDiscovery.SourceControlDiscovery;
   const links = yield* Effect.serviceOption(PeerLinks.PeerLinks);
   const peer = yield* Effect.serviceOption(PeerMcpClient.PeerMcpClient);
-  const regra = yield* makeRegra;
+  const ramos = yield* makeRamos;
   const pedidos = yield* makePedidos;
-  const envio = yield* makeEnvio(regra, pedidos);
+  const envio = yield* makeEnvio(ramos, pedidos);
   yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      definirRegraDoGithub(regra);
-      definirRegraDosEnvios(envio);
-    }),
-    () =>
-      Effect.sync(() => {
-        definirRegraDoGithub(undefined);
-        definirRegraDosEnvios(undefined);
-      }),
+    Effect.sync(() => definirAnotarEnvio(envio.anotarEnvio)),
+    () => Effect.sync(() => definirAnotarEnvio(undefined)),
   );
   const lock = yield* Semaphore.make(1);
-  const trustLock = yield* Semaphore.make(1);
   const seen = new Map<string, Seen>();
 
   const projectOf = Effect.fnUntraced(function* (projectId: ProjectId) {
@@ -147,27 +122,6 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(() => refuse("The project could not be read.")));
     return Option.isSome(shell) ? shell.value : yield* refuse("This project does not exist here.");
   });
-
-  const trust: JocaGithub["Service"]["trust"] = Effect.fn("JocaGithub.trust")(
-    function* ({ action, push }) {
-      const { jocaTrustedPushes: now } = yield* settings.getSettings;
-      const others = now.filter(
-        ({ address, branch }) => address !== push.address || branch !== push.branch,
-      );
-      if (action === "add") {
-        if (others.length >= JOCA_TRUSTED_PUSHES_MAX) return { state: "full" } as const;
-        // A name with no dot may be a shortcut of this machine's to any place, a public one too.
-        const isPublic = temNomeInteiro(push.address) ? yield* regra.publico(push.address) : null;
-        if (isPublic !== false) return { state: isPublic === null ? "unknown" : "public" } as const;
-      }
-      yield* settings.updateSettings({
-        jocaTrustedPushes: action === "add" ? [...others, push] : others,
-      });
-      return { state: "saved" } as const;
-    },
-    trustLock.withPermits(1),
-    Effect.mapError(() => refuse("This machine could not read or save its settings.")),
-  );
 
   const askMachine = Effect.fn("JocaGithub.askMachine")(function* (
     environmentId: EnvironmentId,
@@ -244,18 +198,13 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => true));
         return isFolder && !hasGit ? { ...empty, state: "no-repository" as const } : empty;
       }
-      const { branches, released, known } = yield* regra.protectedBranches(
-        project.id,
-        folder,
-        !fresh,
-      );
+      const { branches, released } = yield* ramos.protectedBranches(project.id, folder, !fresh);
       const branch = yield* git.readCurrentBranch(folder);
       const destination = yield* readRemote(git, folder);
       const base = {
         ...empty,
         protectedBranches: branches,
         releasedBranches: released,
-        mainKnown: known,
         branch,
         changedFiles: changes === "" ? 0 : changes.split("\n").length,
       };
@@ -304,7 +253,7 @@ const make = Effect.gen(function* () {
     // Several addresses have no one answer.
     if (branch === null || destination.push.length !== 1) return unknown;
     const key = [folder, branch, ...destination.push].join("\n");
-    const signIn = yield* regra.signInTo(destination);
+    const signIn = yield* ramos.signInTo(destination);
     const asked = fresh
       ? yield* bringBranch(git, folder, signIn, readsFrom(destination), branch).pipe(Effect.result)
       : null;
@@ -330,39 +279,11 @@ const make = Effect.gen(function* () {
     return { ...how, sent: "yes" as const, ahead: ahead ?? null, behind: behind ?? null };
   });
 
-  const addMainBranch = Effect.fn("JocaGithub.addMainBranch")(function* (
-    destination: Destination,
-    branch: string,
-  ) {
-    const key = jocaMainBranchesKey(destination.key);
-    const change = Effect.gen(function* () {
-      const { jocaPerson } = yield* settings.getSettings;
-      const now = jocaPersonValue(jocaPerson, key) as JocaMainBranches;
-      yield* changePersonSettings(
-        new Map([
-          [
-            key,
-            {
-              protect: [...now.protect.filter((name) => name !== branch), branch],
-              release: now.release.filter((name) => name !== branch),
-            },
-          ],
-        ]),
-      );
-    });
-    yield* change.pipe(
-      Effect.provideService(ServerSettings.ServerSettingsService, settings),
-      Effect.mapError(() => refuse("This machine could not save the main branch.")),
-    );
-  });
-
   /** Has a linked machine send the branch it still has, so it can be brought here. */
   const sendFromMachine = Effect.fnUntraced(function* (
     name: string,
     destination: Destination,
     branch: string,
-    projectId: ProjectId,
-    folder: string,
     runtimeMode: RuntimeMode,
   ) {
     const machines = yield* linkedMachines;
@@ -376,96 +297,29 @@ const make = Effect.gen(function* () {
         `More than one linked machine is called ${machine.label}. Ask the person which one, and use its full name: ${choices.map((choice) => choice.name).join(", ")}.`,
       );
     }
-    // This machine's rule first: the other one may not have the person's newest list yet.
     yield* envio.canSend(destination);
-    const { branches } = yield* mainBranches(projectId, folder);
-    if (isMain(branches, branch)) {
-      return yield* refuse(
-        `${branch} is a main branch here, so ${name} was not asked to send it. The person has to send it there; what GitHub already has comes with the same call without machine.`,
-      );
-    }
     const { refused } = yield* askMachine(
       machine.environmentId,
-      { repository: destination.key, send: branch, protect: branches },
+      { repository: destination.key, send: branch },
       runtimeMode,
     );
     if (refused !== undefined) return yield* refuse(`${name} did not send it: ${refused}`);
   });
 
-  const free = { ask: null, isNew: false, agreed: Effect.void };
-  /** What the owner is asked before this, or null when it may just happen; and whether it makes a branch there. */
-  const questionFor = Effect.fnUntraced(function* (
-    input: JocaGithubSyncInput,
-    caller: SyncCaller,
-    folder: string,
-    destination: Destination,
-  ) {
-    const ref = curto(input.ref);
-    const where = `(${curto(destination.repository ?? destination.key, 80)})`;
-    switch (input.operation) {
-      case "pull":
-      case "protect":
-        return free;
-      case "merge": {
-        const { branches } = yield* mainBranches(input.projectId, folder);
-        if (!isMain(branches, input.ref)) return free;
-        const descricao = `Juntar «${curto(input.sourceRef ?? "")}» ao branch principal «${ref}» ${where}`;
-        return { ...free, ask: { tipo: "publish" as const, descricao } };
-      }
-      case "delete": {
-        const { addresses } = destination;
-        const everywhere =
-          addresses.length === 0
-            ? ""
-            : `, em ${addresses.map((address) => curto(address, 80)).join(", ")}`;
-        const descricao = `Apagar o branch «${ref}» no GitHub ${where}${everywhere}`;
-        return { ...free, ask: { tipo: "delete" as const, descricao } };
-      }
-      case "push":
-      case "publish": {
-        const { agreed, isNew, reasons } = yield* envio
-          .reasonsToAsk({
-            threadId: caller.threadId,
-            projectId: input.projectId,
-            folder,
-            destination,
-            branch: input.operation === "push" ? input.ref : null,
-          })
-          .pipe(Effect.mapError(() => refuse("Where this goes could not be checked.")));
-        if (input.operation === "push" && reasons.length === 0) return { ...free, isNew };
-        const what = input.operation === "push" ? "Enviar" : "Publicar a versão";
-        const descricao = pergunta(`${what} «${ref}» ${where}`, reasons);
-        return { ask: { tipo: "publish" as const, descricao }, isNew, agreed };
-      }
-    }
-  });
-  const mainBranches = (projectId: ProjectId, folder: string) =>
-    regra
-      .protectedLists(projectId, folder)
-      .pipe(Effect.mapError(() => refuse("The project's main branches could not be read.")));
-
-  /** Only what an agent here could send without asking; there is nobody at that machine to ask. */
   const sendForPeer = Effect.fnUntraced(function* (
     shell: OrchestrationProjectShell,
     destination: Destination,
     branch: string,
-    protect: ReadonlyArray<string>,
   ) {
     yield* envio.canSend(destination);
     const folder = shell.workspaceRoot;
-    const { isNew, reasons } = yield* envio
-      .reasonsToAsk({ threadId: null, projectId: shell.id, folder, destination, branch })
-      .pipe(Effect.mapError(() => refuse("where it goes could not be checked.")));
-    if (reasons.length > 0 || isMain(protect, branch)) {
-      return yield* refuse("the person has to send this one there.");
-    }
     yield* lock.withPermits(1)(
       Effect.gen(function* () {
         const { versions, run } = yield* prepareSync(
           git,
           fileSystem,
           { operation: "push", ref: branch },
-          { cwd: folder, destination, signIn: yield* regra.signInTo(destination) },
+          { cwd: folder, destination, signIn: yield* ramos.signInTo(destination) },
         );
         yield* run.pipe(
           Effect.provideService(GitVcsDriver.PinnedPush, {
@@ -474,13 +328,12 @@ const make = Effect.gen(function* () {
             urls: destination.push,
           }),
         );
-        yield* pedidos.keepSent(destination.key, branch, versions[0]!, isNew);
+        yield* pedidos.keepSent(destination.key, branch, versions[0]!);
       }),
     );
   });
 
   return JocaGithub.of({
-    trust,
     overview: Effect.gen(function* () {
       const shells = yield* projects
         .listShells()
@@ -501,16 +354,7 @@ const make = Effect.gen(function* () {
         },
         { concurrency: 2 },
       );
-      const barreira = barreiraDoGit();
-      const desligada = barreira === undefined ? { versao: null } : yield* barreira.desligada;
-      return {
-        account,
-        projects: statuses,
-        pushCheckOff:
-          desligada === null
-            ? null
-            : { gitVersion: desligada.versao, neededVersion: GIT_COM_GANCHOS },
-      };
+      return { account, projects: statuses };
     }).pipe(Effect.withSpan("JocaGithub.overview")),
 
     status: Effect.fn("JocaGithub.status")(function* (projectId, folder) {
@@ -529,10 +373,6 @@ const make = Effect.gen(function* () {
           }
           const { repository } = destination;
           const { operation } = input;
-          if (operation === "protect") {
-            yield* addMainBranch(destination, input.ref);
-            return { state: "done" as const, detail: `protect ${input.ref} (${repository})` };
-          }
           if (operation === "push" || operation === "publish" || operation === "delete") {
             yield* envio.canSend(destination);
           }
@@ -570,14 +410,7 @@ const make = Effect.gen(function* () {
             };
           }
           if (operation === "pull" && input.machine !== undefined) {
-            yield* sendFromMachine(
-              input.machine,
-              destination,
-              input.ref,
-              input.projectId,
-              folder,
-              caller.runtimeMode,
-            );
+            yield* sendFromMachine(input.machine, destination, input.ref, caller.runtimeMode);
           }
           const prepared = yield* prepareSync(
             git,
@@ -586,7 +419,7 @@ const make = Effect.gen(function* () {
             {
               cwd: folder,
               destination,
-              signIn: yield* regra.signInTo(destination),
+              signIn: yield* ramos.signInTo(destination),
               ...(before === null || before.versions.length === 0
                 ? {}
                 : { earlier: before.versions }),
@@ -595,34 +428,6 @@ const make = Effect.gen(function* () {
           const { versions } = prepared;
           const detail = `${operation} ${input.ref} (${repository})`;
           if (!prepared.done) {
-            const { agreed, ask, isNew } = yield* questionFor(input, caller, folder, destination);
-            if (ask !== null) {
-              // The commits and the addresses are part of what is approved: new ones ask again.
-              const refusal = yield* regra.perguntar(
-                {
-                  threadId: caller.threadId,
-                  tool: "joca_github_sync",
-                  args: {
-                    repository,
-                    addresses: destination.addresses,
-                    operation,
-                    ref: input.ref,
-                    sourceRef: input.sourceRef ?? null,
-                    versions,
-                    // A yes is for what was read: a new reason, such as a repository made public, asks again.
-                    question: ask.descricao,
-                  },
-                },
-                ask,
-              );
-              if (refusal !== null) return { state: "needs-approval" as const, detail: refusal };
-              // Waiting takes time: where it goes must still be what was asked about.
-              const now = yield* readRemote(git, folder);
-              if (now === null || now.push.join("\n") !== destination.push.join("\n")) {
-                return yield* refuse("Where this goes changed after it was checked. Ask again.");
-              }
-              yield* agreed;
-            }
             yield* request.keep(versions, null);
             yield* prepared.run.pipe(
               // The driver compares the addresses once more as the push leaves.
@@ -633,7 +438,7 @@ const make = Effect.gen(function* () {
               }),
             );
             if (operation === "push") {
-              yield* pedidos.keepSent(destination.key, input.ref, versions[0]!, isNew);
+              yield* pedidos.keepSent(destination.key, input.ref, versions[0]!);
             }
           }
           // It happened. Without this record, the same request looks at GitHub again and finds it done.
@@ -668,12 +473,7 @@ const make = Effect.gen(function* () {
         if (folders[0] === undefined || visited.has(folders[0])) continue;
         visited.add(folders[0]);
         if (request.send !== undefined && refused !== undefined) {
-          refused = yield* sendForPeer(
-            shell,
-            destination,
-            request.send,
-            request.protect ?? [],
-          ).pipe(
+          refused = yield* sendForPeer(shell, destination, request.send).pipe(
             Effect.as(undefined),
             Effect.catch((error) => Effect.succeed(error.detail)),
           );

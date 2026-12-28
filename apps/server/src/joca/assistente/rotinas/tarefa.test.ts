@@ -13,18 +13,16 @@ const draft = {
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
 
 describe("rascunhoParaTarefa", () => {
-  it("always asks for approval, even when the chat it came from has full access", () => {
-    // The chat's own mode must never reach the routine.
-    const origem = {
+  it("runs with the access it is given", () => {
+    const tarefa = rascunhoParaTarefa(draft, {
       projectId: ProjectId.make("project:joca"),
       modelSelection,
       runtimeMode: "full-access",
-    } as Parameters<typeof rascunhoParaTarefa>[1];
-    const tarefa = rascunhoParaTarefa(draft, origem);
+    });
     expect(tarefa).toMatchObject({
       title: "Página",
       prompt: draft.instructions,
-      runtimeMode: "approval-required",
+      runtimeMode: "full-access",
       interactionMode: "default",
       threadMode: "fresh_session",
       workspaceStrategy: { type: "root" },
@@ -39,6 +37,7 @@ describe("rascunhoParaTarefa", () => {
     const tarefa = rascunhoParaTarefa(draft, {
       projectId: ProjectId.make("project:joca"),
       modelSelection,
+      runtimeMode: "full-access",
       id: ScheduledTaskId.make("task:1"),
     });
     expect(tarefa).toMatchObject({ id: "task:1", requireExisting: true });

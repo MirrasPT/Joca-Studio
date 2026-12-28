@@ -183,29 +183,6 @@ export function describeMcpElicitation(
   };
 }
 
-const CodexMcpToolCallMetadata = Schema.Struct({
-  codex_approval_kind: Schema.Literal("mcp_tool_call"),
-  tool_name: Schema.String,
-  tool_params: Schema.optionalKey(Schema.Unknown),
-  connector_name: Schema.optionalKey(NullableMcpElicitationString),
-});
-const isCodexMcpToolCallMetadata = Schema.is(CodexMcpToolCallMetadata);
-
-/** The tool call Codex asks about, when it is asking about one. */
-export function codexMcpToolCall(
-  payload: EffectCodexSchema.McpServerElicitationRequestParams,
-): { readonly server: string; readonly tool: string; readonly params: unknown } | undefined {
-  const metadata = payload._meta;
-  return isCodexMcpToolCallMetadata(metadata)
-    ? {
-        // Codex's own server stands for many services; it names which one.
-        server: metadata.connector_name ?? payload.serverName,
-        tool: metadata.tool_name,
-        params: metadata.tool_params,
-      }
-    : undefined;
-}
-
 export function persistableCodexMcpTool(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
 ): string | undefined {

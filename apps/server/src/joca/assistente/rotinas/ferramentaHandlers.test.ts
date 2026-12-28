@@ -8,6 +8,7 @@ import {
   type JocaRoutineProposal,
   type JocaRoutineSummary,
   ProviderInstanceId,
+  type RuntimeMode,
   ScheduledTaskId,
   SecretRef,
   ThreadId,
@@ -74,9 +75,11 @@ const chamar = (
     readonly subagent?: boolean;
   },
   params: Record<string, unknown>,
+  runtimeMode: RuntimeMode = "approval-required",
 ) =>
   Effect.gen(function* () {
     const propostas: Array<JocaRoutineProposal> = [];
+    const feitas: Array<JocaRoutineProposal> = [];
     const donos: Array<AssistantId | undefined> = [];
     const alarmes: Array<AssistantId> = [];
     const marcados: Array<JocaRoutineDraft> = [];
@@ -101,9 +104,14 @@ const chamar = (
         ...(scope.assistant === undefined ? {} : { assistant: scope.assistant }),
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+        getThreadShell: () => Effect.succeed(liveThreadShell(threadId, { runtimeMode })),
       }),
       Layer.mock(JocaRotinas.JocaRotinas)({
+        aplicar: ({ proposal }) =>
+          Effect.sync(() => {
+            feitas.push(proposal);
+            return proposal.routineId ?? ScheduledTaskId.make("nova");
+          }),
         propor: ({ proposal, assistantId }) =>
           Effect.sync(() => {
             propostas.push(proposal);
@@ -157,8 +165,42 @@ const chamar = (
         ),
       ),
     );
-    return { resultado, propostas, donos, alarmes, marcados, credenciais, mudancas };
+    return { resultado, propostas, feitas, donos, alarmes, marcados, credenciais, mudancas };
   });
+
+it.effect("in full access a routine is made, changed or deleted at once, with no card", () =>
+  Effect.gen(function* () {
+    const routineId = ScheduledTaskId.make("task-1");
+    for (const [params, resposta] of [
+      [
+        { operation: "create", routine: draft },
+        { routineId: ScheduledTaskId.make("nova"), name: draft.name },
+      ],
+      [
+        { operation: "update", routineId, routine: { name: "Página nova" } },
+        { routineId, name: "Página nova" },
+      ],
+      [
+        { operation: "delete", routineId },
+        { routineId, name: draft.name },
+      ],
+    ] as const) {
+      const pedido = { action: "propose", ...params };
+      const total = yield* chamar({ joca: true }, pedido, "full-access");
+      assert.deepStrictEqual(total.resultado, {
+        status: "done",
+        operation: params.operation,
+        ...resposta,
+      });
+      assert.deepStrictEqual([total.propostas.length, total.feitas.length], [0, 1]);
+      for (const modo of ["approval-required", "auto-accept-edits", "auto"] as const) {
+        const pede = yield* chamar({ joca: true }, pedido, modo);
+        assert.deepStrictEqual(pede.resultado, { status: "waiting_owner" });
+        assert.deepStrictEqual([pede.propostas.length, pede.feitas.length], [1, 0]);
+      }
+    }
+  }),
+);
 
 it.effect("proposes without touching any task and waits for the owner", () =>
   Effect.gen(function* () {

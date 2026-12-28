@@ -80,11 +80,6 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterRuntimeWorkspace),
   /**
-   * Set in an assistant's chat: the app's permission engine answers each request, so nothing is
-   * let through by its kind, nor by an earlier yes.
-   */
-  engineDecides: Schema.optional(Schema.Literal(true)),
-  /**
    * Variables the workspace adds to the agent's processes, such as `GH_TOKEN` for the GitHub
    * login Settings chose for its repository. Secret until the adapter hands them to a process.
    */

@@ -28,7 +28,7 @@ import { deixarPassarCliques } from "./passagem.ts";
 import { definirControlo } from "./ponte.ts";
 import { carregarLeituraDoWindows, criarSonda, type LeituraDoEcra } from "./sonda.ts";
 
-const { logWarning } = makeComponentLogger("joca-controlo");
+const { logInfo, logWarning } = makeComponentLogger("joca-controlo");
 
 const rotuloDe = ({ ctrlKey, metaKey, altKey, shiftKey, modKey, key }: KeybindingShortcut) =>
   [
@@ -189,6 +189,8 @@ export const startControlo = Effect.gen(function* () {
   });
   const soltarJanela = ouvirJanela((estado) => {
     if (estado.owner === "controlo" && estado.action !== undefined) {
+      // Um botão que «não faz nada» distingue-se assim de um clique que nunca chegou.
+      runFork(logInfo("small window button pressed", { action: estado.action }));
       criado.carregar(estado.sessionId, estado.action);
     }
   });

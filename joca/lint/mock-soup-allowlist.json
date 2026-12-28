@@ -57,7 +57,7 @@
   "apps/web/src/joca/assistente/avisos/PainelAvisos.browser.test.tsx",
   "apps/web/src/joca/assistente/casa.test.ts",
   "apps/web/src/joca/assistente/memoria/PainelMemoria.browser.test.tsx",
-  "apps/web/src/joca/assistente/regras/DefinicaoRegras.browser.test.tsx",
+  "apps/web/src/joca/assistente/regras/DefinicaoLimites.browser.test.tsx",
   "apps/web/src/joca/conteudo/conteudo.browser.test.tsx",
   "apps/web/src/joca/conversaVoz/ConversaPorVoz.browser.test.tsx",
   "apps/web/src/joca/defaults.test.ts",

@@ -628,12 +628,6 @@ export interface AcpAdapterFlavor {
   readonly approvalOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => ReadonlyArray<ProviderApprovalOption>;
-  /** Runs before the card is out, with what the agent asked in full. */
-  readonly onApprovalRequest?: (
-    requestId: RuntimeRequestId,
-    request: EffectAcpSchema.RequestPermissionRequest,
-    policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
-  ) => void;
   /** Overrides card kind or prompt from vendor-specific permission fields without altering policy grants. */
   readonly approvalPresentation?: (
     request: EffectAcpSchema.RequestPermissionRequest,
@@ -8055,7 +8049,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             providerTurnId: context.providerTurnId,
             nativeRequestId,
           });
-          flavor.onApprovalRequest?.(requestId, params, context.input.runtimePolicy);
           const decision = yield* Deferred.make<ProviderApprovalDecision>();
           const nativeResponseAcknowledgement = yield* Deferred.make<
             void,
@@ -8911,108 +8904,27 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             ),
           );
 
-        /** Asks about something the app itself is about to do for the agent, with all of it. */
-        const askBeforeActing = Effect.fnUntraced(
-          function* (
-            handlerGeneration: number,
-            transportRequestId: string,
-            sessionId: string,
-            toolCall: Pick<EffectAcpSchema.ToolCallUpdate, "title" | "kind" | "rawInput">,
-          ) {
-            // Without a turn there is no chat to ask in, so it is not done.
-            if (!(yield* awaitRequestTurn(handlerGeneration))) return false;
-            const admitted = yield* runRuntimeCallbackAtGeneration(
-              handlerGeneration,
-              Effect.gen(function* () {
-                return yield* beginApprovalRequest(
-                  yield* activeContext,
-                  {
-                    sessionId,
-                    toolCall: {
-                      toolCallId: `client:${transportRequestId}`,
-                      status: "pending",
-                      ...toolCall,
-                    },
-                    options: [
-                      { optionId: "accept", name: "Allow once", kind: "allow_once" },
-                      { optionId: "decline", name: "Deny", kind: "reject_once" },
-                    ],
-                  },
-                  handlerGeneration,
-                  transportRequestId,
-                );
-              }),
-            );
-            if (Option.isNone(admitted)) return yield* Effect.never;
-            const { decision, requestId } = admitted.value;
-            const answered = yield* Deferred.await(decision).pipe(
-              Effect.ensuring(
-                runRuntimeCallbackAtGeneration(
-                  handlerGeneration,
-                  Ref.update(pendingRuntimeRequests, (current) => {
-                    const updated = new Map(current);
-                    updated.delete(String(requestId));
-                    return updated;
-                  }),
-                ).pipe(Effect.asVoid),
-              ),
-            );
-            yesOnlyForTheCall.delete(String(requestId));
-            return answered === "accept";
-          },
-          Effect.mapError(
-            (cause) =>
-              new EffectAcpErrors.AcpTransportError({
-                detail: "Failed to ask about a client-mediated ACP operation",
-                cause,
-              }),
-          ),
-        );
-
         const guardClientTerminalCreate = Effect.fnUntraced(function* (
           request: EffectAcpSchema.CreateTerminalRequest,
-          handlerGeneration: number,
-          transportRequestId: string,
         ) {
           const { policy, turnKey } = yield* clientPolicyContext;
           const disposition = acpClientExecuteDisposition(policy);
           if (disposition === "allow") return;
           if (disposition === "ask") {
-            const { sessionId, command, args = [], cwd, env = [] } = request;
+            const { command, args = [], cwd, env = [] } = request;
             const call = acpCommandKey({ command, args, cwd, env }, policy.cwd);
             if (clientPolicyGrants.takeCall(turnKey, call)) return;
-            if (policy.engineDecides !== true) {
-              if (clientPolicyGrants.allowsExecute(turnKey)) return;
-            } else {
-              const allowed = yield* askBeforeActing(
-                handlerGeneration,
-                transportRequestId,
-                sessionId,
-                {
-                  title: [command, ...args].join(" "),
-                  kind: "execute",
-                  rawInput: {
-                    command: args.length === 0 ? command : [command, ...args],
-                    ...(cwd == null ? {} : { cwd }),
-                    ...(env.length === 0
-                      ? {}
-                      : { env: Object.fromEntries(env.map(({ name, value }) => [name, value])) }),
-                  },
-                },
-              );
-              if (allowed) return;
-            }
+            if (clientPolicyGrants.allowsExecute(turnKey)) return;
           }
           return yield* denyClientRequest("terminal/create", disposition);
         });
 
         const wireAcpRuntimeTerminalHandlers = Effect.fnUntraced(function* (
           targetRuntime: AcpSessionRuntime.AcpSessionRuntime["Service"],
-          handlerGeneration: number,
         ) {
           if (clientTerminals === undefined) return;
-          yield* targetRuntime.handleCreateTerminal((request, { requestId }) =>
-            guardClientTerminalCreate(request, handlerGeneration, requestId).pipe(
+          yield* targetRuntime.handleCreateTerminal((request) =>
+            guardClientTerminalCreate(request).pipe(
               Effect.andThen(clientTerminals.create(request)),
             ),
           );
@@ -9075,51 +8987,29 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           );
           const clientFileSystem = flavor.clientFileSystem;
           if (clientFileSystem !== undefined) {
-            yield* targetRuntime.handleReadTextFile((request, { requestId }) =>
-              Effect.gen(function* () {
-                const { policy } = yield* clientPolicyContext;
-                const { sessionId, path, line, limit } = request;
-                if (
-                  policy.engineDecides === true &&
-                  !(yield* askBeforeActing(handlerGeneration, requestId, sessionId, {
-                    title: `Read ${path}`,
-                    kind: "read",
-                    rawInput: { path, line, limit },
-                  }))
-                ) {
-                  return yield* denyClientRequest("fs/read_text_file", "ask");
-                }
-                return yield* clientFileSystem.readTextFile(
-                  request,
-                  policy.cwd,
-                  policy.workspace?.extraRoots ?? [],
-                );
-              }),
+            yield* targetRuntime.handleReadTextFile((request) =>
+              clientPolicyContext.pipe(
+                Effect.flatMap(({ policy }) =>
+                  clientFileSystem.readTextFile(
+                    request,
+                    policy.cwd,
+                    policy.workspace?.extraRoots ?? [],
+                  ),
+                ),
+              ),
             );
             const writeTextFile = clientFileSystem.writeTextFile;
             if (writeTextFile !== undefined) {
-              yield* targetRuntime.handleWriteTextFile((request, { requestId }) =>
-                Effect.gen(function* () {
-                  const { policy } = yield* clientPolicyContext;
-                  const { sessionId, path, content } = request;
-                  if (
-                    policy.engineDecides === true &&
-                    !(yield* askBeforeActing(handlerGeneration, requestId, sessionId, {
-                      title: `Edit ${path}`,
-                      kind: "edit",
-                      rawInput: { path, content },
-                    }))
-                  ) {
-                    return yield* denyClientRequest("fs/write_text_file", "ask");
-                  }
-                  return yield* writeTextFile(request, policy.cwd);
-                }),
+              yield* targetRuntime.handleWriteTextFile((request) =>
+                clientPolicyContext.pipe(
+                  Effect.flatMap(({ policy }) => writeTextFile(request, policy.cwd)),
+                ),
               );
             }
           }
           if (replacementScope === undefined) {
             yield* wireAcpRuntimeMcpHandlers(targetRuntime, runtimeMcpBridge);
-            yield* wireAcpRuntimeTerminalHandlers(targetRuntime, handlerGeneration);
+            yield* wireAcpRuntimeTerminalHandlers(targetRuntime);
             yield* targetRuntime.handleSessionUpdate((rawNotification) =>
               projectAcpRuntimeSessionUpdate(handlerGeneration, rawNotification),
             );
@@ -9282,8 +9172,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   : answered;
               if (decision === "accept" || decision === "acceptForSession") {
                 const { policy } = yield* clientPolicyContext;
-                const oneCall =
-                  yesOnlyForTheCall.delete(String(requestId)) || policy.engineDecides === true;
+                const oneCall = yesOnlyForTheCall.delete(String(requestId));
                 clientPolicyGrants.recordApproval({
                   toolKind: parsedPermission.kind,
                   scope: oneCall ? "call" : decision === "acceptForSession" ? "session" : "turn",
@@ -9669,10 +9558,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                     yield* readSessionTerminalEnvironment(threadId),
                     replacementExit.value.started.sessionId,
                   );
-                  yield* wireAcpRuntimeTerminalHandlers(
-                    replacementExit.value.replacementRuntime,
-                    replacementGeneration,
-                  );
+                  yield* wireAcpRuntimeTerminalHandlers(replacementExit.value.replacementRuntime);
                   yield* commitReplacementSession(threadId, replacementExit.value.started);
                   while (true) {
                     const buffered = stagedSessionUpdates.splice(0, stagedSessionUpdates.length);

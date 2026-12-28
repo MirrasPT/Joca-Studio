@@ -226,7 +226,7 @@ export function deriveThreadQueueWorkflowState(
     projection.providerTurns.some(
       (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
     );
-  // Until it starts, a turn does not say whether the permission engine answers for it.
+  // Only a server of 1.1.3 or earlier says so, and only once the turn starts.
   const engineDecides = () =>
     activeRun === null ||
     projection.attempts.find(({ id }) => id === activeRun.activeAttemptId)?.startedModes

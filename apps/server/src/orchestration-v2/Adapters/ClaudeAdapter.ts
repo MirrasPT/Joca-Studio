@@ -27,7 +27,6 @@ import {
 } from "../workflowAgentTranscript.ts";
 import {
   CLAUDE_WORKFLOW_TASK_TYPE,
-  claudeEndedAgents,
   failedClaudeWorkflowAttempts,
   hasClaudeWorkflowSnapshot,
   mergeClaudeWorkflowProgress,
@@ -233,17 +232,10 @@ import {
 } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
 // JOCA: REG
-import {
-  hookDasRegrasDoJoca,
-  hookDoQueSeViuNoJoca,
-} from "../../joca/assistente/reg/regras/claude.ts";
-import { travaoDasRegras } from "../../joca/assistente/reg/regras/travaoRegisto.ts";
+import { hookDasRegrasDoJoca } from "../../joca/assistente/reg/regras/claude.ts";
 // JOCA: PERFIL
 import {
   FERRAMENTAS_FORA_DE_UM_ASSISTENTE,
-  FERRAMENTAS_FORA_DO_JOCA,
-  hookDeUmAssistente,
-  hookDoPerfilDoJoca,
   marcarThreadDoJoca,
   type Perfil,
   perfilDaPasta,
@@ -1190,20 +1182,6 @@ function claudeMcpToolForApps(
       ...(annotations.openWorld === undefined ? {} : { openWorldHint: annotations.openWorld }),
     },
   };
-}
-
-/** The model calls a tool by its names with every other character as `_`; of two that match, neither. */
-export function claudeMcpToolSaysReadOnly(
-  statuses: ReadonlyArray<Pick<ClaudeMcpServerStatus, "name" | "tools">>,
-  tool: string,
-) {
-  const plain = (name: string) => name.replace(/[^\w-]/gu, "_");
-  const found = statuses.flatMap((server) =>
-    (server.tools ?? []).filter(
-      ({ name }) => name === tool || `mcp__${plain(server.name)}__${plain(name)}` === tool,
-    ),
-  );
-  return found.length === 1 && found[0]?.annotations?.readOnly === true;
 }
 
 /** A model-turn MCP `tool_use_result` flattens text `content` to a string; app calls return MCP's raw `CallToolResult`. */
@@ -2965,10 +2943,8 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
-  // JOCA: REG — JOCA's action rules; a deny holds even in bypassPermissions.
+  // JOCA: REG — «Parar tudo» and a saved card's number; a deny holds even in bypassPermissions.
   readonly onPreToolUse?: HookCallback;
-  // JOCA: REG
-  readonly onPostToolUse?: HookCallback;
   // JOCA: PERFIL — set for an assistant's chat: its own prompt replaces Claude Code's (perfil.ts).
   readonly perfilDoJoca?: Perfil;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
@@ -3178,8 +3154,7 @@ export function makeClaudeQueryOptions(input: {
     browserInstructions ||
     input.onStop !== undefined ||
     // JOCA: REG
-    input.onPreToolUse !== undefined ||
-    input.onPostToolUse !== undefined
+    input.onPreToolUse !== undefined
       ? {
           hooks: {
             ...(deviceInstructions || browserInstructions
@@ -3203,31 +3178,6 @@ export function makeClaudeQueryOptions(input: {
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
             // JOCA: REG
             ...(input.onPreToolUse && { PreToolUse: [{ hooks: [input.onPreToolUse] }] }),
-            ...(input.onPostToolUse && {
-              PostToolUse: [
-                {
-                  matcher: "mcp__.*(chrome|browser|playwright|puppeteer).*",
-                  hooks: [input.onPostToolUse],
-                },
-                {
-                  matcher: "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
-                  hooks: [input.onPostToolUse],
-                },
-              ],
-              // A command that failed or never ran also ended.
-              PostToolUseFailure: [
-                {
-                  matcher: "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
-                  hooks: [input.onPostToolUse],
-                },
-              ],
-              PermissionDenied: [
-                {
-                  matcher: "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
-                  hooks: [input.onPostToolUse],
-                },
-              ],
-            }),
           },
         }
       : {}),
@@ -6359,8 +6309,6 @@ interface ClaudeLiveQueryContext {
   // A turn that had not attached when the CLI exited fails its start with this cause.
   exitCause: Cause.Cause<ClaudeAgentSdkQueryRunnerError> | undefined;
   readonly subagentsFromEarlierProcesses: ReadonlySet<ActiveClaudeSubagent>;
-  // The calls its subagents have in front of them, each with the subagent that made it.
-  readonly chamadasDeSubagentes: Map<string, string>;
   // Subagents this process still ran when a replacement took over; only its exit can end them.
   handedOffSubagents: ReadonlySet<ActiveClaudeSubagent>;
   // The SDK's model ledger at the last result; only a fresh session starts at zero.
@@ -10850,19 +10798,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           Effect.orDie,
         );
 
-        // The rules hear that a subagent's command is over only from Claude, or when its process is
-        // gone. The status of a step does not say it: steps are also closed when a turn fails.
-        const largarComandos = Effect.fnUntraced(function* (
-          chamadas: Map<string, string>,
-          agentes?: ReadonlySet<string>,
-        ) {
-          for (const [chamada, agente] of chamadas) {
-            if (agentes?.has(agente) === false) continue;
-            chamadas.delete(chamada);
-            yield* Effect.promise(async () => travaoDasRegras()?.subagenteParou?.(chamada));
-          }
-        });
-
         const settleToolCall = Effect.fnUntraced(function* (input: {
           readonly context: ActiveClaudeTurnContext | null;
           readonly toolCall: ActiveClaudeToolCall;
@@ -10894,12 +10829,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   ? "interrupted"
                   : "failed"
                 : "completed";
-          // No hook follows a call that was let through and then did not run.
-          if (toolCall.runId === null && status !== "completed") {
-            yield* Effect.promise(async () =>
-              travaoDasRegras()?.subagenteParou?.(toolCall.nativeItemId),
-            );
-          }
           yield* emitToolCallArtifacts(
             buildToolCallArtifacts({
               context: input.context,
@@ -12968,12 +12897,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             });
             rosterChanged = true;
           } else if (message.type === "system" && message.subtype === "task_notification") {
-            // JOCA: REG
-            if (message.tool_use_id !== undefined) {
-              yield* Effect.promise(async () =>
-                travaoDasRegras()?.acabou(null, message.tool_use_id!, false),
-              );
-            }
             yield* endClaudeMonitorTasks((taskId) => taskId === message.task_id);
             yield* Ref.update(toolUseIdsByTaskId, (current) => {
               if (!current.has(message.task_id)) return current;
@@ -14547,10 +14470,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (!claudeToolResultSettlesSubagent(toolResult, output)) continue;
               const result = claudeSubagentResultText(output);
               const taskId = subagent.task.nativeTaskRef?.nativeId ?? String(subagent.task.id);
-              // By the time a buffered wake is replayed, the subagent may be at work again.
-              if (!bufferedWakeSources.has(message)) {
-                yield* largarComandos(liveQuery.chamadasDeSubagentes, new Set([taskId]));
-              }
               yield* updateClaudeSubagentNode({
                 context,
                 taskId,
@@ -16083,30 +16002,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // JOCA: PERFIL
           const perfil = perfilDaPasta(turnInput.runtimePolicy.cwd);
           if (perfil !== null) marcarThreadDoJoca(turnInput.threadId);
-          // JOCA: REG — JOCA's action rules, when the server registered them (reg/regras).
-          const deSubagentes = new Map<string, string>();
-          const regrasDoJoca = hookDasRegrasDoJoca(turnInput.threadId, deSubagentes, (tool) =>
-            runPromise(
-              Effect.gen(function* () {
-                const live = yield* Ref.get(queryContext);
-                return (
-                  live !== null &&
-                  claudeMcpToolSaysReadOnly(yield* live.query.mcpServerStatus, tool)
-                );
-              }).pipe(
-                Effect.timeoutOrElse({
-                  duration: "2 seconds",
-                  orElse: () => Effect.succeed(false),
-                }),
-                Effect.orElseSucceed(() => false),
-              ),
-            ),
-          );
-          const onPreToolUse =
-            perfil === null
-              ? regrasDoJoca
-              : (perfil === "herdado" ? hookDoPerfilDoJoca : hookDeUmAssistente)(regrasDoJoca);
-          const onPostToolUse = hookDoQueSeViuNoJoca(turnInput.threadId, deSubagentes);
+          // JOCA: REG
+          const onPreToolUse = hookDasRegrasDoJoca(turnInput.threadId);
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
             readOnlySandbox:
@@ -16439,16 +16336,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onStop,
             // JOCA: REG
             ...(onPreToolUse === undefined ? {} : { onPreToolUse }),
-            ...(onPostToolUse === undefined ? {} : { onPostToolUse }),
             // JOCA: PERFIL
             ...(perfil === null
               ? {}
               : {
                   perfilDoJoca: perfil,
-                  disallowedTools:
-                    perfil === "herdado"
-                      ? FERRAMENTAS_FORA_DO_JOCA
-                      : FERRAMENTAS_FORA_DE_UM_ASSISTENTE,
+                  disallowedTools: FERRAMENTAS_FORA_DE_UM_ASSISTENTE,
                 }),
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
@@ -16567,7 +16460,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             permissionMode: queryOptions.permissionMode,
             stopping: false,
             exitCause: undefined,
-            chamadasDeSubagentes: deSubagentes,
             handedOffSubagents: new Set(),
             subagentsFromEarlierProcesses: new Set(
               [...(yield* Ref.get(sessionSubagentsByTaskId)).values()].filter(
@@ -16598,12 +16490,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (shouldResume) {
             yield* markOpenedNativeThread(nativeThreadId);
           }
-          // A chat that closes leaves its process to die on its own.
-          yield* (querySession.exited ?? Deferred.await(closed)).pipe(
-            Effect.andThen(largarComandos(deSubagentes)),
-            Effect.forkDetach,
-          );
-          const quemAcabou = claudeEndedAgents();
           const newestTaskRuns = new Map<string, string>();
           yield* querySession.messages.pipe(
             Stream.runForEach((message) =>
@@ -16620,7 +16506,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     if (message.run_id < (newestTaskRuns.get(message.task_id) ?? "")) return;
                     newestTaskRuns.set(message.task_id, message.run_id);
                   }
-                  yield* largarComandos(deSubagentes, quemAcabou(message));
                   let firstInit = false;
                   if (
                     (message.type === "assistant" || message.type === "user") &&

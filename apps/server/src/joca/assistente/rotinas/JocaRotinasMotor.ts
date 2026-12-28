@@ -1,11 +1,12 @@
 // JOCA: ROT — o trabalhador das rotinas. Regista a porta nas tarefas agendadas, transforma o que
 // acontece nos fios das rotinas em avisos (feito, pergunta, aprovação) e, de 5 em 5 minutos,
 // expira o que ninguém decidiu em 24 h e apanha pedidos sem aviso (Lei 2). Nunca aprova nem
-// responde por ninguém: um pedido só passa o verificador para chegar ao dono, ou é recusado.
+// responde por ninguém.
 import {
   type AssistantId,
   CommandId,
   EnvironmentId,
+  isRuntimeModeAbove,
   type JocaNotice,
   type JocaRoutineDelivery,
   MessageId,
@@ -14,10 +15,11 @@ import {
   type OrchestrationV2ThreadShell,
   type ProjectId,
   type RunId,
+  type RuntimeMode,
   type RuntimeRequestId,
   type ScheduledTask,
   type ScheduledTaskId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -70,8 +72,11 @@ import {
   lerPreferencias,
   // JOCA: ROT-TAREFAS
   lerRelatoriosAoJoca,
+  gravarPorSubir,
   gravarRotina,
   gravarSemeadas,
+  jaNaoSobe,
+  lerPorSubir,
   lerRotina,
   lerSemeadas,
   listarRotinas,
@@ -90,6 +95,7 @@ import { ligacaoVisivel, ouvirLigacao } from "../../tarefas/ligacao.ts";
 import { falhaDaSemente } from "../../tarefas/semente.ts";
 import { fusoDaPessoa } from "./hora.ts";
 import {
+  definirAoGravarTarefa,
   definirPortaDasRotinas,
   JOCA_OCUPADO,
   MUDOU_DE_COMPUTADOR,
@@ -100,8 +106,6 @@ import {
   corpoDoResultado,
   destinoDaNovidade,
   entregaDaRotina,
-  // JOCA: ROT-TAREFAS
-  exigeSoLeitura,
   itensPorEntregar,
   juntarEntregues,
   primeiraFrase,
@@ -113,6 +117,7 @@ import {
 } from "./regras.ts";
 import { entradaDePreferencias } from "./preferencias.ts";
 import { chatPrincipalDoJoca, eFioRestritoDoJoca, idDoProjetoDoJoca } from "./projeto.ts";
+import { acessoTotal } from "./tarefa.ts";
 import {
   type AvisoNovo,
   type DecisaoDaPorta,
@@ -126,7 +131,6 @@ import {
   presetConhecido,
   type RotinaGuardada,
 } from "./tipos.ts";
-import { verificarPedido } from "./verificador.ts";
 
 const VARREDURA = Duration.minutes(5);
 const ESPERA_PELO_ASSISTENTE = Duration.seconds(5);
@@ -136,13 +140,7 @@ const PASSOU_A_VEZ =
   "o dono não respondeu e já há outra corrida desta rotina à espera. Escreve o que falta na resposta e acaba";
 /** For how long a run waits for a yes before it gives its place to the next one of its routine. */
 const VEZ_DE_ESPERAR = 30 * 60 * 1000;
-const VERBOS = {
-  send: "enviar",
-  delete: "apagar",
-  publish: "publicar",
-  pay: "pagar",
-  buy: "comprar",
-} as const;
+const COMANDO_DO_ACESSO = "joca-rotinas:access:";
 const FINAIS: ReadonlySet<string> = new Set([
   "completed",
   "interrupted",
@@ -221,8 +219,6 @@ export const make = Effect.gen(function* () {
   const cadeadoDosPedidos = yield* Semaphore.make(1);
   // The resume sweeps too: two at once would expire the same request twice.
   const cadeadoDaVarredura = yield* Semaphore.make(1);
-  // A declined request leaves no notice to find it by; remember it so the sweep skips it.
-  const recusados = new Set<RuntimeRequestId>();
 
   const novoId = random.uuidV4().pipe(Effect.orDie);
   // JOCA: JOCA-V2 — chat-only events by message id, until JOCA's turn on them ends.
@@ -292,13 +288,6 @@ export const make = Effect.gen(function* () {
         Effect.map((resultado) => [resultado, chamadas] as const),
       );
     });
-  const origemNoRegisto = (fio: FioDeRotina, threadId: ThreadId) =>
-    ({
-      type: "routine",
-      routineId: fio.task?.id ?? null,
-      name: nomeDe(fio).slice(0, 80),
-      threadId,
-    }) as const;
   const expiraEm = DateTime.now.pipe(
     Effect.map((agora) => DateTime.formatIso(DateTime.addDuration(agora, JOCA_NOTICE_EXPIRY_MS))),
   );
@@ -398,7 +387,11 @@ export const make = Effect.gen(function* () {
   const enviarEvento = Effect.fn("JocaRotinasMotor.enviarEvento")(function* (input: {
     readonly chat: { readonly projectId: ProjectId; readonly threadId: ThreadId };
     readonly dono: Dono;
-    readonly rotina: { readonly id: ScheduledTaskId; readonly nome: string };
+    readonly rotina: {
+      readonly id: ScheduledTaskId;
+      readonly nome: string;
+      readonly instrucoes?: string;
+    };
     readonly novidade: Novidade;
     readonly entrega: JocaRoutineDelivery;
     // JOCA: ROT-TAREFAS — a scheduled task's report has its own wording.
@@ -419,6 +412,9 @@ export const make = Effect.gen(function* () {
             nome: input.rotina.nome,
             fonte: input.novidade.fonte,
             itens: input.novidade.itens,
+            ...(input.rotina.instrucoes === undefined
+              ? {}
+              : { instrucoes: input.rotina.instrucoes }),
           }),
         attachments: [],
         mode: "queue",
@@ -872,9 +868,7 @@ export const make = Effect.gen(function* () {
       if (request.kind === "auth_refresh") return;
       const fio = yield* fioDeRotina(threadId);
       if (Option.isNone(fio)) return;
-      if (recusados.has(request.id) || porPedido(yield* avisos.todos, request.id) !== undefined) {
-        return;
-      }
+      if (porPedido(yield* avisos.todos, request.id) !== undefined) return;
       const nome = nomeDe(fio.value);
       const target = { environmentId: null, threadId };
       const assistantId = fio.value.task?.assistantId ?? fio.value.shell.bot?.assistantId;
@@ -900,71 +894,11 @@ export const make = Effect.gen(function* () {
       const item = turnItems.find((turnItem) => turnItem.type === "approval_request");
       const texto = item?.type === "approval_request" ? (item.prompt ?? item.reason) : undefined;
       const descricao = texto ?? request.kind;
-      const app = item?.type === "approval_request" ? item.appName : undefined;
-      const origemDoPedido = origemNoRegisto(fio.value, threadId);
-      // The owner's "block" rule refuses here, before the checker or the owner sees it.
       const tipo = classificarPedidoDoFornecedor({
         requestKind: item?.type === "approval_request" ? item.requestKind : request.kind,
         prompt: texto,
-        appName: app,
+        appName: item?.type === "approval_request" ? item.appName : undefined,
       });
-      if (tipo !== null && (yield* regras.regraPara(tipo)) === "block") {
-        if (recusados.size >= 500) recusados.clear();
-        recusados.add(request.id);
-        yield* responder(threadId, request.id, `Bloqueado pelas regras do dono: ${VERBOS[tipo]}.`);
-        yield* registo.registar({
-          origin: origemDoPedido,
-          kind: "rule",
-          action: descricao,
-          actionKind: tipo,
-          result: "blocked",
-          threadId,
-        });
-        return;
-      }
-      const { pasta = null } = (assistantId == null ? null : yield* donoComId(assistantId)) ?? {};
-      // Without a routine there are no instructions to check against, so the checker stops it.
-      const [veredicto, chamadasDoVerificador] = yield* comContexto(
-        contarChamadas(
-          verificarPedido({
-            nome,
-            instrucoes: fio.value.task?.prompt ?? "",
-            confirmadaEm: fio.value.rotina?.confirmedAt ?? "desconhecido",
-            ...(pasta === null ? {} : { pasta }),
-            acao: { tipo: request.kind, descricao, ...(app === undefined ? {} : { app }) },
-          }),
-          fio.value.task?.id,
-        ),
-      );
-      yield* registo.registar({
-        origin: origemDoPedido,
-        kind: "checker",
-        action: descricao,
-        actionKind: tipo,
-        result: veredicto._tag === "Travar" ? "blocked" : "asked",
-        ...(veredicto._tag === "Travar" ? { detail: veredicto.motivo } : {}),
-        threadId,
-        cost: { decisionCalls: chamadasDoVerificador },
-      });
-      if (veredicto._tag === "Travar") {
-        if (recusados.size >= 500) recusados.clear();
-        recusados.add(request.id);
-        yield* responder(
-          threadId,
-          request.id,
-          `Travado pelo verificador do JOCA: ${veredicto.motivo}. Escreve o rascunho na resposta; o dono decide.`,
-        );
-        yield* criarAviso({
-          kind: "done",
-          title: `Travei uma ação da rotina «${nome}»`,
-          body: `${descricao}\n\nMotivo: ${veredicto.motivo}`,
-          urgent: false,
-          source: { ...origem(fio.value), type: "checker" },
-          target,
-          ...assinado,
-        });
-        return;
-      }
       yield* criarAviso({
         kind: "needsYou",
         title: `A rotina «${nome}» pede aprovação`,
@@ -1201,25 +1135,6 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  /** `naPasta`: it works in the assistant's folder or has a check, so the task has no say in it. */
-  const avisarQuePedeLicenca = (task: ScheduledTask, naPasta: boolean) =>
-    criarAviso({
-      chave: `routine-mode:${task.id}`,
-      kind: "done",
-      title: `A rotina «${task.title.slice(0, 70)}» passou a pedir licença`,
-      body: [
-        naPasta
-          ? "Trabalha na pasta do assistente ou tem uma verificação."
-          : "Estava guardada com outro acesso.",
-        "Agora lê e prepara sozinho, e pede-te antes de enviar, apagar, publicar ou pagar.",
-        ...(naPasta ? [] : ["Se quiseres outra coisa, muda-o na rotina."]),
-      ].join(" "),
-      urgent: false,
-      source: { type: "system", routineId: task.id, routineName: task.title },
-      projectId: task.projectId,
-      ...(task.assistantId === undefined ? {} : { assistantId: task.assistantId }),
-    });
-
   // JOCA: TAREFAS
   const porqueNaoCorre = ({ check }: RotinaGuardada): PorqueNaoCorre | undefined =>
     check.kind === "unconnected"
@@ -1400,19 +1315,13 @@ export const make = Effect.gen(function* () {
       const agoraMs = DateTime.toEpochMillis(agora);
       const agoraIso = DateTime.formatIso(agora);
 
-      // JOCA: ROT-TAREFAS — what it may do is the assistant's to have. The tasks service lowers the
-      // task and its chat before the run, so this is said once.
-      const soLe = !mensagem && exigeSoLeitura(doJoca, rotina.check.kind);
-      if (soLe && task.runtimeMode !== "approval-required") yield* avisarQuePedeLicenca(task, true);
-      const comTravao = (decisao: DecisaoDaPorta): DecisaoDaPorta =>
-        soLe ? { ...decisao, soLe } : decisao;
       // The request already is the news, and it has limits of its own.
       if (trigger === "webhook") {
-        return comTravao(
-          mensagem ? { _tag: "Seguir" } : { _tag: "Enviar", prompt: comRegraDoNada(task.prompt) },
-        );
+        return (
+          mensagem ? { _tag: "Seguir" } : { _tag: "Enviar", prompt: comRegraDoNada(task.prompt) }
+        ) as DecisaoDaPorta;
       }
-      if (task.schedule.type === "webhook") return comTravao({ _tag: "Seguir" });
+      if (task.schedule.type === "webhook") return { _tag: "Seguir" } as DecisaoDaPorta;
       // JOCA: TAREFAS
       yield* avisarSemLigacao(task, rotina).pipe(
         Effect.catchCause((cause) =>
@@ -1421,9 +1330,9 @@ export const make = Effect.gen(function* () {
       );
       // JOCA: TAREFAS — a check from another version waits for its connection; it never runs.
       if (rotina.check.kind === "unconnected") {
-        return comTravao({ _tag: "Saltar", motivo: "precisa de uma ligação" });
+        return { _tag: "Saltar", motivo: "precisa de uma ligação" } as DecisaoDaPorta;
       }
-      if (rotina.parada) return comTravao({ _tag: "Saltar", motivo: "parada" });
+      if (rotina.parada) return { _tag: "Saltar", motivo: "parada" } as DecisaoDaPorta;
 
       // JOCA: ROT-TAREFAS
       const donoDoChat = dono ?? (projetoDoDono === null ? null : yield* donoAntigo(projetoDoDono));
@@ -1467,7 +1376,7 @@ export const make = Effect.gen(function* () {
         chat !== null &&
         (trigger === "manual" || (schedule.type === "interval" && schedule.everyMs >= UMA_HORA))
       ) {
-        return comTravao({ ...resultado.decisao, espera: ateAcabar(chat.threadId) });
+        return { ...resultado.decisao, espera: ateAcabar(chat.threadId) } as DecisaoDaPorta;
       }
       yield* registo.registar({
         origin: {
@@ -1502,7 +1411,7 @@ export const make = Effect.gen(function* () {
         (yield* enviarEvento({
           chat,
           dono: donoDoChat,
-          rotina: { id: task.id, nome: task.title },
+          rotina: { id: task.id, nome: task.title, instrucoes: task.prompt },
           novidade: { fonte: resultado.novidade!.fonte, itens: porEntregar },
           entrega,
         }));
@@ -1578,13 +1487,13 @@ export const make = Effect.gen(function* () {
         rotina.check.kind === "always" &&
         resultado.decisao._tag === "Enviar"
       ) {
-        return comTravao(
+        return (
           mensagem || assistantId === undefined
             ? { _tag: "Seguir" }
-            : { _tag: "Enviar", prompt: comRegraDoNada(task.prompt) },
-        );
+            : { _tag: "Enviar", prompt: comRegraDoNada(task.prompt) }
+        ) as DecisaoDaPorta;
       }
-      return comTravao(resultado.decisao);
+      return resultado.decisao;
     },
     (effect, task) =>
       effect.pipe(
@@ -1622,55 +1531,181 @@ export const make = Effect.gen(function* () {
 
   const porta: PortaDasRotinas = (task, trigger) => portaDaRotina(task, trigger);
 
+  const abertoPelaTarefa = (threadId: ThreadId) =>
+    Option.isNone(sql)
+      ? Effect.succeed(false)
+      : sql.value`
+          SELECT 1 FROM orchestration_events
+          WHERE aggregate_kind = 'thread' AND stream_id = ${threadId}
+            AND event_type = 'thread.created'
+            AND command_id LIKE 'scheduled-task:%'
+          LIMIT 1
+        `.pipe(Effect.map((linhas) => linhas.length > 0));
+
   /**
-   * Once per machine: routines saved before with full access, which nobody was shown, go back to
-   * asking, and those left in another assistant's folder move to their own.
+   * The app sets a chat's mode with commands of its own: any other change was the person's. Read
+   * from the receipts, because the events are gone after a day.
    */
-  const reverModos = Effect.gen(function* () {
-    const semeadas = yield* comContexto(lerSemeadas);
-    if (semeadas.modosRevistos === true) return;
-    let porRever = 0;
-    for (const task of (yield* scheduledTasks.list()).tasks) {
-      const { assistantId } = task;
-      if (assistantId === undefined || task.delivery === "message") continue;
-      const dono = yield* donoComId(assistantId);
-      // Nobody owns it any more: it cannot run.
-      if (dono === null) continue;
-      const pediaLicenca = task.runtimeMode === "approval-required";
-      if (pediaLicenca && task.projectId === dono.projectId) continue;
-      const mudada = yield* scheduledTasks
-        .upsert({
-          ...task,
-          requireExisting: true,
-          delivery: "bot",
-          runtimeMode: "approval-required",
-        })
-        .pipe(
-          Effect.as(true),
-          Effect.catch((cause) =>
-            Effect.logWarning("Could not review how a routine was saved", {
-              taskId: task.id,
-              cause,
-            }).pipe(Effect.as(false)),
+  const modoEscolhidoNoChat = (threadId: ThreadId) =>
+    Option.isNone(sql)
+      ? Effect.succeed(false)
+      : sql.value<{ readonly commandId: string }>`
+          SELECT command_id AS "commandId" FROM orchestration_command_receipts
+          WHERE aggregate_kind = 'thread' AND aggregate_id = ${threadId}
+            AND command_type = 'thread.runtime-mode.set' AND status = 'accepted'
+          ORDER BY result_sequence DESC, rowid DESC LIMIT 1
+        `.pipe(
+          Effect.map(
+            ([ultimo]) =>
+              ultimo !== undefined &&
+              !ultimo.commandId.startsWith("scheduled-task-mode:") &&
+              !ultimo.commandId.startsWith(COMANDO_DO_ACESSO),
           ),
         );
-      if (!mudada) porRever += 1;
-      if (!mudada || pediaLicenca) continue;
+
+  const naoSobeMais = (id: string) =>
+    comContexto(jaNaoSobe(id)).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not note that an access mode is settled", { id, cause }),
+      ),
+    );
+  yield* Effect.acquireRelease(
+    Effect.sync(() => definirAoGravarTarefa(naoSobeMais)),
+    () => Effect.sync(() => definirAoGravarTarefa(undefined)),
+  );
+
+  /**
+   * Once per chat and per task: until 1.1.3 the app saved them asking for approval. They go to full
+   * access, except where the person chose the mode, and a bot no further than the chat that launched
+   * it. What fails is tried again on the next start, alone, unless the person settled it meanwhile.
+   */
+  const darAcessoTotal = Effect.gen(function* () {
+    const falta = Option.getOrNull(yield* comContexto(lerPorSubir));
+    if (falta !== null && falta.chats.length === 0 && falta.tarefas.length === 0) return;
+    const semeadas = yield* comContexto(lerSemeadas);
+    const runtimeMode = acessoTotal(settingsService);
+    const principais = new Set<ThreadId>();
+    for (const { mainThreadId } of yield* scheduledTasks.assistants()) {
+      if (mainThreadId !== null) principais.add(mainThreadId);
+    }
+    /** The most this chat may get: what the person chose in it, or in the one that launched it. */
+    const ateOnde = Effect.fnUntraced(function* (threadId: ThreadId) {
+      const vistos = new Set<ThreadId>();
+      let atual = threadId;
+      while (true) {
+        vistos.add(atual);
+        const shell = yield* threads.getThreadShell(atual);
+        if (shell === null) return runtimeMode;
+        const daApp =
+          !(yield* modoEscolhidoNoChat(atual)) &&
+          (shell.bot !== undefined || principais.has(atual) || (yield* abertoPelaTarefa(atual)));
+        if (!daApp) {
+          return isRuntimeModeAbove(shell.runtimeMode, runtimeMode)
+            ? runtimeMode
+            : shell.runtimeMode;
+        }
+        const launcher = shell.bot?.launcher;
+        if (launcher === undefined || launcher.environmentId !== null) return runtimeMode;
+        if (vistos.has(launcher.threadId)) return runtimeMode;
+        atual = launcher.threadId;
+      }
+    });
+
+    const chats = new Set<ThreadId>(falta?.chats ?? principais);
+    if (falta === null) {
+      for (const shell of (yield* threads.getShellSnapshot()).threads) {
+        if (shell.bot?.assistantId != null) chats.add(shell.id);
+      }
+    }
+    const tarefas: Array<ScheduledTask> = [];
+    for (const task of (yield* scheduledTasks.list()).tasks) {
+      if (falta !== null && !falta.tarefas.includes(task.id)) continue;
+      const { assistantId, delivery } = task;
+      if (delivery === "message") continue;
+      const dono = assistantId === undefined ? undefined : yield* donoComId(assistantId);
+      // Nobody owns it any more: it cannot run.
+      if (dono === null) continue;
+      // Left in another assistant's folder by an earlier version.
+      const foraDaPasta =
+        dono !== undefined &&
+        (falta !== null || semeadas.modosRevistos !== true) &&
+        task.projectId !== dono.projectId;
       const { check } = Option.getOrElse(yield* comContexto(lerRotina(task.id)), () =>
         JocaRotinas.semFicheiro(task),
       );
-      yield* avisarQuePedeLicenca(
-        task,
-        exigeSoLeitura(task.projectId === dono.projectId, check.kind),
+      // The person's own tasks with no check were never touched: what they say was chosen.
+      const doJoca = dono !== undefined || task.createdBy === "system" || check.kind !== "always";
+      const chat = task.threadId === null ? null : ThreadId.make(task.threadId);
+      const sobe =
+        doJoca &&
+        task.runtimeMode === "approval-required" &&
+        !(chat !== null && (yield* modoEscolhidoNoChat(chat)));
+      // Without a chat marked as its bot, its next run launches one from the assistant's.
+      const temBot =
+        chat !== null && (yield* threads.getThreadShell(chat))?.bot?.launcher !== undefined;
+      const origem = temBot ? chat : (dono?.chat?.threadId ?? null);
+      const modo = sobe && origem !== null ? yield* ateOnde(origem) : runtimeMode;
+      const muda = sobe && modo !== "approval-required";
+      if (muda && falta === null && chat !== null && (yield* abertoPelaTarefa(chat))) {
+        chats.add(chat);
+      }
+      if (muda || foraDaPasta) tarefas.push(muda ? { ...task, runtimeMode: modo } : task);
+    }
+    const chatsASubir: Array<{ readonly threadId: ThreadId; readonly runtimeMode: RuntimeMode }> =
+      [];
+    for (const threadId of chats) {
+      const shell = yield* threads.getThreadShell(threadId);
+      if (shell?.runtimeMode !== "approval-required" || shell.deletedAt !== null) continue;
+      const modo = yield* ateOnde(threadId);
+      if (modo !== "approval-required") chatsASubir.push({ threadId, runtimeMode: modo });
+    }
+    // Written before anything changes: a crash halfway leaves only what was not done.
+    yield* comContexto(
+      gravarPorSubir({
+        versao: 1,
+        chats: chatsASubir.map(({ threadId }) => threadId),
+        tarefas: tarefas.map(({ id }) => id),
+      }),
+    );
+    if (semeadas.modosRevistos !== true) {
+      yield* comContexto(gravarSemeadas({ ...semeadas, modosRevistos: true }));
+    }
+    const tentar = <A, E>(id: string, mudar: Effect.Effect<A, E>) =>
+      mudar.pipe(
+        Effect.andThen(naoSobeMais(id)),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not give an assistant full access", { id, cause }),
+        ),
+      );
+    for (const task of tarefas) {
+      yield* tentar(task.id, scheduledTasks.upsert({ ...task, requireExisting: true }));
+    }
+    for (const { threadId, runtimeMode } of chatsASubir) {
+      // Saving its routine may have changed it already.
+      if ((yield* threads.getThreadShell(threadId))?.runtimeMode !== "approval-required") {
+        yield* naoSobeMais(threadId);
+        continue;
+      }
+      yield* tentar(
+        threadId,
+        random.uuidV4().pipe(
+          // A new id each time: a refusal is kept under its id and would come back for ever.
+          Effect.flatMap((uuid) =>
+            threads.dispatch({
+              type: "thread.runtime-mode.set",
+              commandId: CommandId.make(`${COMANDO_DO_ACESSO}${threadId}:${uuid}`),
+              threadId,
+              runtimeMode,
+            }),
+          ),
+        ),
       );
     }
-    if (porRever > 0) return;
-    yield* comContexto(gravarSemeadas({ ...semeadas, modosRevistos: true }));
   }).pipe(
     Effect.catch((cause) =>
-      Effect.logWarning("Could not review how the routines were saved", { cause }),
+      Effect.logWarning("Could not give the assistants full access", { cause }),
     ),
-    Effect.withSpan("JocaRotinasMotor.reverModos"),
+    Effect.withSpan("JocaRotinasMotor.darAcessoTotal"),
   );
 
   /** A chat or a run the routines report themselves, so the chats make no notice for it. */
@@ -1704,7 +1739,7 @@ export const make = Effect.gen(function* () {
       Effect.sync(() => definirPortaDasRotinas(porta)),
       () => Effect.sync(() => definirPortaDasRotinas(undefined)),
     );
-    yield* reverModos;
+    yield* darAcessoTotal;
     // JOCA: TAREFAS — a connection made in a chat brings back the routines that waited for it.
     const retomar = rotinas.retomar.pipe(
       Effect.catchCause((cause) =>
@@ -1726,7 +1761,7 @@ export const make = Effect.gen(function* () {
     start,
     porta,
     varrer,
-    reverModos,
+    darAcessoTotal,
     // JOCA: TAREFAS
     avisarOQueNaoCorre,
     tratarPedido,

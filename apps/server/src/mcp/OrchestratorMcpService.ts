@@ -139,8 +139,6 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as JocaRotinas from "../joca/assistente/rotinas/JocaRotinas.ts";
-import { deUmAssistente } from "../joca/permissoes/politica.ts";
-import { serveParaAssistentes } from "@t3tools/shared/jocaFornecedores";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -548,12 +546,6 @@ export const requireAdvertisedModel = (provider: ServerProvider, model: string) 
     ),
   );
 };
-
-const isAssistantChat = (threadId: ThreadId) =>
-  deUmAssistente()?.(threadId) ?? Effect.succeed(false);
-
-const NOT_FOR_ASSISTANTS = (instanceId: string) =>
-  `Provider ${instanceId} cannot be used by assistants or their bots. Choose Claude, Codex, OpenCode or Antigravity.`;
 
 function providerConstraints(
   provider: ServerProvider | undefined,
@@ -2064,14 +2056,6 @@ const make = Effect.gen(function* () {
       );
     }
 
-    if (
-      input.skipAgentModeRefusal !== true &&
-      !serveParaAssistentes(provider.driver) &&
-      (yield* isAssistantChat(input.parent.thread.id))
-    ) {
-      return yield* failure("provider_unavailable", NOT_FOR_ASSISTANTS(provider.instanceId));
-    }
-
     const inheritedSelection = input.parent.thread.modelSelection;
     const requestedModel = input.target?.model;
     const antigravityTarget =
@@ -3184,7 +3168,6 @@ const make = Effect.gen(function* () {
 
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
       const { parent, limits } = yield* loadCaller(scope, []);
-      const forAssistant = parent !== undefined && (yield* isAssistantChat(parent.thread.id));
       const cwd = parent === undefined ? undefined : yield* parentWorkspaceCwd(parent);
       const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
       const settings = yield* serverSettings.getSettings.pipe(
@@ -3305,10 +3288,6 @@ const make = Effect.gen(function* () {
           const constraints = providerConstraints(
             enabledForCaller(provider) ? provider : { ...provider, enabled: false },
             orchestrationCapableInstanceIds.has(provider.instanceId),
-          ).concat(
-            forAssistant && !serveParaAssistentes(provider.driver)
-              ? [NOT_FOR_ASSISTANTS(provider.instanceId)]
-              : [],
           );
           const isFavorite = (model: ServerProviderModel) =>
             (settings.favorites ?? []).some(

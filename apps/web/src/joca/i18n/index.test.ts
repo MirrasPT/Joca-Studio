@@ -80,13 +80,6 @@ it("says the whole action a card asks about in Portuguese", () => {
   expect(traduzir("Bia wants to delete files in /Users/dev/velha")).toBe(
     "Bia quer apagar ficheiros em /Users/dev/velha",
   );
-  expect(
-    traduzir(
-      "With Codex, an assistant can read any file on this computer, including saved keys and passwords, without asking you.",
-    ),
-  ).toBe(
-    "Com Codex, um assistente pode ler qualquer ficheiro deste computador, incluindo chaves e palavras-passe guardadas, sem te perguntar.",
-  );
 });
 
 it("leaves no shared phrase in English on a Portuguese screen", () => {

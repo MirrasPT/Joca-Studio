@@ -1,4 +1,3 @@
-import { ROUTINE_ASKS_FIRST } from "@t3tools/client-runtime/state/joca-rotinas";
 import type { RuntimeMode } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
@@ -25,7 +24,6 @@ import { cn } from "../../lib/utils";
  */
 export function CampoPermissao(props: {
   readonly mode: RuntimeMode;
-  readonly choice: "fixed" | "new" | "chosen";
   readonly disabled: boolean;
   readonly onChange: (mode: RuntimeMode) => void;
 }) {
@@ -33,20 +31,12 @@ export function CampoPermissao(props: {
   const messages = useMessages();
   const id = useId();
   const escolhido = resolveRuntimeModeOption(props.mode, messages);
-  if (props.choice === "fixed") {
-    return (
-      <div className="space-y-1.5">
-        <p className="text-sm font-medium">{gt`What it can do alone`}</p>
-        <p className="text-sm text-muted-foreground">{ROUTINE_ASKS_FIRST}</p>
-      </div>
-    );
-  }
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{gt`What it can do alone`}</Label>
       <Select
         value={props.mode}
-        disabled={props.disabled || props.choice === "new"}
+        disabled={props.disabled}
         onValueChange={(value) => value !== null && props.onChange(value)}
       >
         <SelectTrigger size="sm" id={id}>
@@ -60,11 +50,7 @@ export function CampoPermissao(props: {
           ))}
         </SelectPopup>
       </Select>
-      <p className="text-xs text-muted-foreground">
-        {props.choice === "new"
-          ? gt`It starts by asking before it changes anything. Once saved, you can change this here.`
-          : escolhido.description}
-      </p>
+      <p className="text-xs text-muted-foreground">{escolhido.description}</p>
     </div>
   );
 }

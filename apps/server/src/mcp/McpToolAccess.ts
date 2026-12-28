@@ -122,18 +122,7 @@ export class Declaration<out Handler> {
   }
 }
 
-// JOCA: ROT — a JOCA routine runs without the owner, so every T3 tool that changes things refuses it.
-const jocaRoutineReadsOnly = new OrchestratorMcpFailure({
-  code: "capability_denied",
-  message:
-    "A JOCA routine runs without the owner and may only read. Write a draft in your reply; the owner decides.",
-});
-
 const refuseReadOnlyClient = McpInvocationContext.McpInvocationContext.pipe(
-  // JOCA: ROT
-  Effect.tap((scope) =>
-    scope.jocaRotina === true ? Effect.fail(jocaRoutineReadsOnly) : Effect.void,
-  ),
   Effect.flatMap((scope) =>
     scope.client?.access === "read-only"
       ? Effect.fail(

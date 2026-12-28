@@ -214,7 +214,8 @@ describe.each(["pt-PT", "en-US"])("a app em %s", (lingua) => {
   });
 
   it("traduz o erro, o estado marcado e a mensagem da app", async () => {
-    const N1 = "This model doesn't work in assistants yet. Choose another one to continue.";
+    const N1 =
+      "Everything is stopped, so this chat did not start. Press Resume in Settings → Assistants, then send the message again.";
     const html = (await carregarEcra())({ ...comTexto("x"), error: { message: N1 }, estado: N1 });
     const { JOCA_AREA_TEXTS } = await import("@t3tools/client-runtime/joca/textos");
     const n1 = lingua === "pt-PT" ? JOCA_AREA_TEXTS.exatas[N1]! : N1;

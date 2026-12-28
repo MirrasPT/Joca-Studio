@@ -34,14 +34,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as GitManager from "../../../git/GitManager.ts";
-import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
-import { curto } from "../../../joca/github/pergunta.ts";
-import { recusaDeRepetir } from "../../../joca/permissoes/verificacoes.ts";
-import {
-  type AcaoNumBranch,
-  regraDoGithub,
-  regraDosEnvios,
-} from "../../../joca/github/regraRegisto.ts";
+import { anotarEnvio } from "../../../joca/github/enviosRegisto.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -666,29 +659,6 @@ const make = Effect.gen(function* () {
       cause: error,
     });
 
-  /**
-   * The project a pull request changes, which may not be the chat's: its main branches are the ones
-   * that count. Undefined when no project here is that repository.
-   */
-  const projectChangedBy = Effect.fnUntraced(function* (
-    target: ResolvedTarget,
-    own: OrchestrationProjectShell,
-  ) {
-    const same = (shell: OrchestrationProjectShell) => {
-      const identity = shell.repositoryIdentity;
-      if (identity == null) return false;
-      const host = sourceControlDefinitions.changeRequestHost(identity, identity.provider);
-      const name = sourceControlDefinitions.repositorySelector(identity);
-      return (
-        host?.toLowerCase() === target.host.toLowerCase() &&
-        name?.toLowerCase() === target.repository.toLowerCase()
-      );
-    };
-    if (same(own)) return own;
-    const shells = yield* projects.listShells().pipe(Effect.orElseSucceed(() => []));
-    return shells.find(same);
-  });
-
   // Layers below the target are pinned to the heads read here; the host refuses if any moved.
   const stackMergeScope = Effect.fnUntraced(function* (
     ref: PullRequestRef,
@@ -791,17 +761,6 @@ const make = Effect.gen(function* () {
       });
     }
     return comments.map((comment) => placed.get(comment)!);
-  });
-
-  const RULE_NOT_RUNNING = "Joca Studio could not check the owner's GitHub rule. Try again later.";
-
-  /** JOCA's GitHub rule: a main branch changes only once the owner said yes to this call. */
-  const ownerSaysYes = Effect.fnUntraced(function* (action: AcaoNumBranch) {
-    const rule = regraDoGithub();
-    const refusal = rule === undefined ? RULE_NOT_RUNNING : yield* rule.recusa(action);
-    if (refusal !== null) {
-      return yield* new PullRequestForgeError({ local: "needs-owner", detail: refusal });
-    }
   });
 
   /** The thread's checkout, its project, and the PR the input names (default: the branch's). */
@@ -1459,22 +1418,6 @@ const make = Effect.gen(function* () {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
         const cwd = yield* pullRequestCwd(thread, project);
-        // Opening a PR sends its branch, which may be a main one: `main` into `production`.
-        // Where it goes and which commits go are settled here once, before the owner is asked.
-        const checked = yield* (
-          regraDosEnvios()?.autorizarPullRequest({
-            threadId: thread.id,
-            projectId: project.id,
-            folder: cwd,
-            head: input.head,
-            base: input.base ?? null,
-            title: input.title,
-            private: input.private === true,
-          }) ?? Effect.succeed({ recusa: RULE_NOT_RUNNING })
-        );
-        if ("recusa" in checked) {
-          return yield* new PullRequestForgeError({ local: "needs-owner", detail: checked.recusa });
-        }
         const create = (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
@@ -1491,11 +1434,9 @@ const make = Effect.gen(function* () {
               draft: input.draft,
               private: input.private,
               labels: input.labels,
-              ...(checked.repositorio === null ? {} : { repository: checked.repositorio }),
               pushHooks,
             })
             .pipe(
-              Effect.provideService(GitVcsDriver.PinnedPush, checked.pino),
               Effect.mapError((error) =>
                 isPushHooksUnapproved(error)
                   ? error
@@ -1559,11 +1500,13 @@ const make = Effect.gen(function* () {
               : pushHooksRefused(answer);
           }
         });
-        const created = yield* (
-          fullAccess
-            ? create().pipe(Effect.catchTags({ GitPushHooksUnapprovedError: createFailure }))
-            : createOnceApproved
-        ).pipe(Effect.ensuring(checked.enviado));
+        const created = yield* fullAccess
+          ? create().pipe(Effect.catchTags({ GitPushHooksUnapprovedError: createFailure }))
+          : createOnceApproved;
+        // A private one goes to a private copy, not to the project's own repository.
+        if (input.private !== true) {
+          yield* anotarEnvio()?.({ folder: cwd, head: input.head }) ?? Effect.void;
+        }
         if (created.url === undefined) {
           return yield* new PullRequestForgeError({
             detail: `The host accepted the PR but does not list it yet. Find it with pull_request_list.${created.notDrafted === undefined ? "" : " It was not made a draft."}`,
@@ -1745,56 +1688,12 @@ const make = Effect.gen(function* () {
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { thread, project, target, ref } = yield* locate(input);
-        const landsStack = yield* pullRequests.mergeLandsStack(ref);
+        const { target, ref } = yield* locate(input);
         // A host whose plain merge lands the layers below takes no stack scope.
-        const stack = input.stack === true && !landsStack ? yield* stackMergeScope(ref, input) : {};
-        const { baseBranch, title } = yield* pullRequests
-          .summary({ ...ref, allowStale: false })
-          .pipe(Effect.mapError(forgeFailure));
-        const changed = yield* projectChangedBy(target, project);
-        // A stack also lands its lower layers, down to the branch the first one targets.
-        const landed =
-          input.stack === true || landsStack
-            ? yield* pullRequests
-                .stack(ref, { bypassCache: true })
-                .pipe(Effect.mapError(forgeFailure))
-            : null;
-        const end = landed?.layers.findIndex((layer) => layer.number === target.number) ?? -1;
-        const layers =
-          landed?.layers.slice(0, end + 1).filter(({ state }) => state !== "merged") ?? [];
-        const branches =
-          landed === null || layers.length < 2
-            ? [baseBranch]
-            : [landed.base, ...layers.slice(0, -1).map((layer) => layer.headBranch)];
-        const how =
-          input.auto === true
-            ? "O que for enviado depois também entra, sem nova pergunta. Juntar sozinho, quando as verificações passarem,"
-            : "Juntar";
-        yield* ownerSaysYes({
-          threadId: thread.id,
-          projectId: changed?.id ?? project.id,
-          folder:
-            changed === undefined || changed.id === project.id
-              ? (thread.worktreePath ?? project.workspaceRoot)
-              : changed.workspaceRoot,
-          tool: "pull_request_merge",
-          args: {
-            host: target.host,
-            repository: target.repository,
-            number: target.number,
-            branches,
-            headSha: input.expectedHeadSha,
-            layers: layers.map(({ number, headSha }) => ({ number, headSha: headSha ?? null })),
-            auto: input.auto === true,
-            stack: input.stack === true,
-          },
-          branch: changed === undefined || branches.length > 1 ? null : baseBranch,
-          what:
-            branches.length > 1
-              ? `Mudam os branches ${branches.map((branch) => `«${curto(branch)}»`).join(", ")}. ${how} em cadeia os pull requests ${layers.map((layer) => `#${layer.number}`).join(", ")} (${curto(target.repository, 80)})`
-              : `${how} ao branch «${curto(baseBranch)}» o pull request #${target.number} «${curto(title)}» (${curto(target.repository, 80)})`,
-        });
+        const stack =
+          input.stack === true && !(yield* pullRequests.mergeLandsStack(ref))
+            ? yield* stackMergeScope(ref, input)
+            : {};
         yield* pullRequests
           .runAction({
             ...ref,
@@ -1835,11 +1734,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { thread, target, ref } = yield* locate(input);
         const checks = yield* pullRequests
-          .rerunChecks({
-            ...ref,
-            ...(input.check === undefined ? {} : { check: input.check }),
-            recusa: recusaDeRepetir(thread.id, input),
-          })
+          .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })
           .pipe(Effect.mapError(forgeFailure));
         // Like a push, a rerun makes a watch's finished checks stale, so the thread keeps working
         // until a read sees them run. The rerun already happened, so a failed reopen only logs.

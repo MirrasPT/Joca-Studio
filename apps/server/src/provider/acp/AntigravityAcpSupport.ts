@@ -37,8 +37,6 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
-import { type ChamadaPorMcp, mudaNoGithub, nomePorMcp } from "../../joca/github/chamadasMcp.ts";
-import { antigravityApprovalOptions } from "./AntigravityProtocol.ts";
 import { ANTIGRAVITY_PLUGIN_MANIFEST_PATHS } from "../Drivers/AntigravitySkills.ts";
 import {
   antigravityModelOptions,
@@ -275,52 +273,12 @@ function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionReq
   return tool !== undefined && isAntigravityT3McpTool(tool, rawInput);
 }
 
-/** Before agy 1.5.8 the title names only the tool. */
-const ANTIGRAVITY_MCP_TITLE = /^(?:Run mcp_|(?<unnamed>Running ))(?<name>[\w-]+)\??$/;
-
-/** The tool of another MCP server this asks about, named as Claude names it. */
-export function antigravityMcpCall(
-  request: EffectAcpSchema.RequestPermissionRequest,
-): Pick<ChamadaPorMcp, "ferramenta" | "argumentos"> | undefined {
-  if (isAntigravityT3McpRequest(request)) return undefined;
-  const title = request.toolCall.title?.trim() ?? "";
-  const rawInput = unknownRecord(request.toolCall.rawInput);
-  const proxied = ANTIGRAVITY_PROXIED_MCP_TITLE.exec(title)?.groups?.tool;
-  if (proxied !== undefined) {
-    const server = typeof rawInput?.ServerName === "string" ? rawInput.ServerName : "mcp";
-    return { ferramenta: nomePorMcp(server, proxied), argumentos: rawInput?.Arguments };
-  }
-  if (typeof rawInput?.CommandLine === "string") return undefined;
-  const { name, unnamed } = ANTIGRAVITY_MCP_TITLE.exec(title)?.groups ?? {};
-  if (name === undefined) return undefined;
-  // One `_` parts the server from the tool, and both can have more of them.
-  const [, server, tool] =
-    unnamed === undefined
-      ? (/^((?:[^_]*_)*?[^_]*github[^_]*)_(.+)$/i.exec(name) ?? /^([^_]+)_(.+)$/.exec(name) ?? [])
-      : [];
-  const call = { ferramenta: nomePorMcp(server ?? "mcp", tool ?? name), argumentos: rawInput };
-  return unnamed !== undefined && !mudaNoGithub(call) ? undefined : call;
-}
-
-const onGithub = (request: EffectAcpSchema.RequestPermissionRequest): boolean => {
-  const call = antigravityMcpCall(request);
-  return call !== undefined && mudaNoGithub(call);
-};
-
-/** A «for this thread» would keep the next change on GitHub from the rule. */
-export const antigravityOptionsFor = (request: EffectAcpSchema.RequestPermissionRequest) =>
-  antigravityApprovalOptions(request).filter(
-    ({ decision }) => decision !== "acceptForSession" || !onGithub(request),
-  );
-
 export function antigravityPermissionDisposition(
   policy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
 ) {
   const disposition = acpPermissionDisposition(policy, request);
   if (disposition === "deny") return "deny";
-  // Git's own hook does not see what a GitHub tool changes, so the rule is asked each time.
-  if (onGithub(request)) return "ask";
   // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.
   if (
     (policy.runtimeMode === "auto" || policy.runtimeMode === "auto-accept-edits") &&

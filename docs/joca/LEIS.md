@@ -11,11 +11,12 @@ o utilizador conduz dentro da app. Uma alteração que quebre uma lei não está
 
 ## Fronteira de autonomia
 
-O que fica na máquina faz-se sem perguntar: ler, commit local, iniciar trabalho.
-O que sai dela pede OK: juntar ou enviar para o ramo principal, email, publicar, deploy, apagar, migrações.
-Enviar os outros ramos e abrir PRs num repositório privado não pede (2026-12-23).
-Exceção: num chat em modo YOLO, que só o dono liga, só os pagamentos pedem; o que é recusado
-continua recusado. Uma ordem de outro chat, rotina ou máquina confirma-se uma vez (2026-12-27).
+Quem decide se um agente pergunta é o modo de acesso do chat (pedir aprovação, aceitar edições,
+automático, acesso total), e mais nada. Em acesso total nada pergunta: nem comandos, nem envios para
+o ramo principal, nem apagar. Vale para chats, bots, subagentes, rotinas e assistentes, com qualquer
+fornecedor e entre máquinas (2026-12-28).
+Exceção: o cofre usa segredos do dono, por isso preencher uma palavra-passe guardada e pagar com um
+cartão guardado perguntam sempre. «Travar tudo» é um botão do dono e para em qualquer modo.
 
 ## Como rever uma alteração
 
@@ -25,5 +26,5 @@ continua recusado. Uma ordem de outro chat, rotina ou máquina confirma-se uma v
   quando precisa dele, em vez de confiar que um evento de fim chegou.
 - **Lei 3.** Valores, caminhos, APIs e comportamentos citam a fonte (ficheiro:linha, documentação
   ou medição). O que não se confirmou fica escrito como «desconhecido».
-- **Fronteira.** Uma ação nova que sai da máquina passa por um pedido de aprovação; uma ação local
-  não acrescenta perguntas.
+- **Fronteira.** Uma ação nova não acrescenta perguntas: segue o modo de acesso do chat. Só o que
+  usa um segredo do cofre tem pergunta própria.

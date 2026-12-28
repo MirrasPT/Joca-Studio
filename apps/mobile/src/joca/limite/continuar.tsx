@@ -28,7 +28,6 @@ import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { updateComposerDraftSettings } from "../../state/use-composer-drafts";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
-import { useChatDeAssistente } from "../permissoes/AvisoDeLeitura";
 
 /** Read on render: a limit that resets shows up with the next change on screen. */
 function accountsNow(input: Omit<Parameters<typeof jocaContasParaContinuar>[0], "now">) {
@@ -46,7 +45,6 @@ export function useContinuarComOutroModelo(
   const structure = useQuietThreadStructure(scopeThreadRef(environmentId, thread.id));
   const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [sending, setSending] = useState(false);
-  const ofAssistant = useChatDeAssistente({ environmentId, threadId: thread.id }, thread.projectId);
 
   const projection = structure?.projection;
   const run = projection === undefined ? null : jocaParadaPeloLimite(projection);
@@ -59,7 +57,6 @@ export function useContinuarComOutroModelo(
     runtimeMode: projection.thread.runtimeMode,
     interactionMode: projection.thread.interactionMode,
     canHandOff: threadSupportsProviderHandoff(projection),
-    ofAssistant,
   });
   const offered = new Map<string, Set<string>>(
     accounts.map((account) => [

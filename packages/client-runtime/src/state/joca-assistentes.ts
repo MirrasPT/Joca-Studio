@@ -280,3 +280,36 @@ export async function saveJocaChoices(
   }
   return { saved, revision: latest, refused, conflict: null };
 }
+
+/**
+ * The assistant a chat answers to, whose computer it uses: its own chat, one in its folder, or a
+ * bot it launched. Null for any other chat.
+ */
+export function jocaAssistantOfChat<
+  T extends Pick<JocaListedAssistant, "assistant" | "environmentId">,
+>(
+  assistants: ReadonlyArray<T>,
+  chat: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: string;
+    readonly projectId: string | null;
+    /** Who launched it, when it is a bot. */
+    readonly launcher: { readonly environmentId: EnvironmentId; readonly threadId: string } | null;
+  },
+): T | null {
+  const { environmentId, threadId, projectId, launcher } = chat;
+  return (
+    assistants.find(
+      (item) =>
+        item.environmentId === environmentId &&
+        (item.assistant.mainThreadId === threadId ||
+          (projectId !== null && item.assistant.projectId === projectId)),
+    ) ??
+    assistants.find(
+      (item) =>
+        item.environmentId === launcher?.environmentId &&
+        item.assistant.mainThreadId === launcher.threadId,
+    ) ??
+    null
+  );
+}

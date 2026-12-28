@@ -2,7 +2,7 @@ import {
   permissionProgram,
   splitPermissionTarget,
 } from "@t3tools/client-runtime/state/joca-permissoes";
-import type { JocaCapability, JocaPermission } from "@t3tools/contracts";
+import type { JocaCapability } from "@t3tools/contracts";
 import { msg, mSource } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -93,8 +93,3 @@ export function permissionLabel(
       }
   }
 }
-
-export const permissionEffectLabel = (
-  effect: JocaPermission["effect"],
-  resolve: MessageResolver = mSource,
-): string => (effect === "allow" ? resolve(msg`Always allowed`) : resolve(msg`Never allowed`));

@@ -3,7 +3,6 @@
 // redirect, so it cannot reach another site; what comes back is read up to a cap and without it.
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
@@ -15,7 +14,7 @@ import {
 
 import { semFicha } from "./ficha.ts";
 import { enderecoDoPedido, type Ligacao } from "./ligacao.ts";
-import { lembrarResposta, lembrarTarefas, trocaDeMetodo } from "./pedido.ts";
+import { trocaDeMetodo } from "./pedido.ts";
 
 const Tarefa = Schema.Struct({
   id: Schema.String,
@@ -36,7 +35,6 @@ const Tarefas = Schema.Struct({
   }),
 });
 const descodificarTarefas = Schema.decodeEffect(Schema.fromJsonString(Tarefas));
-const descodificarJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
 
 const falha = (message: string) => new Error(message);
 const codificarJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -103,14 +101,16 @@ export const pedirTarefas = Effect.fn("JocaTarefas.pedirTarefas")(
     const texto = yield* lerCorpo(resposta, ligacao.ficha);
     if (texto === undefined) return { status, data: undefined, demais: true };
     const { data } = yield* descodificarTarefas(texto);
-    const cortadas = {
-      overdue: data.overdue.map(cortarTarefa),
-      today: data.today.map(cortarTarefa),
-      week: data.week.map(cortarTarefa),
-      later: data.later.map(cortarTarefa),
+    return {
+      status,
+      demais: false,
+      data: {
+        overdue: data.overdue.map(cortarTarefa),
+        today: data.today.map(cortarTarefa),
+        week: data.week.map(cortarTarefa),
+        later: data.later.map(cortarTarefa),
+      },
     };
-    lembrarTarefas(ligacao.id, cortadas);
-    return { status, demais: false, data: cortadas };
   },
   Effect.scoped,
   semRedirecionar,
@@ -212,9 +212,6 @@ export const pedirAoServico = Effect.fn("JocaTarefas.pedirAoServico")(function* 
         `HTTP ${resposta.status}: the response of «${ligacao.nome}» was too long to read. Ask for less, such as one page.`,
       ),
     );
-  }
-  if (metodo === "GET") {
-    lembrarResposta(ligacao.id, caminho, Option.getOrUndefined(descodificarJson(resposta.texto)));
   }
   const texto =
     resposta.texto.length > 20_000

@@ -1,5 +1,5 @@
 // JOCA: COFRE-SRV — pagamentos com um cartão do cofre; o modelo pede e nunca vê o cartão. Ordem
-// (contrato §1.7): regra «pagar» → limites → preparar a página → aviso urgente (15 min). Aprovar
+// (contrato §1.7): limites → preparar a página → aviso urgente (15 min). Aprovar
 // exige a assinatura de um aparelho inscrito sobre um desafio de uso único; os limites correm outra
 // vez. Nenhum resultado, aviso, registo ou log leva número, titular ou CVC.
 import {
@@ -24,12 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../config.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import {
-  JOCA_REG_PAUSA_EXPIRY_MS,
-  JocaLimites,
-  JocaRegisto,
-  JocaRegras,
-} from "../../assistente/reg/tipos.ts";
+import { JOCA_REG_PAUSA_EXPIRY_MS, JocaLimites, JocaRegisto } from "../../assistente/reg/tipos.ts";
 import * as JocaAvisos from "../../assistente/rotinas/avisos/JocaAvisos.ts";
 import * as Guardados from "../../copias/guardados.ts";
 import { desafio, novoNonce, verificarAssinatura } from "../aprovacao.ts";
@@ -116,7 +111,6 @@ export const makeComFundo = Effect.gen(function* () {
     Effect.provideContext(effect, contexto);
   const random = yield* SecureRandom.SecureRandom;
   const cofre = yield* JocaCofre;
-  const regras = yield* JocaRegras;
   const limites = yield* JocaLimites;
   const registo = yield* JocaRegisto;
   const avisos = yield* JocaAvisos.JocaAvisos;
@@ -418,16 +412,6 @@ export const makeComFundo = Effect.gen(function* () {
         currency,
         host: merchant || "?",
       };
-      if ((yield* regras.regraPara("pay")) === "block") {
-        yield* registar(
-          resumo,
-          "recusado-limites",
-          doChat(threadId),
-          "regra «pagar»: bloquear",
-          "blocked",
-        );
-        return recusa("The owner blocked payments in JOCA's rules.");
-      }
       const avaliacao = yield* limites.avaliarPagamento({
         paymentId,
         cardId: cartao.id,

@@ -170,6 +170,16 @@ it.effect("JOCA comes in whole, wherever a stop cuts the import, with nothing tw
     const { jocaProactivity } = yield* settings.getSettings;
     yield* settings.updateSettings({
       jocaProactivity: { ...jocaProactivity, wakeOnRoutines: false, maxProactivePerHour: 2 },
+      jocaApiKeys: [
+        {
+          id: "loja",
+          label: "Loja",
+          variable: "LOJA_API_KEY",
+          enabled: true,
+          last4: "1234",
+          connectedAt: "2026-12-01T10:00:00.000Z",
+        },
+      ],
     });
 
     yield* importacao.importar;
@@ -198,11 +208,12 @@ it.effect("JOCA comes in whole, wherever a stop cuts the import, with nothing tw
       maxProactivePerHour: 2,
     });
     assert.deepEqual(
-      inteiro.permissoes.map(({ capability, effect }) => [capability, effect]),
+      inteiro.permissoes.map(({ capability, target, effect }) => [capability, target, effect]),
       [
-        ["access", "allow"],
-        ["delete", "deny"],
-        ["send", "allow"],
+        // The account it already used, by its name: «*» would open the vault too.
+        ["access", "connection:loja", "allow"],
+        ["delete", "*", "deny"],
+        ["send", "*", "allow"],
       ],
     );
     assert.deepEqual(

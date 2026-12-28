@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { afterEach, describe, expect, it } from "@effect/vitest";
 import { AssistantId, EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -15,8 +15,8 @@ import * as JocaAssistentes from "../assistentes/JocaAssistentes.ts";
 import { definirFonteDeLogins } from "../cofre/ligacoes.ts";
 import * as cofre from "../cofre/mcp.ts";
 import { limparSegredos, redigir } from "../cofre/navegador/redigir.ts";
-import type { PedidoAoTravao } from "../assistente/reg/tipos.ts";
-import * as JocaPermissoes from "../permissoes/JocaPermissoes.ts";
+import { definirTravaoDasRegras } from "../assistente/reg/regras/travaoRegisto.ts";
+import type { VereditoDoTravao } from "../assistente/reg/tipos.ts";
 import * as JocaVirtual from "./JocaVirtual.ts";
 import * as ScreenHandlers from "./screenHandlers.ts";
 import * as VirtualScreens from "./screens.ts";
@@ -67,19 +67,33 @@ const act = (
     );
   });
 
-const allow: JocaPermissoes.Avaliacao = { _tag: "Permitir" };
-const ask: JocaPermissoes.Avaliacao = { _tag: "Pedir", motivo: "Asked the user.", noticeId: "n" };
+const allow: VereditoDoTravao = { _tag: "Permitir" };
+const ask: VereditoDoTravao = { _tag: "Pedir", motivo: "Asked the user.", noticeId: "n" };
 
-/** One tool call from a chat of the assistant: what reached its screen and what was asked. */
+afterEach(() => definirTravaoDasRegras(undefined));
+
+/**
+ * One tool call from a chat of the assistant: what reached its screen and what was asked. A null
+ * verdict: nobody can be asked.
+ */
 const call = <A, E, R>(
   who: Who,
   tool: Effect.Effect<A, E, R>,
-  verdict: JocaPermissoes.Avaliacao = allow,
-  aimedAt: Readonly<Record<string, unknown>> = {},
+  verdict: VereditoDoTravao | null = allow,
 ) =>
   Effect.gen(function* () {
     const reached: Array<string> = [];
     const asked: Array<unknown> = [];
+    definirTravaoDasRegras(
+      verdict === null
+        ? undefined
+        : {
+            decidir: ({ ferramenta, argumentos }) => {
+              asked.push({ ferramenta, argumentos });
+              return Promise.resolve(verdict);
+            },
+          },
+    );
     const dependencies = Layer.mergeAll(
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId,
@@ -100,14 +114,6 @@ const call = <A, E, R>(
         getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
         streamDomainEvents: Stream.empty,
       } as never),
-      Layer.succeed(JocaPermissoes.JocaPermissoes, {
-        avaliar: (pedido: PedidoAoTravao, options?: { readonly preso?: unknown }) =>
-          Effect.sync(() => {
-            const { ferramenta, argumentos } = pedido;
-            asked.push({ ferramenta, argumentos, preso: options?.preso });
-            return verdict;
-          }),
-      } as never),
       Layer.succeed(JocaAssistentes.JocaAssistentes, {
         listar: Effect.succeed([{ id: assistantId, name: "Ana", state: "ready" }]),
       } as never),
@@ -119,7 +125,7 @@ const call = <A, E, R>(
             return {
               result:
                 command.op === "aim"
-                  ? { ...page, label: "", field: false, seen: "item", ...aimedAt }
+                  ? { ...page, label: "", seen: "item" }
                   : { ...page, text: "hello" },
               handedBack: false,
               moved: false,
@@ -157,13 +163,11 @@ describe("an assistant's screen, at the tools", () => {
 
   it.effect("the vault types a login only for a chat the person drives", () =>
     Effect.gen(function* () {
-      // A routine is stopped even before the vault: it may only read.
-      for (const [who, why] of [
-        ["routine", "may only read"],
-        ["bot", "only from the owner's own chats"],
-      ] as const) {
+      for (const who of ["routine", "bot"] as const) {
         const { result, reached } = yield* call(who, fill);
-        expect(result).toMatchObject({ message: expect.stringContaining(why) });
+        expect(result).toMatchObject({
+          message: expect.stringContaining("only from the owner's own chats"),
+        });
         expect(reached).toEqual([]);
       }
       const mine = yield* call("main", fill);
@@ -183,50 +187,24 @@ describe("an assistant's screen, at the tools", () => {
     }),
   );
 
-  it.effect("Delete asks first, and the «sim» is held to the whole address", () =>
+  it.effect("the vault types nothing when nobody can be asked", () =>
     Effect.gen(function* () {
-      const { result, reached, asked } = yield* call(
-        "main",
-        // This tool fails where the vault's answers with a refusal.
-        act({ action: "key", key: "Delete" }).pipe(Effect.flip),
-        ask,
-      );
-      expect(result).toMatchObject({ message: "Asked the user." });
-      expect(reached).toEqual(["aim:assistant-1"]);
-      expect(asked).toEqual([
-        {
-          ferramenta: "joca_screen_press",
-          argumentos: { action: "press_key", key: "Delete", label: "", field: false },
-          preso: ["https://shop.test/mail?id=1#top", ""],
-        },
-      ]);
+      const { result, reached } = yield* call("main", fill, null);
+      expect(result).toMatchObject({ status: "refused" });
+      expect(reached).toEqual([]);
     }),
   );
 
-  it.effect("a double click asks as one, saying how its form is sent", () =>
+  it.effect("Delete and a double click go straight to the page", () =>
     Effect.gen(function* () {
-      const form = {
-        to: "https://shop.test/invoices/3",
-        submits: true,
-        method: "delete",
-        ownAction: true,
-      };
-      const { asked } = yield* call(
-        "main",
-        act({ action: "click", ref: 1, count: 2 }).pipe(Effect.flip),
-        ask,
-        { ...form, frame: "https://pay.shop.test/list" },
-      );
-      expect(asked).toMatchObject([
-        {
-          argumentos: {
-            action: "click",
-            count: 2,
-            ...form,
-            frame: "https://pay.shop.test/list",
-          },
-        },
-      ]);
+      for (const [input, done] of [
+        [{ action: "key", key: "Delete" }, "keys"],
+        [{ action: "click", ref: 1, count: 2 }, "press"],
+      ] as const) {
+        const { reached, asked } = yield* call("main", act(input), ask);
+        expect(reached).toEqual(["aim:assistant-1", `${done}:assistant-1`]);
+        expect(asked).toEqual([]);
+      }
     }),
   );
 });

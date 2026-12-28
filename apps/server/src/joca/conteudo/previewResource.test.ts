@@ -11,7 +11,11 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { JOCA_ISOLATED_HTML_MAX_BYTES } from "@t3tools/shared/jocaHtmlIsolado";
+import {
+  JOCA_ISOLATED_HTML_CSP,
+  JOCA_ISOLATED_HTML_MAX_BYTES,
+  JOCA_ISOLATED_HTML_SANDBOX,
+} from "@t3tools/shared/jocaHtmlIsolado";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -180,6 +184,195 @@ describe("joca.previewResolve", () => {
     ),
   );
 
+  it.effect("brings the pictures, styles and letters a page uses from its own folder", () =>
+    withFolder((folder, outside) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const get = yield* assetServer;
+        const site = path.join(folder, "site");
+        yield* fs.makeDirectory(path.join(site, "img", "a b"), { recursive: true });
+        yield* fs.makeDirectory(path.join(site, "css"));
+        yield* fs.writeFileString(path.join(site, "img", "one.png"), "ONE");
+        yield* fs.writeFileString(path.join(site, "img", "a b", "two.jpg"), "TWO");
+        yield* fs.writeFileString(path.join(site, "img", "three.svg"), "<svg/>");
+        yield* fs.writeFileString(path.join(site, "css", "letra.woff2"), "FONT");
+        yield* fs.writeFileString(path.join(site, "css", "base.css"), "b{color:red}</style>");
+        yield* fs.writeFileString(
+          path.join(site, "css", "site.css"),
+          `@import "base.css" print;@font-face{font-family:L;src:url(letra.woff2)}i{background:url(../img/one.png)}`,
+        );
+        yield* fs.writeFileString(path.join(site, "contas.png"), "NOT NAMED");
+        yield* fs.writeFileString(
+          path.join(site, "index.html"),
+          `<link rel="stylesheet" href="css/site.css" media="screen"><img src='img\\one.png'>` +
+            `<img srcset="img/one.png 1x, img/a%20b/two.jpg?v=2 2x"><p style="background:url(&quot;img/three.svg&quot;)">`,
+        );
+        const uri = (mimeType: string, text: string) =>
+          `data:${mimeType};base64,${Buffer.from(text).toString("base64")}`;
+        const one = uri("image/png", "ONE");
+        const expected =
+          `<style media="screen">@media print{b{color:red}<\\/style>}` +
+          `@font-face{font-family:L;src:url("${uri("font/woff2", "FONT")}")}i{background:url("${one}")}</style>` +
+          `<img src="${one}"><img srcset="${one} 1x, ${uri("image/jpeg", "TWO")} 2x">` +
+          `<p style="background:url(&quot;${uri("image/svg+xml", "<svg/>")}&quot;)">`;
+
+        yield* fs.copy(site, path.join(outside, "site"));
+        for (const ref of [
+          { _tag: "workspace-file", path: "site/index.html" },
+          { _tag: "media-file", path: path.join(outside, "site", "index.html") },
+        ] satisfies ReadonlyArray<JocaPreviewResourceRef>) {
+          const page = yield* resolve(ref);
+          expect([page.needsFullPage, page.missingParts]).toEqual([undefined, undefined]);
+          const served = yield* get(page.relativeUrl);
+          expect(served.body).toContain(
+            expected.replaceAll("&", "&amp;").replaceAll('"', "&quot;"),
+          );
+          // The box stays as closed as before.
+          expect(served.policy).toBe(
+            `${JOCA_ISOLATED_HTML_CSP}; sandbox ${JOCA_ISOLATED_HTML_SANDBOX}`,
+          );
+          const neighbour = page.relativeUrl.replace(/[^/]+$/, "img/one.png");
+          expect((yield* get(neighbour)).status).toBe(404);
+        }
+
+        // A picture made again is a page to load again.
+        const ref = { _tag: "workspace-file", path: "site/index.html" } as const;
+        const before = (yield* resolve(ref)).revision;
+        expect((yield* resolve(ref)).revision).toBe(before);
+        yield* fs.writeFileString(path.join(site, "img", "one.png"), "ONE again");
+        expect((yield* resolve(ref)).revision).not.toBe(before);
+      }),
+    ),
+  );
+
+  it.effect("brings nothing else into the page, and still shows it", () =>
+    withFolder((folder, outside) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const get = yield* assetServer;
+        const site = path.join(folder, "site");
+        const secret = "SECRET-CONTENT";
+        for (const file of [
+          path.join(outside, "x.png"),
+          path.join(folder, "x.png"),
+          path.join(site, ".git", "x.png"),
+          path.join(site, ".x.png"),
+          path.join(site, ".env"),
+          path.join(site, "chave.pem"),
+          path.join(site, "dados.json"),
+          path.join(site, "outra.html"),
+          path.join(site, "codigo.js"),
+          path.join(site, "real", "x.png"),
+          path.join(site, "%2e%2e", "x.png"),
+          path.join(site, "a~1.png"),
+        ]) {
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+          yield* fs.writeFileString(file, secret);
+        }
+        yield* fs.writeFileString(path.join(site, "certa.png"), "GOOD");
+        yield* fs.writeFileString(path.join(site, "pesada.png"), "x".repeat(10 * 1024 * 1024 + 1));
+        yield* fs.writeFileString(path.join(site, "volta.css"), `@import "volta.css";`.repeat(50));
+        // Junctions need no Windows privilege, unlike file links.
+        yield* Effect.promise(async () => {
+          const { symlink } = await import("node:fs/promises");
+          await symlink(outside, path.join(site, "fora"), "junction");
+          await symlink(path.join(site, ".git"), path.join(site, "dentro"), "junction");
+        });
+
+        const absolute = path.join(outside, "x.png");
+        const slashed = absolute.replaceAll("\\", "/");
+        for (const address of [
+          "../x.png",
+          "..\\x.png",
+          "real/../../x.png",
+          "real\\..\\..\\x.png",
+          "%2e%2e/x.png",
+          "%2E%2E%2Fx.png",
+          "..%5Cx.png",
+          "%252e%252e/%252e%252e/x.png",
+          "real%2Fx.png",
+          "../../outside/x.png",
+          absolute,
+          slashed,
+          `/${slashed}`,
+          `file:///${slashed}`,
+          "/x.png",
+          "\\x.png",
+          "//localhost/c$/x.png",
+          "\\\\localhost\\c$\\x.png",
+          "http://localhost/x.png",
+          "https://fora.exemplo.pt/x.png",
+          "fora/x.png",
+          "fora\\x.png",
+          "dentro/x.png",
+          ".git/x.png",
+          ".x.png",
+          "a~1.png",
+          ".env",
+          "chave.pem",
+          "dados.json",
+          "outra.html",
+          "codigo.js",
+          "codigo.js?x.png",
+          "codigo.js#x.png",
+          "codigo.js%00.png",
+          "codigo.js:x.png",
+          "codigo.js::$DATA",
+          "real",
+          "pesada.png",
+          "nao-existe.png",
+          "volta.css",
+        ]) {
+          const inAttribute = address.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+          const inCss = address.replaceAll("\\", "\\\\");
+          for (const named of [
+            `<img src="${inAttribute}">`,
+            `<link rel="stylesheet" href="${inAttribute}">`,
+            `<style>@import "${inCss}";</style>`,
+            `<style>p{background:url("${inCss}")}</style>`,
+            `<style>@font-face{font-family:F;src:url("${inCss}")}</style>`,
+          ]) {
+            yield* fs.writeFileString(
+              path.join(site, "a.html"),
+              `${named}<img src="certa.png"><h1>Still here</h1>`,
+            );
+            const page = yield* resolve({ _tag: "workspace-file", path: "site/a.html" });
+            expect([named, page.needsFullPage]).toEqual([named, undefined]);
+            // A missing font only changes the letters.
+            if (!named.includes("@font-face")) {
+              expect([named, page.missingParts]).toEqual([named, true]);
+            }
+            const { status, body } = yield* get(page.relativeUrl);
+            expect(status).toBe(200);
+            expect(body).toContain("Still here");
+            expect(body).toContain(Buffer.from("GOOD").toString("base64"));
+            expect([named, body.includes(secret)]).toEqual([named, false]);
+            expect([
+              named,
+              body.includes(Buffer.from(secret).toString("base64").slice(0, 16)),
+            ]).toEqual([named, false]);
+          }
+        }
+      }),
+    ),
+  );
+
+  it.effect("gives an attached page nothing of the folder all attachments share", () =>
+    withFolder(() =>
+      Effect.gen(function* () {
+        const id = attachmentId("thread-1", "html");
+        const theirs = attachmentId("thread-2", "png");
+        yield* writeAttachment(theirs, "png", "theirs");
+        yield* writeAttachment(id, "html", `<img src="${theirs}.png">`);
+        const file = yield* resolve({ _tag: "attachment", attachmentId: id });
+        const get = yield* assetServer;
+        expect((yield* get(file.relativeUrl)).body).not.toContain("base64");
+      }),
+    ),
+  );
+
   it.effect("changes the revision with the file, and says when a page is not whole alone", () =>
     withFolder((folder) =>
       Effect.gen(function* () {
@@ -193,12 +386,17 @@ describe("joca.previewResolve", () => {
         expect((yield* resolve(ref)).revision).not.toBe(first.revision);
 
         const page = { _tag: "workspace-file", path: "a.html" } as const;
-        for (const [html, needsFullPage] of [
-          [`<link rel="stylesheet" href="s.css">`, true],
-          [`<img src='foto.png'>`, true],
-          [`<script src="https://fora.exemplo.pt/a.js"></script>`, true],
-          [`<style>body{background:url(a.png)}</style>`, true],
-          [`<script type="module">import {a} from "./a.js"</script>`, true],
+        for (const [html, lack] of [
+          [`<link rel="stylesheet" href="s.css">`, "parts"],
+          [`<img src='foto.png'>`, "parts"],
+          [`<video src="a.mp4"></video>`, "parts"],
+          [`<script src="https://fora.exemplo.pt/a.js"></script>`, "parts"],
+          [`<script type="module">import a from "https://fora.exemplo.pt/a.js"</script>`, "parts"],
+          [`<style>body{background:url(a.png)}</style>`, "parts"],
+          [`<script src="a.js"></script>`, "page"],
+          [`<iframe src="b.html"></iframe>`, "page"],
+          [`<script type="module">import {a} from "./a.js"</script>`, "page"],
+          [`<style>/* url(a.png) */ p::after{content:"url(a.png)"}</style>`, undefined],
           [`<!-- <img src="a.png"> --><a href="b.html">b</a>`, undefined],
           [`<script>document.title = '<img src="a.png">'</script>`, undefined],
           [`<img src="data:image/png;base64,${"A".repeat(9000)}">`, undefined],
@@ -208,7 +406,11 @@ describe("joca.previewResolve", () => {
           ],
         ] as const) {
           yield* fs.writeFileString(path.join(folder, "a.html"), html);
-          expect([html, (yield* resolve(page)).needsFullPage]).toEqual([html, needsFullPage]);
+          const { needsFullPage, missingParts } = yield* resolve(page);
+          expect([html, needsFullPage ? "page" : missingParts ? "parts" : undefined]).toEqual([
+            html,
+            lack,
+          ]);
         }
       }),
     ),

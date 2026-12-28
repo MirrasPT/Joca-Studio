@@ -1181,14 +1181,112 @@ const pageAnswer = async <A>(answer: Promise<A>, timeout: number) => {
   return await Promise.race([answer, expired]).finally(() => clearTimeout(timer));
 };
 
+const nextFrame = () =>
+  new Promise<void>((drawn) => {
+    const { requestAnimationFrame } = globalThis as unknown as {
+      requestAnimationFrame: (callback: () => void) => void;
+    };
+    requestAnimationFrame(() => requestAnimationFrame(() => drawn()));
+  });
+
+// Chromium counts, per document, each key down it hands to the page, whatever the page does with it.
+const countsAKey = () =>
+  (
+    globalThis as unknown as {
+      performance: { readonly eventCounts: ReadonlyMap<string, number> };
+    }
+  ).performance.eventCounts.get("keydown")! > 0;
+
+const tookAKey = async (page: Page, remaining: () => number) => {
+  const answers = page
+    .frames()
+    .map((frame) =>
+      pageAnswer(frame.evaluate(countsAKey), Math.min(remaining(), FRAME_FOCUS_PROBE_MS)).catch(
+        () => false,
+      ),
+    );
+  return (await Promise.all(answers)).includes(true);
+};
+
+// A page can go on counting no keys, such as with the focus in a plugin, so probing gives up.
+const KEY_PROBE_LIMIT_MS = 2_000;
+
+/**
+ * Chromium drops keys, without a word, until a new page has drawn. Shift does nothing, so it is
+ * pressed until a document counts it; the key that matters is then sent once and never again.
+ */
+const untilKeysArrive = async (page: Page, remaining: () => number) => {
+  if (await tookAKey(page, remaining)) return;
+  let giveUp: number | undefined;
+  do {
+    // A frame also applies autofocus, and waiting on one makes the desktop draw an off-screen tab.
+    await pageAnswer(page.evaluate(nextFrame), remaining()).catch((error: unknown) => {
+      // A page that moved on while we waited is asked again.
+      if (isServerBrowserOperationError(error)) throw error;
+    });
+    giveUp ??= Date.now() + KEY_PROBE_LIMIT_MS;
+    await page.keyboard.press("Shift");
+  } while (!(await tookAKey(page, remaining)) && Date.now() < giveUp);
+};
+
 // Chromium can redirect a key between keydown and beforeinput. On blur, block
 // that edit in the page and notify the sender without polling across processes.
+// It also records what reaches the field; no value or size of it leaves the page.
 const guardTyping = (target: FocusCandidate | null, timeout: number) => {
   // fill selects the requested subtree, but the editing host receives focus.
   let field = target;
   if (field?.isContentEditable && field.tagName !== "INPUT" && field.tagName !== "TEXTAREA") {
     while (field.parentElement?.isContentEditable) field = field.parentElement;
   }
+  const shown = field as {
+    readonly value?: string;
+    readonly textContent?: string | null;
+    readonly editContext?: unknown;
+  } | null;
+  const read = () => shown?.value ?? shown?.textContent ?? "";
+  const heard: Array<string> = [];
+  const counted = () =>
+    (
+      globalThis as unknown as {
+        performance: { readonly eventCounts: ReadonlyMap<string, number> };
+      }
+    ).performance.eventCounts.get("keydown")!;
+  let before = read();
+  let countedBefore = counted();
+  let presses = 0;
+  let pressing = false;
+  let inserted = false;
+  let claimed = false;
+  let last: Event | null = null;
+  const hear = (event: Event) => {
+    if (!event.isTrusted) return;
+    const { key, data, ctrlKey, metaKey } = event as Event & {
+      readonly key?: string;
+      readonly data?: string | null;
+      readonly ctrlKey?: boolean;
+      readonly metaKey?: boolean;
+    };
+    if (event.type === "input") inserted = true;
+    if (event.type === "keyup" || event.type === "input") {
+      pressing = false;
+      return;
+    }
+    // Known only once the page has handled it, so each event is read at the next one.
+    claimed ||= last?.defaultPrevented === true;
+    last = event;
+    if (event.type === "keydown") {
+      presses += 1;
+      pressing = !ctrlKey && !metaKey && [...(key ?? "")].length === 1;
+      if (pressing) heard.push(key!);
+      return;
+    }
+    // One press is one character, and beforeinput knows its case better than keydown.
+    if (data) {
+      if (pressing) heard.pop();
+      heard.push(...data);
+    }
+    pressing = false;
+  };
   const events = new AbortController();
   const signal = AbortSignal.any([events.signal, AbortSignal.timeout(timeout)]);
   const lost = Promise.withResolvers<void>();
@@ -1207,6 +1305,9 @@ const guardTyping = (target: FocusCandidate | null, timeout: number) => {
   // Only watch for edits once fill has focused the target. Other inputs may
   // still be in use while Playwright waits for the field to become actionable.
   const arm = () => {
+    for (const type of ["keydown", "beforeinput", "input", "keyup"]) {
+      view.addEventListener(type, hear, options);
+    }
     view.addEventListener("keydown", preventRedirect, options);
     // A keydown that removes the field drops its character without a beforeinput.
     view.addEventListener("keypress", preventRedirect, options);
@@ -1230,6 +1331,33 @@ const guardTyping = (target: FocusCandidate | null, timeout: number) => {
     stop: () => {
       events.abort();
       return blocked;
+    },
+    // What came before, such as a clear, is not part of the text. Says whether it is a password.
+    begin: () => {
+      heard.length = 0;
+      presses = 0;
+      pressing = inserted = claimed = false;
+      last = null;
+      before = read();
+      countedBefore = counted();
+      return field?.type === "password";
+    },
+    check: (text: string) => {
+      const typed = [...text].filter((char) => char !== "\r" && char !== "\n");
+      let found = 0;
+      for (const char of heard) {
+        if (char.toLowerCase() === typed[found]?.toLowerCase()) found += 1;
+      }
+      const value = read();
+      const changed = value !== before;
+      // A page may hide its events, but one more copy of the text is there to see.
+      if (value.split(text).length > before.split(text).length) return "typed";
+      // A page that keeps keys from this listener cannot be judged by what it heard.
+      if (found < typed.length) return counted() - countedBefore > presses ? "typed" : "missing";
+      // A mask, a length limit or upper case changes the text on purpose, and an editor may empty
+      // its field. Unchanged is a refusal only if the browser could write and did not.
+      const taken = changed || typed.length === 0 || inserted || shown?.editContext != null;
+      return taken || claimed || last?.defaultPrevented ? "typed" : "refused";
     },
   };
 };
@@ -1292,8 +1420,12 @@ export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
   };
   void guard.evaluate((g) => g.lost).then(interrupt, interrupt);
   let sent = 0;
+  // A password's size is not told, nor any size before the field says what it is.
+  let secret = true;
   const progress = () =>
-    `Sent ${sent} of ${input.text.length} UTF-16 code units. Check the field before retrying.`;
+    secret
+      ? "Check the field before retrying."
+      : `Sent ${sent} of ${input.text.length} UTF-16 code units. Check the field before retrying.`;
   const lostFocus = () =>
     new ServerBrowserOperationError({
       tag: "PreviewAutomationExecutionError",
@@ -1321,12 +1453,21 @@ export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
   try {
     if (input.clear && locator !== null) {
       await element.fill("", { timeout: remaining() });
-    } else if (input.clear) {
+    }
+    // Only US keys travel as key presses; the rest are inserted and are not dropped.
+    if ((input.clear && locator === null) || /[ -~]/.test(input.text)) {
+      await untilKeysArrive(page, remaining);
+    }
+    if (input.clear && locator === null) {
       await requireFocus();
       await page.keyboard.press("ControlOrMeta+A");
       await requireFocus();
       await page.keyboard.press("Delete");
     }
+    secret = await pageAnswer(
+      guard.evaluate((g) => g.begin()),
+      remaining(),
+    );
 
     // A single keyboard.type call cannot be cancelled when focus leaves the frame.
     for (const [key] of input.text.matchAll(/[\r\n]+|./gsu)) {
@@ -1343,7 +1484,23 @@ export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
     await pageAnswer(stop(), 100).catch(() => undefined);
     throw cause;
   }
-  if (await pageAnswer(stop(), remaining())) throw lostFocus();
+  const check = () =>
+    pageAnswer(
+      guard.evaluate((g, text) => g.check(text), input.text),
+      remaining(),
+    );
+  // A frame runs what is still waiting before the field is called short of characters.
+  if ((await check()) === "missing") await pageAnswer(field.evaluate(nextFrame), remaining());
+  const outcome = (await pageAnswer(stop(), remaining())) ? "lost" : await check();
+  if (outcome === "lost") throw lostFocus();
+  if (outcome === "typed") return;
+  throw new ServerBrowserOperationError({
+    tag: "PreviewAutomationExecutionError",
+    message:
+      outcome === "missing"
+        ? "The text did not all reach the field. Check the field and type it again."
+        : "The field did not take the text and is unchanged. It may be full or accept only other characters.",
+  });
 };
 
 export const hover = async (
@@ -1447,14 +1604,21 @@ export const press = async (
     const frame = await focusedChildFrame(page, remaining);
     if (frame !== null) await focusFrameChain(page, frame, remaining);
   }
-  if (Date.now() >= deadline) {
-    const reason = "The page did not say in time where the focus is, so the key was not pressed.";
-    throw new ServerBrowserOperationError({
+  const notPressed = (reason: string) =>
+    new ServerBrowserOperationError({
       tag: "PreviewAutomationTimeoutError",
       message: reason,
       detail: { reason },
     });
+  if (Date.now() >= deadline) {
+    throw notPressed(
+      "The page did not say in time where the focus is, so the key was not pressed.",
+    );
   }
+  await untilKeysArrive(page, remaining).catch((error: unknown) => {
+    if (!isServerBrowserOperationError(error)) throw error;
+    throw notPressed("The page did not draw in time, so the key was not pressed.");
+  });
   await page.keyboard.press([...(input.modifiers ?? []), input.key].join("+"));
 };
 

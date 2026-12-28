@@ -1,6 +1,7 @@
 // JOCA: ROT — a porta das rotinas, registada pelo trabalhador do JOCA. Sem registo, as tarefas
 // agendadas do T3 correm como sempre. Um módulo, e não um serviço, para não criar um ciclo de
 // camadas: o trabalhador precisa do ScheduledTaskService.
+import type { ScheduledTaskId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import type { DecisaoDaPorta, PortaDasRotinas } from "./tipos.ts";
@@ -17,6 +18,17 @@ let porta: PortaDasRotinas | undefined;
 export const definirPortaDasRotinas = (nova: PortaDasRotinas | undefined): void => {
   porta = nova;
 };
+
+type AoGravarTarefa = (id: ScheduledTaskId) => Effect.Effect<void>;
+let aoGravar: AoGravarTarefa | undefined;
+
+/** Told of every task saved, by the form or by an agent: from then on its access mode was chosen. */
+export const definirAoGravarTarefa = (novo: AoGravarTarefa | undefined): void => {
+  aoGravar = novo;
+};
+
+export const aoGravarTarefa = (id: ScheduledTaskId): Effect.Effect<void> =>
+  aoGravar?.(id) ?? Effect.void;
 
 /** For whoever pressed «Run now»: why no run started, and what to do about it. */
 export const porqueNaoCorreu = (motivo: string): string => {

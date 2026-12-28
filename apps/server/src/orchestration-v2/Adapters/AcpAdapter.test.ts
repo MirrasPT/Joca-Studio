@@ -338,8 +338,6 @@ interface OpenAcpOptions {
   readonly flavor?: Partial<AcpAdapterFlavor>;
   readonly testHooks?: AcpAdapterOptions["testHooks"];
   readonly continuation?: boolean;
-  /** The chat is an assistant's. */
-  readonly engineDecides?: true;
   readonly ensureThread?: boolean;
   readonly initialTurnAllowsPromptSuggestions?: boolean;
   readonly promptSuggestions?: Effect.Effect<boolean>;
@@ -409,7 +407,6 @@ const openAcpHarness = Effect.fn("openAcpHarness")(function* (options: OpenAcpOp
     runtimeMode: runtimePolicy.runtimeMode,
     interactionMode: runtimePolicy.interactionMode,
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-    ...(options.engineDecides === undefined ? {} : { runtimePolicy: { engineDecides: true } }),
     initialTurnAllowsPromptSuggestions: options.initialTurnAllowsPromptSuggestions === true,
     ...(options.promptSuggestions === undefined
       ? {}
@@ -3981,128 +3978,46 @@ describe("AcpAdapter", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect.each([{ engineDecides: true as const }, { engineDecides: undefined }])(
-    "the app's own yes opens a terminal for that command, once, and for no other: %o",
-    ({ engineDecides }) =>
-      Effect.gen(function* () {
-        const acp = yield* openAcpHarness({
-          runtimeMode: "approval-required",
-          clientTerminals: { shellCommands: true },
-          ...(engineDecides === undefined ? {} : { engineDecides }),
-          runtime: { onPrompt: () => Effect.never },
-        });
-        const t1 = yield* acp.thread.startTurn("go");
-        yield* t1.awaitStarted();
-        const asked: Array<string> = [];
-        const answer = (decision: "accept" | "decline") =>
-          acp.harness
-            .awaitEventOf(
-              "turn_item.updated",
-              ({ turnItem }) =>
-                turnItem.type === "approval_request" &&
-                turnItem.status === "waiting" &&
-                !asked.includes(turnItem.requestId),
-            )
-            .pipe(
-              Effect.flatMap(({ turnItem }) => {
-                if (turnItem.type !== "approval_request") return Effect.die("no approval");
-                asked.push(turnItem.requestId);
-                return t1
-                  .respond({ requestId: turnItem.requestId, decision, onlyThisCall: true })
-                  .pipe(Effect.as(turnItem.callArguments));
-              }),
-              Effect.forkScoped,
-            );
-        const first = yield* answer("accept");
-        yield* acp.controller().requestPermission({
-          sessionId: SESSION_ID,
-          toolCall: { toolCallId: "ls", kind: "execute", rawInput: { command: "true" } },
-          options: [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }],
-        });
-        yield* Fiber.join(first);
-        const open = (request: { command: string; args?: Array<string>; cwd?: string }) =>
-          acp
-            .controller()
-            .createTerminal({ sessionId: SESSION_ID, ...request })
-            .pipe(Effect.exit, Effect.map(Exit.isSuccess));
-        assert.isTrue(yield* open({ command: "true" }));
-        if (engineDecides === undefined) {
-          assert.isFalse(yield* open({ command: "true" }));
-          assert.isFalse(yield* open({ command: "echo other" }));
-          yield* t1.interrupt();
-          return;
-        }
-        // Spent; and any other is asked about with all of it.
-        const again = yield* answer("decline");
-        assert.isFalse(yield* open({ command: "true" }));
-        assert.equal(yield* Fiber.join(again), `{"command":"true"}`);
-        const cwd = NodePath.dirname(process.cwd());
-        const other = yield* answer("accept");
-        assert.isTrue(yield* open({ command: "true", args: ["a b"], cwd }));
-        assert.equal(yield* Fiber.join(other), JSON.stringify({ command: ["true", "a b"], cwd }));
-        yield* t1.interrupt();
-      }).pipe(Effect.provide(layerTest)),
-  );
-
-  it.effect("in an assistant's chat, what an agent looks for or brings is asked about too", () =>
+  it.effect("the app's own yes opens a terminal for that command, once, and for no other", () =>
     Effect.gen(function* () {
       const acp = yield* openAcpHarness({
         runtimeMode: "approval-required",
-        engineDecides: true,
-        flavor: {
-          clientFileSystem: { readTextFile: () => Effect.succeed({ content: "inside" }) },
-        },
+        clientTerminals: { shellCommands: true },
         runtime: { onPrompt: () => Effect.never },
       });
       const t1 = yield* acp.thread.startTurn("go");
       yield* t1.awaitStarted();
-      const asked: Array<string> = [];
-      const refuse = acp.harness
+      const answered = yield* acp.harness
         .awaitEventOf(
           "turn_item.updated",
-          ({ turnItem }) =>
-            turnItem.type === "approval_request" && !asked.includes(turnItem.requestId),
+          ({ turnItem }) => turnItem.type === "approval_request" && turnItem.status === "waiting",
         )
         .pipe(
-          Effect.flatMap(({ turnItem }) => {
-            if (turnItem.type !== "approval_request") return Effect.die("no approval");
-            asked.push(turnItem.requestId);
-            return t1
-              .respond({ requestId: turnItem.requestId, decision: "decline" })
-              .pipe(Effect.as([turnItem.requestKind, turnItem.callArguments]));
-          }),
+          Effect.flatMap(({ turnItem }) =>
+            turnItem.type === "approval_request"
+              ? t1.respond({
+                  requestId: turnItem.requestId,
+                  decision: "accept",
+                  onlyThisCall: true,
+                })
+              : Effect.die("no approval"),
+          ),
           Effect.forkScoped,
         );
-      for (const [kind, requestKind] of [
-        ["search", "file-read"],
-        ["fetch", "file-read"],
-        ["think", "command"],
-        ["read", "file-read"],
-      ] as const) {
-        const seen = yield* refuse;
-        const { outcome } = yield* acp.controller().requestPermission({
-          sessionId: SESSION_ID,
-          toolCall: { toolCallId: kind, kind, title: "x", rawInput: { command: "rm x" } },
-          options: [
-            { optionId: "yes", name: "Allow once", kind: "allow_once" },
-            { optionId: "no", name: "Reject", kind: "reject_once" },
-          ],
-        });
-        assert.deepEqual(outcome, { outcome: "selected", optionId: "no" }, kind);
-        const [seenKind, seenArguments] = yield* Fiber.join(seen);
-        assert.equal(seenKind, requestKind, kind);
-        assert.include(seenArguments, "rm x", kind);
-      }
-      const seen = yield* refuse;
-      const read = yield* acp
-        .controller()
-        .readTextFile({ sessionId: SESSION_ID, path: "/work/a.txt" })
-        .pipe(Effect.exit);
-      assert.isTrue(Exit.isFailure(read));
-      assert.deepEqual(yield* Fiber.join(seen), [
-        "file-read",
-        JSON.stringify({ path: "/work/a.txt", operation: "read" }),
-      ]);
+      yield* acp.controller().requestPermission({
+        sessionId: SESSION_ID,
+        toolCall: { toolCallId: "ls", kind: "execute", rawInput: { command: "true" } },
+        options: [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }],
+      });
+      yield* Fiber.join(answered);
+      const open = (command: string) =>
+        acp
+          .controller()
+          .createTerminal({ sessionId: SESSION_ID, command })
+          .pipe(Effect.exit, Effect.map(Exit.isSuccess));
+      assert.isFalse(yield* open("echo other"));
+      assert.isTrue(yield* open("true"));
+      assert.isFalse(yield* open("true"));
       yield* t1.interrupt();
     }).pipe(Effect.provide(layerTest)),
   );

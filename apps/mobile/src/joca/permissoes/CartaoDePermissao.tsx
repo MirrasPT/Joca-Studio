@@ -1,17 +1,10 @@
 import { pedidosDeRegraDoChat } from "@t3tools/client-runtime/state/joca-notificacoes";
-import {
-  permissionChoices,
-  permissionNeedsConfirm,
-  permissionRequestsForThread,
-  permissionUnreadable,
-} from "@t3tools/client-runtime/state/joca-permissoes";
-import type { EnvironmentId, JocaPermissionDecideInput, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   type BotaoDoAviso,
   botaoPedeConfirmacao,
   botoesDoCartao,
   DECISOES_DO_BOTAO,
-  notaDoChat,
   pedidoDoAviso,
   pedidoPorMostrar,
   semOPedidoInteiro,
@@ -27,22 +20,12 @@ import { cn } from "../../lib/cn";
 import { useNowAfterDeadlines } from "../../lib/clock";
 import { rotuloDoBotao } from "../avisos/botoes";
 import { decidirAviso, type Resultado, useAvisosDoJoca, usePodeDecidirAviso } from "../avisos/rpc";
-import { ChatNote } from "./NotaDoChat";
 import { useWholeRequest } from "./inteiro";
 import { ShowWhole } from "./MostrarTudo";
-import { permissionLabel } from "./rotulos";
-import { decidePermission, useAssistants, useCanDecide, usePermissions } from "./rpc";
 
 interface InChat {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-}
-
-function useAssistantRequests({ environmentId, threadId }: InChat) {
-  const all = usePermissions(environmentId).data?.requests ?? [];
-  const assistants = useAssistants(environmentId).data?.assistants ?? [];
-  const now = useNowAfterDeadlines(all.map(({ expiresAt }) => Date.parse(expiresAt)));
-  return { assistants, requests: permissionRequestsForThread(all, assistants, threadId, now) };
 }
 
 function useRuleRequests({ environmentId, threadId }: InChat) {
@@ -56,72 +39,10 @@ function useRuleRequests({ environmentId, threadId }: InChat) {
 }
 
 /** Whether this chat waits for the person's yes. */
-export function useChatAsks(props: InChat): boolean {
-  const { requests } = useAssistantRequests(props);
-  return useRuleRequests(props).length > 0 || requests.length > 0;
-}
+export const useChatAsks = (props: InChat): boolean => useRuleRequests(props).length > 0;
 
-/** Sits above the composer. Draws nothing until this chat waits for the person's yes. */
+/** Sits above the composer. Draws nothing until this chat wants to use the vault. */
 export function JocaPermissionCard(props: InChat) {
-  return (
-    <>
-      <AssistantCard {...props} />
-      <RuleCard {...props} />
-    </>
-  );
-}
-
-/** What an assistant asks for. */
-function AssistantCard(props: InChat) {
-  const gt = useGT();
-  const messages = useMessages();
-  const canDecide = useCanDecide(props.environmentId);
-  const { assistants, requests } = useAssistantRequests(props);
-  const [request] = requests;
-  const reading = useWholeRequest(props.environmentId, {
-    requestId: request?.id ?? null,
-    text: request?.description ?? "",
-    hidden: request?.hidden,
-  });
-  if (request === undefined) return null;
-  const label = permissionLabel(request.capability, request.target, messages);
-  const action = label.charAt(0).toLowerCase() + label.slice(1);
-  const name = assistants.find(({ id }) => id === request.assistantId)?.name ?? gt`The assistant`;
-  const choices = {
-    once: gt`Just this once`,
-    chat: gt`Always allow in this chat`,
-    always: gt`From now on`,
-    decline: gt`No`,
-  } satisfies Record<JocaPermissionDecideInput["decision"], string>;
-  const decisions = permissionChoices(request, reading.shown);
-  return (
-    <RequestCard
-      key={request.id}
-      note={notaDoChat(request, decisions)}
-      title={gt`${{ name }} wants to ${{ action }}`}
-      reading={reading}
-      unreadable={permissionUnreadable(request)}
-      choices={decisions.map((decision) => ({
-        id: decision,
-        label: choices[decision],
-        tone: decision === "once" ? "primary" : decision !== "decline" ? "secondary" : "text",
-        confirm: permissionNeedsConfirm(request, decision),
-      }))}
-      canDecide={canDecide}
-      waiting={requests.length - 1}
-      onDecide={(decision) =>
-        decidePermission(props.environmentId, {
-          requestId: request.id,
-          decision,
-          ...reading.proof,
-        })
-      }
-    />
-  );
-}
-
-/** What the rules stopped in this chat, such as a push to the main branch: the bell's own request. */
-function RuleCard(props: InChat) {
   const messages = useMessages();
   const canDecide = usePodeDecidirAviso(props.environmentId);
   const notices = useRuleRequests(props);
@@ -132,28 +53,21 @@ function RuleCard(props: InChat) {
     hidden: notice?.hidden,
   });
   if (notice === undefined) return null;
-  const botoes = botoesDoCartao(notice, reading.shown);
   return (
     <RequestCard
       key={pedidoDoAviso(notice)}
-      note={notaDoChat(notice, botoes)}
       title={notice.title}
       reading={reading}
       unreadable={semOPedidoInteiro(notice)}
-      choices={botoes.map((botao) => ({
+      choices={botoesDoCartao(notice, reading.shown).map((botao) => ({
         id: botao,
         label: rotuloDoBotao(botao, messages),
-        tone:
-          botao === "chat"
-            ? "secondary"
-            : DECISOES_DO_BOTAO[botao].decision === "approve"
-              ? "primary"
-              : "text",
+        tone: DECISOES_DO_BOTAO[botao].decision === "approve" ? "primary" : "text",
         confirm: botaoPedeConfirmacao(botao, notice),
       }))}
       canDecide={canDecide}
       waiting={notices.length - 1}
-      onDecide={(botao: BotaoDoAviso, confirmed) =>
+      onDecide={(botao, confirmed) =>
         decidirAviso(props.environmentId, {
           id: notice.id,
           seen: pedidoDoAviso(notice),
@@ -166,33 +80,32 @@ function RuleCard(props: InChat) {
   );
 }
 
-interface Choice<Id> {
-  readonly id: Id;
+interface Choice {
+  readonly id: BotaoDoAviso;
   readonly label: string;
-  readonly tone: "primary" | "secondary" | "text";
+  readonly tone: "primary" | "text";
   /** Asked again before it is sent. */
   readonly confirm: boolean;
 }
 
-function RequestCard<Id extends string>(props: {
+function RequestCard(props: {
   readonly title: string;
   readonly reading: ReturnType<typeof useWholeRequest>;
   /** Nobody can be shown all of it, so `choices` has no yes. */
   readonly unreadable: boolean;
-  readonly note: ReturnType<typeof notaDoChat>;
-  readonly choices: ReadonlyArray<Choice<Id>>;
+  readonly choices: ReadonlyArray<Choice>;
   readonly canDecide: boolean;
   readonly waiting: number;
-  readonly onDecide: (id: Id, confirmed: boolean) => Promise<Resultado<unknown>>;
+  readonly onDecide: (id: BotaoDoAviso, confirmed: boolean) => Promise<Resultado<unknown>>;
 }) {
   const gt = useGT();
   const { canDecide, title, reading } = props;
   const [busy, setBusy] = useState(false);
   // The card is keyed by request, so a confirmation never carries over to another one.
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<Choice<Id> | null>(null);
+  const [confirming, setConfirming] = useState<Choice | null>(null);
 
-  const decide = async (id: Id, confirmed: boolean) => {
+  const decide = async (id: BotaoDoAviso, confirmed: boolean) => {
     setBusy(true);
     setError(null);
     const result = await props.onDecide(id, confirmed);
@@ -217,7 +130,6 @@ function RequestCard<Id extends string>(props: {
         </Text>
       ) : null}
       <ShowWhole reading={reading} disabled={busy || !canDecide} />
-      <ChatNote note={props.note} />
       {error === null ? null : (
         <Text className="text-sm text-danger-foreground" accessibilityRole="alert">
           {error}

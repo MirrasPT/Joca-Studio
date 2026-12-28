@@ -4,6 +4,7 @@ import {
   JocaRoutineError,
   ScheduledTaskId as ScheduledTaskIdSchema,
   type ScheduledTaskId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,12 +21,23 @@ export const Semeadas = Schema.Struct({
   versao: Schema.Literal(1),
   // JOCA: TAREFAS — names, so one this version does not have is kept.
   semeadas: Schema.Array(Schema.String),
-  /** The routines saved with full access before the person could see it went back to asking. */
+  /** The routines left in another assistant's folder went to their own. */
   modosRevistos: Schema.optional(Schema.Boolean),
   // JOCA: TAREFAS — why the task service seed did not finish, as the person was already told.
   sementeAvisada: Schema.optional(Schema.String),
 });
 export type Semeadas = typeof Semeadas.Type;
+
+/**
+ * What is still to go from asking for approval to full access; nothing left once it is empty. In a
+ * file of its own: 1.1.3 rewrites `semeadas.json` without the fields it does not know.
+ */
+export const PorSubir = Schema.Struct({
+  versao: Schema.Literal(1),
+  chats: Schema.Array(ThreadId),
+  tarefas: Schema.Array(ScheduledTaskIdSchema),
+});
+export type PorSubir = typeof PorSubir.Type;
 
 export const Voto = Schema.Struct({
   categoria: Schema.String,
@@ -263,6 +275,26 @@ export const gravarSemeadas = (semeadas: Semeadas) =>
   pastaDoJoca("rotinas", "semeadas.json").pipe(
     Effect.flatMap((caminho) => gravarJson(caminho, Semeadas, semeadas)),
   );
+
+const caminhoDoPorSubir = pastaDoJoca("acesso-total.json");
+
+/** None: nothing on this machine went to full access yet. */
+export const lerPorSubir = caminhoDoPorSubir.pipe(
+  Effect.flatMap((caminho) => lerJson(caminho, PorSubir)),
+);
+
+export const gravarPorSubir = (porSubir: PorSubir) =>
+  caminhoDoPorSubir.pipe(Effect.flatMap((caminho) => gravarJson(caminho, PorSubir, porSubir)));
+
+/** Done, or decided by the person: the app does not change this one's mode again. */
+export const jaNaoSobe = Effect.fn("JocaRotinas.jaNaoSobe")(function* (id: string) {
+  const antes = Option.getOrNull(yield* lerPorSubir);
+  if (antes === null) return;
+  const chats = antes.chats.filter((outro) => outro !== id);
+  const tarefas = antes.tarefas.filter((outra) => outra !== id);
+  if (chats.length === antes.chats.length && tarefas.length === antes.tarefas.length) return;
+  yield* gravarPorSubir({ ...antes, chats, tarefas });
+}, cadeadoDasRotinas.withPermits(1));
 
 export const lerPreferencias = pastaDoJoca("rotinas", "preferencias.json").pipe(
   Effect.flatMap((caminho) => lerJson(caminho, Preferencias)),

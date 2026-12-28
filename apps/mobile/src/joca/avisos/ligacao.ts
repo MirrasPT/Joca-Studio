@@ -35,8 +35,7 @@ export function lerLigacao(params: unknown): LigacaoDeAviso | null {
     decisao:
       typeof decisao !== "string"
         ? null
-        : // Always in a chat is only given on the card, which says what it covers.
-          eBotaoDoAviso(decisao) && decisao !== "chat"
+        : eBotaoDoAviso(decisao)
           ? decisao
           : (ANTIGAS.get(decisao) ?? null),
     codigo: typeof codigo === "string" && codigo !== "" ? codigo : null,

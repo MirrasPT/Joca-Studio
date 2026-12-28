@@ -203,13 +203,23 @@ function PreviewContent(props: {
         </T>
       </p>
     ) : (
-      <IsolatedPage
-        key={src}
-        src={src}
-        title={name}
-        // An attached page came from anywhere, so its links stay closed.
-        threadRef={resourceRef._tag === "attachment" ? null : threadRef}
-      />
+      <>
+        <IsolatedPage
+          key={src}
+          src={src}
+          title={name}
+          // An attached page came from anywhere, so its links stay closed.
+          threadRef={resourceRef._tag === "attachment" ? null : threadRef}
+        />
+        {shown.file.missingParts ? (
+          <p className="shrink-0 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+            <T>
+              Something is missing from this page: a file it uses was not found or cannot be shown
+              here.
+            </T>
+          </p>
+        ) : null}
+      </>
     );
   }
   return <FileSurfaceFailure message={gt`This type of file has no preview.`} />;

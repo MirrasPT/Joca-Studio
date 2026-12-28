@@ -314,6 +314,124 @@ describe("server browser element refs", () => {
     expect(await page.locator("#sent").inputValue()).toBe("");
   });
 
+  // Chromium drops key presses, unanswered, until a new page draws; inserted characters get through.
+  const dropKeys = (drops: (key: string, call: number) => boolean) => {
+    const keyboard = page.keyboard;
+    const type = keyboard.type.bind(keyboard);
+    const press = keyboard.press.bind(keyboard);
+    let calls = 0;
+    keyboard.type = async (key) => {
+      if (!/^[ -~]$/.test(key) || !drops(key, calls++)) await type(key);
+    };
+    keyboard.press = async (key) => {
+      if (!drops(key, calls++)) await press(key);
+    };
+  };
+
+  it("types the whole text into a page that takes no keys at first", async () => {
+    await page.setContent("<input id=a><input id=b><input id=c value=old autofocus>");
+    dropKeys((_, call) => call < 3);
+    await ServerBrowserPage.type(page, { locator: "#a", text: "Teste ação" });
+    expect(await page.locator("#a").inputValue()).toBe("Teste ação");
+    // Only a new page drops keys, so each case starts in one.
+    const reload = async () => {
+      await page.goto("data:text/html,<input id=b><input id=c value=old>");
+    };
+    await reload();
+    dropKeys((_, call) => call < 3);
+    await ServerBrowserPage.type(page, { locator: "#b", text: "Primeira ação" });
+    expect(await page.locator("#b").inputValue()).toBe("Primeira ação");
+    await reload();
+    await page.locator("#c").focus();
+    dropKeys((_, call) => call < 3);
+    await ServerBrowserPage.type(page, { text: "new", clear: true });
+    expect(await page.locator("#c").inputValue()).toBe("new");
+  });
+
+  it("fails when characters never reach the field or it takes none", async () => {
+    await page.setContent("<input id=a><input id=full maxlength=3 value=abc>");
+    await expect(ServerBrowserPage.type(page, { locator: "#full", text: "d" })).rejects.toThrow(
+      "did not take the text",
+    );
+    dropKeys((key) => key === "s");
+    await expect(
+      ServerBrowserPage.type(page, { locator: "#a", text: "Teste ação" }),
+    ).rejects.toThrow("did not all reach the field");
+    // Text the field already held does not stand in for what was lost.
+    await page.setContent("<input value=banana>");
+    dropKeys((key) => key === "n");
+    await expect(ServerBrowserPage.type(page, { locator: "input", text: "an" })).rejects.toThrow(
+      "did not all reach the field",
+    );
+  });
+
+  const logKeys = (swallow: boolean) =>
+    `<form onsubmit="event.preventDefault();sent.textContent+='sent '"><input autofocus></form><output id=log></output><output id=sent></output>
+     <script>addEventListener('keydown',e=>{if(!['Shift','Control','Meta'].includes(e.key))log.textContent+=(e.ctrlKey||e.metaKey?'mod+':'')+e.key.toLowerCase()+' ';${swallow ? "e.stopImmediatePropagation();e.preventDefault()" : ""}},true)</script>`;
+
+  it("presses each key once in a new page that takes no keys at first", async () => {
+    await page.setContent(logKeys(false));
+    dropKeys((_, call) => call < 3);
+    await ServerBrowserPage.press(page, { key: "Enter" });
+    expect(await page.locator("#log").textContent()).toBe("enter ");
+    expect(await page.locator("#sent").textContent()).toBe("sent ");
+    const second = await context.newPage();
+    await second.setContent(logKeys(false));
+    const keyboard = second.keyboard;
+    const press = keyboard.press.bind(keyboard);
+    let calls = 0;
+    keyboard.press = async (key) => {
+      if (calls++ >= 3) await press(key);
+    };
+    await ServerBrowserPage.press(second, { key: "a", modifiers: ["Control"] });
+    expect(await second.locator("#log").textContent()).toBe("mod+a ");
+  });
+
+  it("never repeats a key that a page keeps to itself", async () => {
+    await page.setContent(logKeys(true));
+    await ServerBrowserPage.type(page, { locator: "input", text: "ab", timeoutMs: 3_000 });
+    await ServerBrowserPage.type(page, { text: "c", clear: true, timeoutMs: 3_000 });
+    await ServerBrowserPage.press(page, { key: "Enter" });
+    expect(await page.locator("#log").textContent()).toBe("a b mod+a delete c enter ");
+  });
+
+  it("accepts fields that change the text on purpose", async () => {
+    await page.setContent(
+      `<input id=upper oninput="this.value=this.value.toUpperCase()"><input id=limit maxlength=4><textarea id=eats oninput="this.value=''"></textarea><input id=mask><div id=rich contenteditable></div>
+       <script>mask.onkeydown=e=>{if(e.key.length===1){e.preventDefault();if(/\\d/.test(e.key))mask.value+=mask.value.length===3?" "+e.key:e.key}}</script>`,
+    );
+    const typed = async (locator: string, text: string) => {
+      await ServerBrowserPage.type(page, { locator, text });
+      return page
+        .locator(locator)
+        .evaluate(
+          (field) =>
+            (field as unknown as { value?: string }).value ?? (field.textContent as string),
+        );
+    };
+    expect(await typed("#upper", "Primeira ação")).toBe("PRIMEIRA AÇÃO");
+    expect(await typed("#limit", "Teste ação")).toBe("Test");
+    expect(await typed("#eats", "Teste ação")).toBe("");
+    expect(await typed("#mask", "912-345")).toBe("912 345");
+    expect(await typed("#rich", "Teste ação")).toBe("Teste ação");
+  });
+
+  it("tells nothing about a password when it fails", async () => {
+    await page.setContent("<input type=password>");
+    dropKeys((key) => key === "g");
+    const failure = await ServerBrowserPage.type(page, {
+      locator: "input",
+      text: "segredo-ação",
+    }).catch((error: unknown) => (error as Error).message);
+    expect(failure).toBe(
+      "The text did not all reach the field. Check the field and type it again.",
+    );
+    await page.setContent(`<input type=password oninput="this.blur()">`);
+    await expect(
+      ServerBrowserPage.type(page, { locator: "input", text: "segredo" }),
+    ).rejects.toThrow(/^The target lost focus\. Check the field before retrying\.$/);
+  });
+
   it("clears just the targeted paragraph while the editor holds focus", async () => {
     await page.setContent("<div contenteditable><p id=p>old</p><p>keep</p><input value=old></div>");
     await ServerBrowserPage.type(page, { locator: "#p", clear: true, text: "new" });

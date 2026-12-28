@@ -88,7 +88,7 @@ const latestAliveMark = (previous: AliveMark, next: AliveMark): AliveMark => ({
   monotonicMs: Math.max(previous.monotonicMs, next.monotonicMs),
 });
 
-export const getHttpMcpEndpointHost = (address: NetAddress.IpAddress): string =>
+const getHttpMcpEndpointHost = (address: NetAddress.IpAddress): string =>
   NetAddress.isUnspecified(address)
     ? "127.0.0.1"
     : NetAddress.formatUrlHostString(NetAddress.formatIp(address));

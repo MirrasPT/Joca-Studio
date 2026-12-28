@@ -7,7 +7,6 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
-import { perguntaPassaEmYolo } from "../joca/permissoes/regrasRegisto.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 
 /**
@@ -103,15 +102,6 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
   readonly message: string;
   readonly pushHooks?: ProviderApprovalPushHooks;
 }): Effect.fn.Return<Approval> {
-  const chat = Option.getOrUndefined(
-    yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
-  )?.thread;
-  const doYolo =
-    chat === undefined ? "pergunta" : yield* perguntaPassaEmYolo(chat.threadId, input.message);
-  if (doYolo === "nao") return "declined";
-  if (doYolo === "sim") {
-    return "accepted";
-  }
   const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
   const elicitation = context?.clientCapabilities.elicitation;
   // The request is a form. A client that names no mode takes forms; one naming only URLs does not.

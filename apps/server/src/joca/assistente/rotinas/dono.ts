@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 
 import type { ScheduledTaskService } from "../../../scheduledTasks/ScheduledTaskService.ts";
 
-/** Whose routine it is: where its news goes, and the folder where it may only read. */
+/** Whose routine it is: where its news goes, and the folder it works in. */
 export interface Dono {
   /** Null: from before assistants. */
   readonly assistantId: AssistantId | null;

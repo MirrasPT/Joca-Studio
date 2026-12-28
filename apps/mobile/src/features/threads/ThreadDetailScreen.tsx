@@ -269,6 +269,8 @@ import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { JocaPendingAudios } from "../../joca/audio/AudiosPendentes";
 import { EsperaDoCofre } from "../../joca/cofre/EsperaDoCofre";
+import { FaixaDoComputador } from "../../joca/virtual/FaixaDoComputador";
+import { DeslizarEntreBots } from "../../joca/bots/TrocaDeBots";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -1928,32 +1930,36 @@ function ThreadDetailBody(
                 : "absolute inset-0 bg-screen"
             }
           />
-          <RenderErrorBoundary
-            key={selectedThreadKey}
-            resetKeys={[props.threadCwd]}
-            renderFallback={(fallback) => (
-              <RenderFailureView
-                {...fallback}
-                title={gt`The conversation couldn't be displayed`}
-                bottomInset={estimatedOverlayHeight}
-              />
-            )}
+          <DeslizarEntreBots
+            chat={{ environmentId: props.environmentId, threadId: props.selectedThread.id }}
           >
-            <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
-              <ColumnWidth width={columnWidth}>
-                <McpServerIconsProvider environmentId={props.environmentId}>
-                  {props.selectedThreadFeed !== undefined ? (
-                    <ThreadFeed {...feedProps} feed={props.selectedThreadFeed} />
-                  ) : (
-                    <ThreadTimelineFeed
-                      {...feedProps}
-                      pendingCreationMessage={props.pendingCreationMessage ?? null}
-                    />
-                  )}
-                </McpServerIconsProvider>
-              </ColumnWidth>
-            </WorkspaceMutationIdProvider>
-          </RenderErrorBoundary>
+            <RenderErrorBoundary
+              key={selectedThreadKey}
+              resetKeys={[props.threadCwd]}
+              renderFallback={(fallback) => (
+                <RenderFailureView
+                  {...fallback}
+                  title={gt`The conversation couldn't be displayed`}
+                  bottomInset={estimatedOverlayHeight}
+                />
+              )}
+            >
+              <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
+                <ColumnWidth width={columnWidth}>
+                  <McpServerIconsProvider environmentId={props.environmentId}>
+                    {props.selectedThreadFeed !== undefined ? (
+                      <ThreadFeed {...feedProps} feed={props.selectedThreadFeed} />
+                    ) : (
+                      <ThreadTimelineFeed
+                        {...feedProps}
+                        pendingCreationMessage={props.pendingCreationMessage ?? null}
+                      />
+                    )}
+                  </McpServerIconsProvider>
+                </ColumnWidth>
+              </WorkspaceMutationIdProvider>
+            </RenderErrorBoundary>
+          </DeslizarEntreBots>
         </View>
       ) : (
         <View className="flex-1" />
@@ -2275,6 +2281,11 @@ function ThreadDetailBody(
                   maxWidth={contentMaxWidth}
                 />
                 <JocaPendingAudios
+                  environmentId={props.environmentId}
+                  threadId={props.selectedThread.id}
+                  maxWidth={contentMaxWidth}
+                />
+                <FaixaDoComputador
                   environmentId={props.environmentId}
                   threadId={props.selectedThread.id}
                   maxWidth={contentMaxWidth}

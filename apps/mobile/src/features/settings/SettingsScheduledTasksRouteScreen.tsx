@@ -44,7 +44,6 @@ import {
   cannotInheritWebhookSettings,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
-import { serveParaAssistentes } from "@t3tools/shared/jocaFornecedores";
 import {
   SCHEDULED_TASK_TEMPLATES,
   type ScheduledTaskTemplate,
@@ -60,9 +59,7 @@ import {
   changedElsewhere,
   giveToAssistant,
   groupRoutines,
-  ROUTINE_ASKS_FIRST,
   routineDelivery,
-  routinePermission,
   turnedOffWithItsProject,
   zoneToOffer,
 } from "@t3tools/client-runtime/state/joca-rotinas";
@@ -836,16 +833,6 @@ function TaskForm({
     (draft.task === null ? assistentes[0] : undefined);
   const delivery = routineDelivery(draft.delivery, draft.schedule.mode);
   const alarm = kind === "alarm";
-  const { snapshot: routines } = useRotinas(environmentId, tasks.data?.tasks);
-  const check = routines?.routines.find((item) => item.id === draft.task?.id)?.config?.check.kind;
-  const permissionChoice = routinePermission({
-    saved: draft.task,
-    assistantId: assistant?.id,
-    delivery,
-    projectId: (draft.task === null ? assistant?.projectId : null) ?? draft.projectId,
-    hasCheck: check !== undefined && check !== "always",
-    assistants: assistentes,
-  });
   const [failed, setFailed] = useState(false);
   // Pinned first. The chosen project stays listed after it is archived.
   const projects = useProjects()
@@ -878,27 +865,10 @@ function TaskForm({
   const config = useEnvironmentServerConfig(environmentId);
   const destinationLabel = useScheduledTaskDestinationLabel(environmentId, draft.threadId);
   const boundThread = useScheduledTaskThread(environmentId, draft.threadId);
-  // The app's own choice may be one an assistant cannot use; one the person chose is left to them.
-  const doRascunho = config?.providers.find(
-    (provider) => provider.instanceId === draft.modelSelection?.instanceId,
-  );
-  const modelSelection =
-    assistant === undefined ||
-    draft.modelSelectionIsExplicit ||
-    !config ||
-    (doRascunho !== undefined && serveParaAssistentes(doRascunho.driver))
-      ? draft.modelSelection
-      : scheduledTaskDefaultModel(
-          {
-            ...config,
-            providers: config.providers.filter(({ driver }) => serveParaAssistentes(driver)),
-          },
-          null,
-        );
   // Bound runs use the thread's current model, so the locked row shows that one.
   const shownSelection =
     draft.threadId === null || assistant !== undefined
-      ? modelSelection
+      ? draft.modelSelection
       : (boundThread?.modelSelection ?? null);
   const modelOptions = buildModelOptions(config, null, undefined, draft.projectId);
   // Existing webhook tasks keep the option so they can still switch to a timer.
@@ -1016,17 +986,12 @@ function TaskForm({
       );
       return;
     }
-    // Nobody watches a bot work, so full access is only ever one chosen on this screen.
-    const runtimeMode =
-      assistant !== undefined && (delivery !== "bot" || permissionChoice !== "chosen")
-        ? "approval-required"
-        : draft.runtimeMode;
     const projectId = (draft.task === null ? assistant?.projectId : null) ?? draft.projectId;
     if (
       !title ||
       !draft.prompt.trim() ||
       !projectId ||
-      !modelSelection ||
+      !draft.modelSelection ||
       !schedule ||
       (draft.workspace === "existing_worktree" && !draft.checkoutPath.trim())
     ) {
@@ -1045,7 +1010,7 @@ function TaskForm({
       title,
       prompt: draft.prompt.trim(),
       projectId,
-      modelSelection: withImplicitFastModeSelection(modelSelection, config?.providers ?? []),
+      modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
       schedule,
       enabled: draft.enabled,
       threadId: draft.threadId,
@@ -1063,7 +1028,8 @@ function TaskForm({
                 startFromOrigin: draft.startFromOrigin,
               },
       // A mode above the administrator's ceiling is refused.
-      runtimeMode: clampManagedRuntimeMode(config?.managedPolicy, runtimeMode) ?? runtimeMode,
+      runtimeMode:
+        clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: draft.task?.creationSource ?? "mobile",
@@ -1284,47 +1250,27 @@ function TaskForm({
         )}
 
         {assistant !== undefined && delivery === "bot" ? (
-          <SettingsSection
-            footer={
-              permissionChoice === "new"
-                ? gt`It starts by asking before it changes anything. Once saved, you can change this here.`
-                : undefined
-            }
-          >
-            {permissionChoice === "fixed" ? (
-              <View className="gap-1 px-4 py-3">
-                <Text textRole="body" className="text-foreground">
-                  {gt`What it can do alone`}
-                </Text>
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {jocaTexto_t(ROUTINE_ASKS_FIRST)}
-                </Text>
-              </View>
-            ) : (
-              <SelectRow
-                label={gt`What it can do alone`}
-                value={m(
-                  RUNTIME_MODE_CHOICES.find(
-                    (choice) =>
-                      choice.mode ===
-                      (permissionChoice === "new" ? "approval-required" : draft.runtimeMode),
-                  )?.label ?? draft.runtimeMode,
-                )}
-                actions={
-                  permissionChoice === "new" || saving
-                    ? []
-                    : RUNTIME_MODE_CHOICES.map((choice) => ({
-                        id: choice.mode,
-                        title: m(choice.label),
-                        state: choice.mode === draft.runtimeMode ? "on" : undefined,
-                      }))
-                }
-                onSelect={(id) => {
-                  const choice = RUNTIME_MODE_CHOICES.find((item) => item.mode === id);
-                  if (choice) setDraft((current) => ({ ...current, runtimeMode: choice.mode }));
-                }}
-              />
-            )}
+          <SettingsSection>
+            <SelectRow
+              label={gt`What it can do alone`}
+              value={m(
+                RUNTIME_MODE_CHOICES.find((choice) => choice.mode === draft.runtimeMode)?.label ??
+                  draft.runtimeMode,
+              )}
+              actions={
+                saving
+                  ? []
+                  : RUNTIME_MODE_CHOICES.map((choice) => ({
+                      id: choice.mode,
+                      title: m(choice.label),
+                      state: choice.mode === draft.runtimeMode ? "on" : undefined,
+                    }))
+              }
+              onSelect={(id) => {
+                const choice = RUNTIME_MODE_CHOICES.find((item) => item.mode === id);
+                if (choice) setDraft((current) => ({ ...current, runtimeMode: choice.mode }));
+              }}
+            />
           </SettingsSection>
         ) : null}
 

@@ -1,6 +1,6 @@
 /**
  * What each request was about, kept on disk: the same request made again, even after a restart, sends
- * the same commits or nothing. What this app sent of each branch, and what the owner agreed to once.
+ * the same commits or nothing. And what this app sent of each branch.
  */
 import { JocaGithubError } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -30,11 +30,10 @@ const Request = Schema.Struct({
 const Sent = Schema.Struct({
   key: Schema.String,
   version: Schema.String,
-  /** The branch was not there before this app sent it. */
+  /** Only 1.1.3 reads it, and it does not open the file without it. */
   created: Schema.Boolean,
   at: Schema.Number,
 });
-const Agreed = Schema.Struct({ key: Schema.String, at: Schema.Number });
 
 const unavailable = (name: string) => () =>
   new JocaGithubError({
@@ -49,7 +48,7 @@ const makeFile = Effect.fnUntraced(function* <
   keeps: {
     readonly most: number;
     readonly forMs: number;
-    /** Losing it only means asking more, so a damaged one is put aside and another begun. */
+    /** Losing it costs little, so a damaged one is put aside and another begun. */
     readonly replaceable?: boolean;
   },
 ) {
@@ -113,16 +112,12 @@ export const makePedidos = Effect.gen(function* () {
     most: 200,
     forMs: 7 * DAY_MS,
   });
-  const replaceable = { most: 2000, forMs: 365 * DAY_MS, replaceable: true };
-  const sent = yield* makeFile("joca-github-sent.json", Sent, replaceable);
-  // A yes about a remote that could not be read is not for ever: the remote may be fixed.
-  const agreed = yield* makeFile("joca-github-agreed.json", Agreed, {
-    ...replaceable,
-    forMs: 30 * DAY_MS,
+  const sent = yield* makeFile("joca-github-sent.json", Sent, {
+    most: 2000,
+    forMs: 365 * DAY_MS,
+    replaceable: true,
   });
   const branchKey = (repository: string, branch: string) => hash(`${repository}\n${branch}`);
-  const chatKey = (threadId: string, repository: string, branch: string) =>
-    hash(`${threadId}\n${repository}\n${branch}`);
 
   return {
     /** The record of one request, by everything that makes it that one. */
@@ -137,30 +132,16 @@ export const makePedidos = Effect.gen(function* () {
     /** What this app last sent of a branch; null when it sent nothing, or its record is unreadable. */
     lastSent: (repository: string, branch: string) =>
       sent.find(branchKey(repository, branch)).pipe(Effect.orElseSucceed(() => null)),
-    /** Never fails: by now it was sent, and all a lost record costs is one more question. */
+    /** Never fails: by now it was sent, and all a lost record costs is a branch shown as not sent. */
     keepSent: Effect.fn("JocaGithub.keepSent")(
-      function* (repository: string, branch: string, version: string, created: boolean) {
+      function* (repository: string, branch: string, version: string) {
         const key = branchKey(repository, branch);
         yield* sent.keep(key, (at, before) => ({
           key,
           version,
-          created: created || before?.created === true,
+          created: before?.created === true,
           at,
         }));
-      },
-      Effect.catch((error) => Effect.logWarning(error.detail)),
-    ),
-    /** Whether the owner already said yes, in this chat, to sending to a branch without its pull requests read. */
-    agreedUnread: (threadId: string, repository: string, branch: string) =>
-      agreed.find(chatKey(threadId, repository, branch)).pipe(
-        Effect.map((entry) => entry !== null),
-        Effect.orElseSucceed(() => false),
-      ),
-    /** Never fails: a lost yes is only asked for again. */
-    keepAgreedUnread: Effect.fn("JocaGithub.keepAgreedUnread")(
-      function* (threadId: string, repository: string, branch: string) {
-        const key = chatKey(threadId, repository, branch);
-        yield* agreed.keep(key, (at) => ({ key, at }));
       },
       Effect.catch((error) => Effect.logWarning(error.detail)),
     ),

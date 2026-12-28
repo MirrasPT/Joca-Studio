@@ -114,6 +114,7 @@ joca/gasto/definicoes.tsx <SettingsRow> planTitle(summary.plan, gt)
 joca/inicio/Imagens.tsx <span> bot.nome
 joca/inicio/Imagens.tsx <span> item.name
 joca/inicio/PassosDeLigar.tsx <SettingsRow> exemplo.name
+joca/panel/EstadoVazio.tsx <p> props.texto
 joca/permissoes/CartaoDePermissao.tsx <p> title
 joca/permissoes/CartaoDePermissao.tsx <section> title
 joca/rotinas/VerificacaoDaTarefa.tsx <div> texto(gt`Address`, "url", { placeholder: "https://", type: "url" })

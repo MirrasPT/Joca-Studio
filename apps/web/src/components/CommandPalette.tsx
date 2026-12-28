@@ -291,6 +291,8 @@ import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { abrirDefinicoesDoAssistente } from "~/joca/assistentes/abrir";
+import { verTodosOsBots } from "~/joca/bots/painel";
+import { useTemAssistente } from "~/joca/virtual/computadorDoChat";
 import { ePastaDeAssistente, foraDosAssistentes } from "~/joca/sidebar/foraDosChats";
 // JOCA: D-PAINEL
 import { jocaIssuesHidden, jocaPullRequestsHidden } from "~/joca/esconder";
@@ -660,6 +662,9 @@ function OpenCommandPaletteDialog(props: {
     : null;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const activeThreadHasSubagents = useThreadHasSubagents(
+    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+  );
+  const activeThreadHasAssistant = useTemAssistente(
     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
   );
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
@@ -2232,6 +2237,32 @@ function OpenCommandPaletteDialog(props: {
   }
 
   // Last: rarely needed, and the list is virtualized, so what comes first is what is seen.
+  if (activeThread != null) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-bots",
+      searchTerms: ["bots", "agents", "panel", "waiting"],
+      title: gt`Show bots`,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "bots");
+        verTodosOsBots(threadRef);
+      },
+    });
+    if (activeThreadHasAssistant) {
+      actionItems.push({
+        kind: "action",
+        value: "action:open-thread-computer",
+        searchTerms: ["computer", "screen", "mouse", "keyboard", "assistant", "panel"],
+        title: gt`Show the assistant's computer`,
+        icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          useRightPanelStore.getState().open(threadRef, "computer");
+        },
+      });
+    }
+  }
   actionItems.push(
     {
       kind: "action",

@@ -123,6 +123,8 @@ export const texts: JocaTexts = {
       "Chegaste ao limite de utilização do Claude. Envia a mensagem outra vez quando o limite for reposto.",
     "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.":
       "O agente precisa que inicies sessão. Inicia-a nas definições dele, ou no programa dele, e tenta outra vez.",
+    "Everything is stopped, so this chat did not start. Press Resume in Settings → Assistants, then send the message again.":
+      "Está tudo travado, por isso este chat não arrancou. Carrega em Retomar em Definições → Assistentes e envia a mensagem outra vez.",
     "Provider turn failed.": "A resposta do agente falhou.",
     "Run preparation failed.": "Não foi possível preparar a resposta.",
     "Joca Studio could not start this turn. Send the message again; if it keeps failing, check the server logs.":

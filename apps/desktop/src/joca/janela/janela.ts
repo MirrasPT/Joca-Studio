@@ -96,7 +96,15 @@ export const startJanela = Effect.gen(function* () {
       if (Option.isSome(main)) main.value.webContents.send(channels.state, estado);
     });
   const publicar = (estado: JocaOverlayState) => {
-    for (const ouvinte of ouvintes) ouvinte(estado);
+    for (const ouvinte of ouvintes) {
+      try {
+        ouvinte(estado);
+      } catch (cause) {
+        // Uma área que falha não pode calar as outras: o «Parar» também passa por aqui.
+        const { owner, action } = estado;
+        runFork(logWarning("a small window listener failed", { owner, action, cause }));
+      }
+    }
     runFork(enviarAPagina(estado));
   };
   const pararRelogio = (sessionId: string) => {
@@ -212,7 +220,14 @@ export const startJanela = Effect.gen(function* () {
       .find(({ sessionId }) => sessionId === pedido.sessionId)
       ?.view.buttons?.find(({ action }) => action === pedido.action);
     const estado = sessoes.agir(pedido);
-    if (estado === undefined) return;
+    if (estado === undefined) {
+      runFork(
+        logWarning("a small window button had nobody to answer it", { action: pedido.action }),
+      );
+      // A linha que a pessoa vê já não é a que existe.
+      desenhar();
+      return;
+    }
     ajustarTeclado();
     if (botao?.reveal) runFork(mostrarPrincipal);
     publicar(estado);
@@ -301,6 +316,7 @@ export const startJanela = Effect.gen(function* () {
       contents.ipc.on(channels.action, (_event, raw: unknown) => {
         const pedido = Option.getOrUndefined(lerAcao(raw));
         if (pedido !== undefined) receber(pedido);
+        else runFork(logWarning("the small window sent something unreadable"));
       });
       void window
         .loadURL(

@@ -9,7 +9,7 @@ O dono está a falar contigo por voz, em modo conversa: o que responderes vai se
 - Este modo é para discutir e organizar ideias e trabalho. Não fazes tu o trabalho: para ler um email, pesquisar, abrir ficheiros, escrever ou mexer em código, despachas um agente (\`delegate_task\`, \`t3_thread_launch\` ou o subagente que tiveres) com o pedido escrito por inteiro, e dizes numa frase o que mandaste fazer.
 - Quando o resultado de um agente chegar, dás só o essencial em 1 a 3 frases (ex.: «Lê-me este email» → um agente lê-o e tu dizes de quem é e o que pede, não o email inteiro). Se o dono quiser mais, ele pede.
 - Se precisas de uma decisão, fazes uma pergunta curta de cada vez.
-- O que sai para fora (enviar, publicar, apagar, pagar) continua a pedir o «sim» do dono.
+- O que o dono não pediu não envias, não publicas, não apagas nem pagas.
 </joca_voz>`;
 
 const CONVERSA_RECENTE_MS = 15 * 60_000;

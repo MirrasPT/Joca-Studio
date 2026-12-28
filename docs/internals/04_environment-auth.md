@@ -165,5 +165,10 @@ identity on serve ([`AssetAccess.ts`](../../apps/server/src/assets/AssetAccess.t
 grant access to sibling files, with one exception: the URL of an HTML page opened from a workspace
 also serves the files that page loads (styles, scripts, images, media, fonts and other pages) from
 the page's own folder and the folders below it. It serves no hidden file, and no file that a link
-in that folder points to outside it. Because `filesystem:read` is checked only at mint time, an
+in that folder points to outside it. A page shown inside a chat (`isolated`) has no such URL: the
+server puts the pictures, styles and fonts it names into the page itself
+([`pageFiles.ts`](../../apps/server/src/joca/conteudo/pageFiles.ts)), so its box stays without any
+address to load, and follows no link at all. A page an agent shows from a file with `html_render`
+gets its relative files by the same rules, when it is published. An attached page gets none, because every chat's
+attachments share one folder. Because `filesystem:read` is checked only at mint time, an
 issued URL remains valid until it expires even if the session or grant is revoked.

@@ -12,7 +12,6 @@ import {
   type ServerProviderModel,
   type ServerSettings,
 } from "@t3tools/contracts";
-import { serveParaAssistentes } from "@t3tools/shared/jocaFornecedores";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
@@ -74,8 +73,6 @@ export function jocaContasParaContinuar(input: {
   readonly interactionMode: ProviderInteractionMode;
   /** False where the chat cannot move to another kind of agent. */
   readonly canHandOff: boolean;
-  /** An assistant's chat only goes on with what an assistant can use. */
-  readonly ofAssistant: boolean;
   readonly now: number;
 }): ReadonlyArray<JocaContaParaContinuar> {
   const { stopped, now } = input;
@@ -83,7 +80,6 @@ export function jocaContasParaContinuar(input: {
   return input.providers.flatMap((provider) => {
     const modes = provider.supportedRuntimeModes;
     if (
-      (input.ofAssistant && !serveParaAssistentes(provider.driver)) ||
       !provider.enabled ||
       !provider.installed ||
       provider.status === "error" ||

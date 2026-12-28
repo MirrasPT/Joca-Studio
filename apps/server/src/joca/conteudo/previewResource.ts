@@ -7,7 +7,8 @@ import {
 } from "@t3tools/contracts";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import { jocaPreviewKind } from "@t3tools/shared/jocaConteudo";
-import { htmlNeedsOtherFiles, JOCA_ISOLATED_HTML_MAX_BYTES } from "@t3tools/shared/jocaHtmlIsolado";
+import { JOCA_ISOLATED_HTML_MAX_BYTES } from "@t3tools/shared/jocaHtmlIsolado";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -29,6 +30,7 @@ import {
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
+import { readPageFiles } from "./pageFiles.ts";
 
 const failure = (reason: JocaPreviewResolveError["reason"], detail: string) =>
   new JocaPreviewResolveError({ reason, detail });
@@ -179,15 +181,25 @@ export const resolvePreviewResource = Effect.fn("JocaConteudo.resolvePreviewReso
         : "This page is too large to show here. Open it instead.",
     );
   }
-  // An attached page has no fuller version to offer.
-  const needsFullPage =
-    isolated &&
-    !attached &&
-    htmlNeedsOtherFiles(
-      yield* fileSystem.readFileString(served.path).pipe(Effect.mapError(fromFileError)),
-    );
+  // An attached page has no folder of its own, nor a fuller version to offer.
+  const page =
+    isolated && !attached
+      ? yield* readPageFiles(
+          served.path,
+          yield* fileSystem.readFileString(served.path).pipe(Effect.mapError(fromFileError)),
+          false,
+        )
+      : null;
   // The same form `assets.createUrl` reports, so a card and a link's menu agree on a file's tab.
-  const revision = issued.fileRevision ?? (yield* readFileRevision(served.path));
+  let revision = issued.fileRevision ?? (yield* readFileRevision(served.path));
+  if (revision !== null && page !== null && page.revisions.length > 0) {
+    // A picture made again changes the page too.
+    const digest = yield* Digest.Digest;
+    const files = yield* digest
+      .digestHex(Digest.sha256, new TextEncoder().encode(page.revisions.join("\n")))
+      .pipe(Effect.mapError(() => UNAVAILABLE));
+    revision = `${revision}+${files.slice(0, 32)}`;
+  }
   return {
     relativeUrl: issued.relativeUrl,
     expiresAt: issued.expiresAt,
@@ -196,6 +208,7 @@ export const resolvePreviewResource = Effect.fn("JocaConteudo.resolvePreviewReso
     mimeType,
     sizeBytes,
     ...(revision === null ? {} : { revision }),
-    ...(needsFullPage ? { needsFullPage: true as const } : {}),
+    ...(page?.needsFullPage ? { needsFullPage: true as const } : {}),
+    ...(page?.missingParts ? { missingParts: true as const } : {}),
   } satisfies JocaPreviewResolveResult;
 }, Effect.scoped);

@@ -8,7 +8,6 @@ import {
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ProjectId,
-  type ProviderInstanceId,
   type RunId,
   ScheduledTask,
   ScheduledTaskError,
@@ -109,14 +108,13 @@ import {
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
 // JOCA: ROT
 import {
+  aoGravarTarefa,
   portaDasRotinas,
   LIMITE_POR_HORA,
   porqueNaoCorreu,
   SEGUIR,
 } from "../joca/assistente/rotinas/portaRegisto.ts";
 import { PASTA_DOS_APAGADOS, PASTA_DOS_ASSISTENTES } from "../joca/assistentes/criar.ts";
-import { instanciaServe } from "../joca/permissoes/politica.ts";
-import { FORNECEDOR_FORA_DOS_ASSISTENTES } from "@t3tools/shared/jocaFornecedores";
 import { ServerConfig } from "../config.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -2087,26 +2085,6 @@ export const layer = Layer.effect(
               : yield* (
                   portaDasRotinas()?.({ ...active, prompt: webhook.prompt }, trigger) ?? SEGUIR
                 );
-        const readsOnly = porta.soLe === true;
-        if (readsOnly && active.runtimeMode !== "approval-required") {
-          // What the screen shows is what runs. Not an edit: the checks below still see this task.
-          active = { ...active, runtimeMode: "approval-required" };
-          yield* sql`
-            UPDATE scheduled_tasks SET runtime_mode = 'approval-required' WHERE task_id = ${active.id}
-          `.pipe(
-            Effect.mapError((cause) =>
-              taskError("Could not save schedule task.", { taskId: active.id, cause }),
-            ),
-          );
-          yield* notifyChanged;
-          if (
-            porta._tag === "Saltar" &&
-            active.threadId !== null &&
-            active.delivery !== "message"
-          ) {
-            yield* applyMode(active, ThreadId.make(active.threadId), `gate:${startedAtIso}`);
-          }
-        }
         // JOCA: ROT
         if (porta._tag === "Saltar") {
           if (webhook !== undefined) {
@@ -2191,7 +2169,7 @@ export const layer = Layer.effect(
           const { runtimeMode = active.runtimeMode } = (yield* findTask(active.id)) ?? {};
           active = { ...active, runtimeMode };
         }
-        const left = assistant == null && !readsOnly ? null : yield* chatToLeave(active, fireKey);
+        const left = assistant == null ? null : yield* chatToLeave(active, fireKey);
         if (left !== null) active = { ...active, threadId: left.chat };
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
         // The orchestrator queues a steer-or-start prompt that would not join the running turn as is.
@@ -2918,9 +2896,6 @@ export const layer = Layer.effect(
       },
     );
 
-    const foraDosAssistentes = (instanceId: ProviderInstanceId) =>
-      Effect.map(instanciaServe()?.(instanceId) ?? Effect.succeed(true), (serve) => !serve);
-
     /**
      * The owner decides where a task runs: a message goes to the assistant's permanent chat, and a
      * bot works in one small chat of its own, reused each time.
@@ -2964,14 +2939,6 @@ export const layer = Layer.effect(
       // It works only in a chat it opened itself, never in one of the person's.
       const leavesChat =
         becomesItsBot || strays || (input.threadId != null && input.threadId !== stored.threadId);
-      // One that is off is still kept, and one that continues a chat runs on that chat's model.
-      if (
-        input.enabled &&
-        (leavesChat || stored.threadId === null) &&
-        (yield* foraDosAssistentes(input.modelSelection.instanceId))
-      ) {
-        return yield* taskError(FORNECEDOR_FORA_DOS_ASSISTENTES, taskId);
-      }
       return {
         ...input,
         assistantId,
@@ -2987,12 +2954,6 @@ export const layer = Layer.effect(
             ? "continue"
             : "fresh_session",
         ...(leavesChat ? { threadId: null, unbindThread: true } : {}),
-        // Nobody is there to watch it, so it asks before it changes anything until the person,
-        // seeing the routine as it is now, chooses otherwise. In the assistant's own folder what it
-        // may do is the assistant's to have, not the routine's.
-        ...(becomesItsBot || strays || input.projectId === assistant.projectId
-          ? { runtimeMode: "approval-required" as const }
-          : {}),
       };
     });
 
@@ -3046,6 +3007,7 @@ export const layer = Layer.effect(
               : taskError("Could not save schedule task.", { taskId: id, cause }),
           ),
         );
+      yield* aoGravarTarefa(id);
       yield* notifyChanged;
       // A run already waiting in its chat should not start with what was just taken away.
       const chat = known?.threadId ?? saved.threadId;
@@ -3234,15 +3196,6 @@ export const layer = Layer.effect(
         (yield* findAssistant(existing.assistantId)) === undefined
       ) {
         return yield* taskError(ASSISTANT_GONE, { taskId: input.id });
-      }
-      if (
-        input.enabled &&
-        existing.assistantId !== undefined &&
-        existing.delivery !== "message" &&
-        existing.threadId === null &&
-        (yield* foraDosAssistentes(existing.modelSelection.instanceId))
-      ) {
-        return yield* taskError(FORNECEDOR_FORA_DOS_ASSISTENTES, { taskId: input.id });
       }
       if (
         input.enabled &&

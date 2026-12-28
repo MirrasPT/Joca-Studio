@@ -39,6 +39,59 @@ export function EcraAberto(props: {
   readonly onFechar: () => void;
 }) {
   const gt = useGT();
+  const { environmentId, entry } = props;
+  return (
+    <Dialog open onOpenChange={(aberto) => (aberto ? undefined : props.onFechar())}>
+      <DialogPopup className="max-w-5xl" bottomStickOnMobile={false}>
+        <DialogHeader>
+          <DialogTitle>{gt`Screen of ${{ name: props.nome }}`}</DialogTitle>
+          <DialogDescription>
+            <QuemTemORato inControl={entry.inControl} />
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <CorpoDoEcra environmentId={environmentId} entry={entry} nome={props.nome} />
+        </DialogPanel>
+        <DialogFooter>
+          <BotaoDoControlo {...props} inControl={entry.inControl} />
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+export function QuemTemORato({ inControl }: { readonly inControl: boolean }) {
+  const gt = useGT();
+  return inControl
+    ? gt`You have the mouse and keyboard. The assistant waits until you give them back.`
+    : gt`You are watching. Take the mouse and keyboard to sign in or to help.`;
+}
+
+export function BotaoDoControlo(props: {
+  readonly inControl: boolean;
+  readonly podeOperar: boolean;
+  readonly ocupado: boolean;
+  readonly onAssumir: () => void;
+  readonly onDevolver: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <Button
+      disabled={!props.podeOperar || props.ocupado}
+      onClick={props.inControl ? props.onDevolver : props.onAssumir}
+    >
+      {props.inControl ? gt`Give back to the assistant` : gt`Take mouse and keyboard`}
+    </Button>
+  );
+}
+
+/** The live picture of an open screen and, for who has the mouse, the address to open. */
+export function CorpoDoEcra(props: {
+  readonly environmentId: EnvironmentId;
+  readonly entry: JocaScreenEntry;
+  readonly nome: string;
+}) {
+  const gt = useGT();
   const m = useMessages();
   const { environmentId, entry } = props;
   const imagem = useEnvironmentQuery(
@@ -70,62 +123,37 @@ export function EcraAberto(props: {
   };
 
   return (
-    <Dialog open onOpenChange={(aberto) => (aberto ? undefined : props.onFechar())}>
-      <DialogPopup className="max-w-5xl" bottomStickOnMobile={false}>
-        <DialogHeader>
-          <DialogTitle>{gt`Screen of ${{ name: props.nome }}`}</DialogTitle>
-          <DialogDescription>
-            {entry.inControl
-              ? gt`You have the mouse and keyboard. The assistant waits until you give them back.`
-              : gt`You are watching. Take the mouse and keyboard to sign in or to help.`}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="space-y-2">
-            {entry.inControl ? (
-              <form className="flex gap-2" onSubmit={ir}>
-                <Input
-                  value={endereco}
-                  onChange={(event) => setEndereco(event.target.value)}
-                  aria-label={gt`Address to open`}
-                  placeholder="example.com"
-                />
-                <Button type="submit" variant="outline" disabled={jocaAddress(endereco) === null}>
-                  {gt`Open address`}
-                </Button>
-              </form>
-            ) : null}
-            {imagem.data ? (
-              <Superficie
-                imagem={imagem.data}
-                nome={props.nome}
-                mandar={entry.inControl ? enviar : null}
-              />
-            ) : (
-              <div className="flex aspect-[16/10] w-full items-center justify-center gap-2 rounded-md border bg-muted text-muted-foreground text-sm">
-                {imagem.error ?? (
-                  <>
-                    <Spinner />
-                    {gt`Opening the screen…`}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          {entry.inControl ? (
-            <Button disabled={!props.podeOperar || props.ocupado} onClick={props.onDevolver}>
-              {gt`Give back to the assistant`}
-            </Button>
-          ) : (
-            <Button disabled={!props.podeOperar || props.ocupado} onClick={props.onAssumir}>
-              {gt`Take mouse and keyboard`}
-            </Button>
+    <div className="space-y-2">
+      {entry.inControl ? (
+        <form className="flex gap-2" onSubmit={ir}>
+          <Input
+            value={endereco}
+            onChange={(event) => setEndereco(event.target.value)}
+            aria-label={gt`Address to open`}
+            placeholder="example.com"
+          />
+          <Button type="submit" variant="outline" disabled={jocaAddress(endereco) === null}>
+            {gt`Open address`}
+          </Button>
+        </form>
+      ) : null}
+      {imagem.data ? (
+        <Superficie
+          imagem={imagem.data}
+          nome={props.nome}
+          mandar={entry.inControl ? enviar : null}
+        />
+      ) : (
+        <div className="flex aspect-[16/10] w-full items-center justify-center gap-2 rounded-md border bg-muted text-muted-foreground text-sm">
+          {imagem.error ?? (
+            <>
+              <Spinner />
+              {gt`Opening the screen…`}
+            </>
           )}
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+        </div>
+      )}
+    </div>
   );
 }
 

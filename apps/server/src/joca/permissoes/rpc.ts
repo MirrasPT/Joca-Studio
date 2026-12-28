@@ -1,12 +1,8 @@
 import {
   type JocaAssistantsSuspendInput,
-  type JocaChatPermissionRemoveInput,
-  type JocaChatYoloSetInput,
-  type JocaPermissionDecideInput,
   JocaPermissionError,
   type JocaPermissionSetInput,
   type JocaPermissionsSubscribeInput,
-  type JocaPermissionVoiceInput,
   type JocaRequestReadInput,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -42,13 +38,15 @@ export const handlers = Effect.fn("jocaPermissoesHandlers")(function* (aparelho:
   );
   const soltar = yield* Effect.context<Effect.Services<typeof retomar>>();
   yield* forkParked(soltarFilasEsquecidas(sql).pipe(Effect.provideContext(soltar)));
+  // Only an app from before 1.1.4 still answers one: they were all closed when this one started.
+  const naoHaPedidos = () =>
+    Effect.fail(
+      new JocaPermissionError({ reason: "not-found", detail: "This request is no longer open." }),
+    );
   return {
     [WS_METHODS.jocaPermissionsSubscribe]: ({ assistantId }: JocaPermissionsSubscribeInput) =>
       permissoes.mudancas(assistantId),
-    [WS_METHODS.jocaPermissionDecide]: (input: JocaPermissionDecideInput) =>
-      permissoes
-        .decidir({ ...input, aparelho, by: PESSOA })
-        .pipe(Effect.map((request) => ({ request }))),
+    [WS_METHODS.jocaPermissionDecide]: naoHaPedidos,
     [WS_METHODS.jocaRequestRead]: ({ requestId }: JocaRequestReadInput) =>
       inteiros.mostrar(requestId, aparelho).pipe(
         Effect.filterOrElse(
@@ -56,18 +54,13 @@ export const handlers = Effect.fn("jocaPermissoesHandlers")(function* (aparelho:
           () => Effect.flip(naoSeMostra),
         ),
       ),
-    [WS_METHODS.jocaPermissionDecideByVoice]: (input: JocaPermissionVoiceInput) =>
-      permissoes
-        .decidirPorVoz({ ...input, by: PESSOA })
-        .pipe(Effect.map((request) => ({ request }))),
+    [WS_METHODS.jocaPermissionDecideByVoice]: naoHaPedidos,
     [WS_METHODS.jocaPermissionSet]: (input: JocaPermissionSetInput) =>
       permissoes
         .definir({ ...input, by: PESSOA })
         .pipe(Effect.map((permissions) => ({ permissions }))),
-    [WS_METHODS.jocaChatPermissionRemove]: ({ id }: JocaChatPermissionRemoveInput) =>
-      permissoes.retirarNoChat(id).pipe(Effect.map((chats) => ({ chats }))),
-    [WS_METHODS.jocaChatYoloSet]: (input: JocaChatYoloSetInput) =>
-      permissoes.definirYolo({ ...input, by: PESSOA }).pipe(Effect.map((yolo) => ({ yolo }))),
+    [WS_METHODS.jocaChatPermissionRemove]: () => Effect.succeed({ chats: [] }),
+    [WS_METHODS.jocaChatYoloSet]: () => Effect.succeed({ yolo: { threadIds: [], known: true } }),
     [WS_METHODS.jocaAssistantsSuspend]: Effect.fn("jocaAssistantsSuspend")(function* ({
       suspended,
     }: JocaAssistantsSuspendInput) {

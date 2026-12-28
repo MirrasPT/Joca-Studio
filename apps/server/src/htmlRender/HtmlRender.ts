@@ -37,6 +37,8 @@ import { createAttachmentId } from "../attachmentStore.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
+import { readPageFiles } from "../joca/conteudo/pageFiles.ts";
+import { fillPage } from "../joca/conteudo/pageParts.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
@@ -219,6 +221,13 @@ export interface HtmlPreview {
   readonly capturedHeight: number;
   readonly consoleMessages: ReadonlyArray<HeadlessChrome.ConsoleMessage>;
   readonly missingImages?: ReadonlyArray<string>;
+  /** Other files the page names that are not in it, as it writes them. */
+  readonly missingFiles: ReadonlyArray<string>;
+}
+
+export interface PublishedHtmlRender {
+  readonly reference: HtmlRenderReference;
+  readonly missingFiles: ReadonlyArray<string>;
 }
 
 export class HtmlRender extends Context.Service<
@@ -237,7 +246,7 @@ export class HtmlRender extends Context.Service<
         readonly localImages: boolean;
       },
     ) => Effect.Effect<
-      HtmlRenderReference,
+      PublishedHtmlRender,
       | HtmlRenderFileError
       | HtmlRenderFileNotFoundError
       | HtmlRenderFileTooLargeError
@@ -561,7 +570,10 @@ const make = Effect.gen(function* () {
   const threadViewers = yield* ThreadViewers.ThreadViewers;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const services = yield* Effect.context<
-    FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+    | FileSystem.FileSystem
+    | Path.Path
+    | ChildProcessSpawner.ChildProcessSpawner
+    | ServerConfig.ServerConfig
   >();
   const browsers = yield* Semaphore.make(MAX_CONCURRENT_BROWSERS);
   // Keep Chrome sandboxed unless explicitly disabled; root must opt out to run.
@@ -683,11 +695,40 @@ const make = Effect.gen(function* () {
         });
       }),
     );
-    return HTML_DOCUMENT_START.test(html) ? html : yield* unreadable;
+    return HTML_DOCUMENT_START.test(html) ? { html, file: realPath } : yield* unreadable;
   });
 
   const readSource = (input: HtmlRenderSource) =>
-    "path" in input ? readPageFile(input.path) : Effect.succeed(input.html);
+    "path" in input
+      ? readPageFile(input.path)
+      : Effect.succeed({ html: input.html, file: undefined });
+
+  // After the images named by absolute path, so that one named by a style sheet beside the page
+  // is not taken for one the page itself names. Without a file there is no folder to look in.
+  const addPageFiles = Effect.fn("HtmlRender.addPageFiles")(function* (
+    html: string,
+    file: string | undefined,
+  ) {
+    if (file === undefined) {
+      const { missing, missingParts, needsFullPage } = fillPage(html, () => null, true);
+      return {
+        html,
+        missing: [...missing],
+        lacks: missingParts || (needsFullPage && missing.size > 0),
+      };
+    }
+    const page = yield* readPageFiles(file, html, true, {
+      online: true,
+      room: MAX_PAGE_BYTES - Buffer.byteLength(html),
+    }).pipe(Effect.provideContext(services));
+    // A style sheet that came in follows the same rule as the page's own.
+    if (page.html !== html) yield* rejectViewportHeight(page.html);
+    return {
+      html: page.html,
+      missing: page.missing,
+      lacks: page.missingParts || (page.needsFullPage && page.missing.length > 0),
+    };
+  });
 
   // The bootstrap goes in first so its head scan never runs over inlined image data.
   const inline = (html: string, localImages: boolean) =>
@@ -713,7 +754,8 @@ const make = Effect.gen(function* () {
     },
   ) {
     const source = yield* readSource(input);
-    const html = yield* prepare(source, input.localImages);
+    const prepared = yield* prepare(source.html, input.localImages);
+    const { html, missing, lacks } = yield* addPageFiles(prepared, source.file);
     // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
     const attachmentId = createAttachmentId(input.threadId, "html");
     const filePath =
@@ -730,6 +772,7 @@ const make = Effect.gen(function* () {
       attachmentId,
       title: input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
       height: clampHtmlRenderHeight(input.height),
+      ...(lacks ? { missingParts: true as const } : {}),
     };
     return yield* fileSystem.writeFileString(filePath, html).pipe(
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
@@ -744,14 +787,14 @@ const make = Effect.gen(function* () {
           .recordHtmlRender(
             input.threadId,
             {
-              html: source,
+              html: source.html,
               path: "path" in input ? input.path : undefined,
               title: input.title,
               height: input.height,
             },
             reference,
           )
-          .pipe(Effect.as(reference));
+          .pipe(Effect.as({ reference, missingFiles: missing }));
       }),
       // An interrupted publish must leave neither an attachment nor a recoverable reference.
       Effect.onError(() =>
@@ -782,8 +825,9 @@ const make = Effect.gen(function* () {
       input.threadId === undefined ? undefined : threadViewers.previewTheme(input.threadId);
     const appearance = input.appearance ?? viewerTheme?.appearance ?? "dark";
     const source = yield* readSource(input);
-    yield* rejectViewportHeight(source);
-    const inlined = yield* inline(source, input.localImages);
+    yield* rejectViewportHeight(source.html);
+    const inlined = yield* inline(source.html, input.localImages);
+    const page = yield* addPageFiles(inlined.html, source.file);
     const executable = yield* previewBrowser.executable;
     const baseTheme = htmlRenderTheme(
       appearance === "light" ? T3_CODE_LIGHT_THEME_COLORS : T3_CODE_DARK_THEME_COLORS,
@@ -808,7 +852,7 @@ const make = Effect.gen(function* () {
       HeadlessChrome.captureHtmlScreenshot({
         executable,
         noSandbox,
-        html: inlined.html,
+        html: page.html,
         width,
         urlFragment: htmlRenderThemeFragment(theme),
         appearance,
@@ -818,6 +862,7 @@ const make = Effect.gen(function* () {
       ...screenshot,
       width,
       ...(inlined.missing.length === 0 ? {} : { missingImages: inlined.missing }),
+      missingFiles: page.missing.filter((name) => !inlined.missing.includes(name)),
     } satisfies HtmlPreview;
   });
 

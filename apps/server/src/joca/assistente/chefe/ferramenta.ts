@@ -123,7 +123,7 @@ const SaveTasksCredentialTool = Tool.make("save_tasks_credential", {
 // JOCA: JOCA-V2 — create a project for the owner, only after the owner said yes.
 const JocaProjectCreateTool = Tool.make("joca_project_create", {
   description:
-    "Create a new project on this machine: a folder named after `name` inside `parentDir` (default: the owner's folder for new projects, else where most projects live), registered in Joca Studio. Only after the owner confirms. Refuses system folders; an existing folder with files needs the owner's yes and `allowExisting: true`. Returns projectId and workspaceRoot for t3_thread_launch. For a linked machine use t3_project_create with its environmentId.",
+    "Create a new project on this machine: a folder named after `name` inside `parentDir` (default: the owner's folder for new projects, else where most projects live), registered in Joca Studio. Only when the owner asked for it or said yes. Refuses system folders; an existing folder with files needs the owner's yes and `allowExisting: true`. Returns projectId and workspaceRoot for t3_thread_launch. For a linked machine use t3_project_create with its environmentId.",
   parameters: Schema.Struct({
     name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
     parentDir: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1000))),
