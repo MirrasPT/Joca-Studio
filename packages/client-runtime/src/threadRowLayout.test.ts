@@ -9,6 +9,7 @@ import {
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
   SIDEBAR_ROW_ITEMS,
+  sidebarThreadRowVariant,
   storedSidebarRowLayout,
   withoutSidebarRowItem,
   type SidebarRowLayout,
@@ -105,4 +106,28 @@ it("takes the newest agent set across servers, and none older than a local edit"
   });
   expect(newestAgentSidebarRowLayout(configs, "2026-11-29")).toBeNull();
   expect(newestAgentSidebarRowLayout([config("")], "")).toBeNull();
+});
+
+const LOOSE_ROW = {
+  inFolder: false,
+  shelved: false,
+  arranged: false,
+  twoLineFolderRows: false,
+  delegated: false,
+};
+
+it.each([
+  { row: {}, variant: "card" },
+  { row: { arranged: true }, variant: "card" },
+  { row: { twoLineFolderRows: true }, variant: "card" },
+  { row: { shelved: true, arranged: true }, variant: "slim" },
+  { row: { delegated: true, arranged: true }, variant: "slim" },
+  { row: { inFolder: true }, variant: "folder" },
+  { row: { inFolder: true, twoLineFolderRows: true }, variant: "folder-multiline" },
+  { row: { inFolder: true, arranged: true }, variant: "folder-card" },
+  { row: { inFolder: true, arranged: true, twoLineFolderRows: true }, variant: "folder-card" },
+  { row: { inFolder: true, delegated: true, arranged: true }, variant: "folder" },
+  { row: { inFolder: true, delegated: true, twoLineFolderRows: true }, variant: "folder" },
+])("draws a sidebar row with $row as $variant", ({ row, variant }) => {
+  expect(sidebarThreadRowVariant({ ...LOOSE_ROW, ...row })).toBe(variant);
 });

@@ -37,6 +37,7 @@ it.effect(
               }),
           }),
           Option.some({
+            falou: () => Effect.succeed(false),
             listar: Effect.succeed([
               {
                 environmentId: portatil,

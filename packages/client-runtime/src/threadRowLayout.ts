@@ -162,6 +162,28 @@ export function isDefaultSidebarRowLayout(
   );
 }
 
+/**
+ * How the web sidebar draws a thread row. The sidebar and the layout editor's preview both ask
+ * here, so the preview cannot promise rows the sidebar does not draw.
+ */
+export function sidebarThreadRowVariant(input: {
+  /** The row is in the by-folder sidebar, or under a heading such as Routines. */
+  readonly inFolder: boolean;
+  /** Outside folders: a settled or snoozed thread, which is a one-line row. */
+  readonly shelved: boolean;
+  /** The layout differs from the default one. Default rows stay compact in folders. */
+  readonly arranged: boolean;
+  /** The "Two-line folder rows" setting, which only default rows follow. */
+  readonly twoLineFolderRows: boolean;
+  /** Another chat opened this one, so it stays a low row. */
+  readonly delegated: boolean;
+}): "card" | "slim" | "folder" | "folder-card" | "folder-multiline" {
+  if (!input.inFolder) return input.delegated || input.shelved ? "slim" : "card";
+  if (input.delegated) return "folder";
+  if (input.arranged) return "folder-card";
+  return input.twoLineFolderRows ? "folder-multiline" : "folder";
+}
+
 /** A layout equal to the default saves as `{}`, so later default changes still reach it. */
 export function storedSidebarRowLayout(
   layout: SidebarRowLayout,

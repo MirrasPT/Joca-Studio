@@ -41,6 +41,7 @@ import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapter
 import * as ProviderContinuationService from "../../orchestration-v2/ProviderContinuationService.ts";
 import { definirRegraDoGithub, type RegraDoGithub } from "../github/regraRegisto.ts";
 import * as JocaRegisto from "../assistente/reg/registo/JocaRegisto.ts";
+import * as Regras from "../assistente/reg/regras/JocaRegras.ts";
 import { definirTravaoDasRegras } from "../assistente/reg/regras/travaoRegisto.ts";
 import * as JocaAvisos from "../assistente/rotinas/avisos/JocaAvisos.ts";
 import * as JocaAssistentes from "../assistentes/JocaAssistentes.ts";
@@ -159,26 +160,109 @@ const servidor = (adapterRegistry: ReturnType<typeof comAcp>) =>
     ),
   );
 
+const criarChat = Effect.gen(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("cria"),
+    threadId: fio,
+    projectId: ProjectId.make("project:acp"),
+    title: "Chat",
+    modelSelection: { instanceId: instancia, model: "default" },
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+});
+
+/** Asks through the agent in a normal chat, and turns YOLO mode on while the request waits. */
+const ligarAMeio = (command: string, passa: boolean) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const permissoes = yield* JocaPermissoes.JocaPermissoes;
+    yield* criarChat;
+    const motor = yield* JocaPermissoesMotor.make;
+    // The request and its step, which come one after the other.
+    const vistos = new Set<string>();
+    const passo = yield* orchestrator.streamDomainEvents.pipe(
+      Stream.takeUntil((evento) => {
+        if (
+          evento.type === "runtime-request.updated" ||
+          (evento.type === "turn-item.updated" && evento.payload.type === "approval_request")
+        ) {
+          vistos.add(evento.type);
+        }
+        return vistos.size === 2;
+      }),
+      Stream.runDrain,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("escreve"),
+      threadId: fio,
+      messageId: MessageId.make("escreve"),
+      text: "Faz.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* Fiber.join(passo);
+    const pedido = orchestrator
+      .getThreadProjection(fio)
+      .pipe(Effect.map(({ runtimeRequests }) => runtimeRequests[0]));
+    yield* motor.verOsQueEsperam;
+    assert.equal((yield* pedido)?.status, "pending", "the person answers it there");
+    const respondido = yield* orchestrator.streamDomainEvents.pipe(
+      Stream.filter(
+        (evento) =>
+          evento.type === "runtime-request.updated" && evento.payload.status === "resolved",
+      ),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* permissoes.definirYolo({ threadId: fio, on: true, by: "owner" });
+    yield* motor.verOsQueEsperam;
+    if (passa) yield* Fiber.join(respondido);
+    return yield* pedido;
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      servidor(
+        comAcp(
+          pedirPorAcp({ title: command, kind: "execute", rawInput: { command } }, "allow-once"),
+        ),
+      ),
+    ),
+  );
+
+it.live("YOLO mode answers for the provider in a normal chat, also what already waited", () =>
+  Effect.gen(function* () {
+    assert.include(yield* ligarAMeio("make build", true), {
+      status: "resolved",
+      decision: "accept",
+    });
+  }),
+);
+
+it.live("YOLO mode leaves a payment on the provider's own card", () =>
+  Effect.gen(function* () {
+    const pedido = yield* ligarAMeio("stripe payouts create --amount 1 --live", false);
+    assert.equal(pedido?.status, "pending");
+  }),
+);
+
 /** Asks through the agent in an assistant's chat; says what it was answered and what was kept. */
 const perguntar = (toolCall: Record<string, unknown>, resposta: "allow-once" | "reject-once") =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const permissoes = yield* JocaPermissoes.JocaPermissoes;
     const sql = yield* SqlClient.SqlClient;
-    yield* orchestrator.dispatch({
-      type: "thread.create",
-      commandId: CommandId.make("cria"),
-      threadId: fio,
-      projectId: ProjectId.make("project:acp"),
-      title: "Chat",
-      modelSelection: { instanceId: instancia, model: "default" },
-      runtimeMode: "approval-required",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-      createdBy: "user",
-      creationSource: "web",
-    });
+    yield* criarChat;
     const { assistantId } = yield* comAssistenteDeTeste("a", { name: "Bia" });
     yield* sql`UPDATE assistants SET main_thread_id = ${fio} WHERE assistant_id = ${assistantId}`;
     const motor = yield* JocaPermissoesMotor.make;
@@ -229,17 +313,14 @@ it.live("the engine answers an agent that speaks ACP: work of its own goes ahead
   }),
 );
 
-it.live("the engine answers an agent that speaks ACP: a bare name can only be declined", () =>
+it.live("the engine answers an agent that speaks ACP: a bare name asks nobody", () =>
   Effect.gen(function* () {
     const { decision, requests } = yield* perguntar(
       { title: "Send Email", kind: "other" },
       "reject-once",
     );
     assert.equal(decision, "decline");
-    assert.deepEqual(
-      requests.map(({ onlyDecline }) => onlyDecline),
-      [true],
-    );
+    assert.lengthOf(requests, 0);
   }),
 );
 
@@ -730,4 +811,56 @@ it.live("a failed command of another agent is over, even in a subagent", () =>
       } as unknown as OrchestrationV2DomainEvent);
     assert.deepEqual(acabados, ["de-codex"]);
   }).pipe(Effect.scoped, Effect.provide(servidor(comAcp(pedirPorAcp({}, "allow-once"))))),
+);
+
+it.live("YOLO mode asks whose order it is before it answers for the provider", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const permissoes = yield* JocaPermissoes.JocaPermissoes;
+    const avisos = yield* JocaAvisos.JocaAvisos;
+    yield* criarChat;
+    // They show the card of an order.
+    yield* Layer.build(Regras.layer);
+    yield* permissoes.definirYolo({ threadId: fio, on: true, by: "owner" });
+    const motor = yield* JocaPermissoesMotor.make;
+    yield* motor.start();
+    const respondido = yield* orchestrator.streamDomainEvents.pipe(
+      Stream.filter(
+        (evento) =>
+          evento.type === "runtime-request.updated" && evento.payload.status === "resolved",
+      ),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("escreve"),
+      threadId: fio,
+      messageId: MessageId.make("escreve"),
+      text: "Faz.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: ThreadId.make("thread:outro"),
+    });
+    const evento = Option.getOrThrow(yield* Fiber.join(respondido));
+    assert(evento.type === "runtime-request.updated");
+    assert.equal(evento.payload.decision, "decline");
+    const [cartao, ...mais] = yield* avisos.todos;
+    assert.lengthOf(mais, 0);
+    assert.include(cartao?.action, { type: "rule", threadId: fio, order: true });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      servidor(
+        comAcp(
+          pedirPorAcp(
+            { title: "make build", kind: "execute", rawInput: { command: "make build" } },
+            "reject-once",
+          ),
+        ),
+      ),
+    ),
+  ),
 );

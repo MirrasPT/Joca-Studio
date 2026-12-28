@@ -159,7 +159,7 @@ interface Cenario {
   /** Every run of that bot in order, when `acabou` is not the only one. */
   readonly corridas?: Array<{
     readonly id: RunId;
-    readonly status: "completed" | "running";
+    readonly status: "completed" | "running" | "queued";
     readonly completedAt?: DateTime.Utc;
   }>;
   /** Where the person is. */
@@ -559,6 +559,63 @@ it.effect("declines with feedback what nobody decided in 24 hours", () => {
         ["needsYou", "routine", "approval", "expired"],
       ]);
       assert.isTrue(lista[0]!.title.startsWith("Expired:"));
+    }),
+  );
+});
+
+it.effect(
+  "a run that only waits for a yes gives its place to the one behind it, and says so",
+  () => {
+    const corridas: NonNullable<Cenario["corridas"]> = [
+      { id: RunId.make("run-1"), status: "running" },
+    ];
+    const { despachos, correr } = montar({
+      pendente: true,
+      corridas,
+      acabou: { runId: RunId.make("run-1"), userMessageId: "scheduled-task-message:t:1" },
+    });
+    return correr((motor) =>
+      Effect.gen(function* () {
+        yield* gravarRotina(rotina());
+        yield* motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" });
+        yield* TestClock.adjust("2 hours");
+        yield* motor.varrer();
+        assert.lengthOf(despachos, 0, "nothing waits behind it");
+
+        corridas.push({ id: RunId.make("run-2"), status: "queued" });
+        yield* motor.varrer();
+        yield* motor.varrer();
+        assert.deepStrictEqual(
+          despachos.map(({ type, decision }) => [type, decision]),
+          [["runtime-request.respond", "decline"]],
+        );
+        const lista = yield* avisos;
+        assert.deepStrictEqual(tipos(lista), [
+          ["done", "routine", null, "open"],
+          ["needsYou", "routine", "approval", "expired"],
+        ]);
+        assert.include(lista[0]!.body, "the next run");
+      }),
+    );
+  },
+);
+
+it.effect("a yes still has half an hour to come, however often the routine runs", () => {
+  const { despachos, correr } = montar({
+    pendente: true,
+    corridas: [{ id: RunId.make("run-2"), status: "queued" }],
+    acabou: { runId: RunId.make("run-1"), userMessageId: "scheduled-task-message:t:1" },
+  });
+  return correr((motor) =>
+    Effect.gen(function* () {
+      yield* gravarRotina(rotina());
+      yield* motor.tratarPedido(fioDaRotina, { id: pedido, kind: "command" });
+      yield* TestClock.adjust("29 minutes");
+      yield* motor.varrer();
+      assert.lengthOf(despachos, 0);
+      yield* TestClock.adjust("1 minute");
+      yield* motor.varrer();
+      assert.lengthOf(despachos, 1);
     }),
   );
 });

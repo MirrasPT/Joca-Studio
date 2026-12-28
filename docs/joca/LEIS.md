@@ -14,6 +14,8 @@ o utilizador conduz dentro da app. Uma alteração que quebre uma lei não está
 O que fica na máquina faz-se sem perguntar: ler, commit local, iniciar trabalho.
 O que sai dela pede OK: juntar ou enviar para o ramo principal, email, publicar, deploy, apagar, migrações.
 Enviar os outros ramos e abrir PRs num repositório privado não pede (2026-12-23).
+Exceção: num chat em modo YOLO, que só o dono liga, só os pagamentos pedem; o que é recusado
+continua recusado. Uma ordem de outro chat, rotina ou máquina confirma-se uma vez (2026-12-27).
 
 ## Como rever uma alteração
 

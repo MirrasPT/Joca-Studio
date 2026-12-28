@@ -21,6 +21,8 @@ import {
   permissionNeedsConfirm,
   permissionProgram,
   permissionRequestsForThread,
+  pickChatMode,
+  yoloInChat,
 } from "./joca-permissoes.ts";
 
 const bia = AssistantId.make("bia");
@@ -90,6 +92,18 @@ it("never offers for good what can only be allowed once", () => {
   expect(permissionChoices({ canAlways: false, description: "", onlyDecline: true })).toEqual([
     "decline",
   ]);
+});
+
+it("offers «always in this chat» only when the server says what it covers, and once it was read", () => {
+  const asked = { canAlways: false, description: "Bash: node a.mjs", chatAlways: "Run scripts" };
+  expect(permissionChoices(asked)).toEqual(["once", "chat", "decline"]);
+  expect(permissionChoices({ ...asked, canAlways: true })).toEqual([
+    "once",
+    "chat",
+    "always",
+    "decline",
+  ]);
+  expect(permissionChoices({ ...asked, hidden: "masked" })).toEqual(["decline"]);
 });
 
 it("never approves paying, buying or deleting with one tap", () => {
@@ -178,4 +192,45 @@ it("offers only «no» until all of the request was shown", () => {
   // Whole, but more unseen characters than a card draws: it would drop the middle.
   const text = `${"a\u200B".repeat(2001)} rm -rf ~/Documentos ${"b".repeat(4100)}`;
   expect(readingOf(card, true, { text, proof: "p" })).toMatchObject({ shown: false, proof: {} });
+});
+
+it("offers YOLO mode in a chat that exists, on a machine that knows it, and explains it once", async () => {
+  expect(yoloInChat(undefined, main)).toBeNull();
+  expect(yoloInChat({ threadIds: [], known: false }, null)).toBeNull();
+  expect(yoloInChat({ threadIds: [bot], known: true }, main)).toEqual({
+    on: false,
+    explain: false,
+  });
+
+  const pick = async (
+    yolo: { readonly on: boolean; readonly explain: boolean },
+    picked: "auto" | "full-access" | "yolo",
+    answers: { readonly understood?: boolean; readonly taken?: boolean } = {},
+  ) => {
+    const done: Array<string> = [];
+    await pickChatMode<"auto" | "full-access">({
+      yolo,
+      picked,
+      current: "auto",
+      explain: async () => {
+        done.push("explain");
+        return answers.understood ?? true;
+      },
+      setYolo: async (on) => {
+        done.push(`yolo ${on}`);
+        return answers.taken ?? true;
+      },
+      setMode: (mode) => done.push(mode),
+    });
+    return done;
+  };
+  const first = { on: false, explain: true };
+  const on = { on: true, explain: false };
+  expect(await pick(first, "yolo")).toEqual(["explain", "yolo true"]);
+  expect(await pick(first, "yolo", { understood: false })).toEqual(["explain"]);
+  expect(await pick({ on: false, explain: false }, "yolo")).toEqual(["yolo true"]);
+  expect(await pick(on, "auto")).toEqual(["yolo false"]);
+  expect(await pick(on, "full-access")).toEqual(["yolo false", "full-access"]);
+  expect(await pick(on, "full-access", { taken: false })).toEqual(["yolo false"]);
+  expect(await pick(first, "full-access")).toEqual(["full-access"]);
 });

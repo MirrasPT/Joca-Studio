@@ -898,7 +898,11 @@ const make = Effect.gen(function* () {
           return yield* fechar("seen");
         case "rule":
           yield* regras
-            .decidirPedido({ requestId: action.requestId, decision: input.decision })
+            .decidirPedido({
+              requestId: action.requestId,
+              decision: input.decision,
+              ...(input.scope === "chat" ? { sempreNoChat: true } : {}),
+            })
             .pipe(
               // Answered before and left open: the card goes, and the person is told why.
               Effect.tapError((error) =>
@@ -927,6 +931,12 @@ const make = Effect.gen(function* () {
               "invalid",
               "A notice only approves this once. To allow it from now on, answer in the chat.",
             );
+          }
+          if (
+            scope === "chat" &&
+            (action.type !== "permission" || aviso.chatAlways === undefined)
+          ) {
+            return yield* erro("invalid", "This is asked for every time.");
           }
           yield* decidir({
             aviso,

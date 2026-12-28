@@ -50,17 +50,22 @@ const pr = (threadId: ThreadId, title = "Nova versão"): PedidoAoTravao => ({
 });
 
 // None of these chats belongs to an assistant: the rules of a JOCA not imported yet decide.
-const semAssistentes = [
-  Layer.mock(JocaPermissoes.JocaPermissoes)({
-    avaliar: () => Effect.succeed({ _tag: "Fora" }),
-    tetoDoModo: JocaPermissoes.tetoDoModo,
-  }),
-  Layer.mock(JocaAssistentes.JocaAssistentes)({
-    autoridadeDoFio: () => Effect.succeed({ tipo: "nenhuma" }),
-  }),
-] as const;
+const semAssistentes = (yolo: boolean) =>
+  [
+    Layer.mock(JocaPermissoes.JocaPermissoes)({
+      avaliar: () => Effect.succeed(yolo ? { _tag: "Permitir", aprovada: true } : { _tag: "Fora" }),
+      gastarSim: () => Effect.succeed(null),
+      cobreNoChat: () => Effect.succeed(false),
+      modoYolo: () => Effect.succeed(yolo ? { tipo: "sim", confirmada: false } : { tipo: "nao" }),
+      noChatDaChamada: () => Effect.succeed({ everyTime: true }),
+      tetoDoModo: JocaPermissoes.tetoDoModo,
+    }),
+    Layer.mock(JocaAssistentes.JocaAssistentes)({
+      autoridadeDoFio: () => Effect.succeed({ tipo: "nenhuma" }),
+    }),
+  ] as const;
 
-const montar = (language = "pt-PT") => {
+const montar = (language = "pt-PT", yolo = false) => {
   const criados: Array<AvisoNovo & { readonly id: string }> = [];
   const fechados: Array<string> = [];
   const enviados: Array<string> = [];
@@ -78,7 +83,7 @@ const montar = (language = "pt-PT") => {
           },
         },
       }),
-      ...semAssistentes,
+      ...semAssistentes(yolo),
       Layer.mock(ProjectService.ProjectService)({
         getByWorkspaceRoot: () => Effect.succeedSome({ id: projetoDoJoca } as never),
       }),
@@ -130,6 +135,7 @@ const montar = (language = "pt-PT") => {
             avaliar: () => Effect.succeed(null),
             recusa: () => Effect.succeed(null),
             deixarPassar: () => Effect.void,
+            comandoComecou: () => Effect.void,
             comandoAcabou: () => Effect.void,
             esquecerPassesParados: Effect.void,
             avaliarEnvio: () => Effect.succeed(null),
@@ -328,6 +334,27 @@ it.effect("blocks, and lets routines and other projects follow only block", () =
   );
 });
 
+it.effect("YOLO mode opens nothing the owner turned off for JOCA", () => {
+  const { criados, correr } = montar("pt-PT", true);
+  return correr((regras) =>
+    Effect.gen(function* () {
+      yield* regras.atualizar({ publish: "ask", delete: "block" });
+      const apagar = { ...pr(fioDaRotina), ferramenta: "t3_project_delete" };
+      assert.deepStrictEqual(yield* regras.decidir(apagar), {
+        _tag: "Bloquear",
+        motivo: "O dono bloqueou «apagar» nas regras do JOCA.",
+      });
+      const doGithub = { tipo: "delete", descricao: "Apagar «x»" } as const;
+      assert.propertyVal(yield* regras.pedirAoDono(apagar, doGithub), "_tag", "Bloquear");
+      assert.deepStrictEqual(yield* regras.decidir(pr(fioDaRotina)), {
+        _tag: "Permitir",
+        aprovada: true,
+      });
+      assert.strictEqual(criados.length, 0);
+    }),
+  );
+});
+
 it.effect("keeps pay and buy out of allow, and asks for a buy click", () => {
   const { correr } = montar();
   return correr((regras) =>
@@ -503,6 +530,7 @@ const naMain = (comando: string): RegraDoGithub => ({
     Effect.succeed({ tipo: "publish", descricao: `${sentenca} (${comando})`, passes: [] }),
   recusa: () => Effect.succeed(null),
   deixarPassar: () => Effect.void,
+  comandoComecou: () => Effect.void,
   comandoAcabou: () => Effect.void,
   esquecerPassesParados: Effect.void,
   avaliarEnvio: () => Effect.succeed(null),
@@ -571,3 +599,48 @@ it.effect("a call too long to be read is refused, never asked about by its start
     }),
   );
 });
+
+it.effect(
+  "a push of a program in the background is one card for its branch, and tells no chat",
+  () => {
+    const { criados, enviados, fechados, correr } = montar();
+    return correr((regras, _, pasta) =>
+      Effect.gen(function* () {
+        const envio = (threadId: ThreadId, versao: string, para = "main") =>
+          regras.pedirAoDono(
+            {
+              threadId,
+              superficie: "t3",
+              ferramenta: "git push",
+              argumentos: { refs: [`${versao}:${para}`] },
+              deFundo: true,
+            },
+            {
+              tipo: "publish",
+              descricao: `Enviar para o branch principal «${para}» (versão ${versao})`,
+              envios: [`https://ana:inventado@exemplo.pt/x.git refs/heads/${para}`],
+            },
+          );
+        assert.strictEqual((yield* envio(outro, "aaaaaaa"))._tag, "Pedir");
+        assert.strictEqual((yield* envio(outro, "aaaaaaa", "outro"))._tag, "Pedir");
+        assert.strictEqual(criados[0]!.title, "Um programa em segundo plano pede para publicar");
+        // The next turn may end in another chat: still one card for that branch.
+        assert.strictEqual((yield* envio(chat, "bbbbbbb"))._tag, "Pedir");
+        assert.deepStrictEqual(fechados, [criados[0]!.id]);
+
+        const acao = criados[2]!.action;
+        assert(acao?.type === "rule");
+        yield* regras.decidirPedido({ requestId: acao.requestId, decision: "approve" });
+        assert.lengthOf(enviados, 0);
+        assert.strictEqual((yield* envio(outro, "ccccccc"))._tag, "Pedir", "another commit");
+        assert.strictEqual((yield* envio(outro, "bbbbbbb"))._tag, "Permitir");
+        assert.strictEqual((yield* envio(outro, "bbbbbbb"))._tag, "Pedir", "only once");
+
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const pedidos = yield* fileSystem.readFileString(path.join(pasta, "pedidos.json"));
+        assert.notInclude(pedidos, "inventado");
+      }),
+    );
+  },
+);

@@ -259,7 +259,11 @@ import {
   resolveThreadRouteTarget,
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
-import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import {
+  isDefaultSidebarRowLayout,
+  resolveSidebarRowLayout,
+  sidebarThreadRowVariant,
+} from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
 import {
   buildDraftActionMenuItems,
@@ -1507,6 +1511,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
+  const rowLayoutArranged = !isDefaultSidebarRowLayout(rowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
@@ -4321,14 +4326,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const outline = outlines.get(threadKey);
                       const rowVariant = outline
                         ? "outline"
-                        : // JOCA: A7.2
-                          parentRow || projectFolders !== null
-                          ? folderRowsMultiline
-                            ? "folder-multiline"
-                            : "folder"
-                          : isCard
-                            ? "card"
-                            : "slim";
+                        : sidebarThreadRowVariant({
+                            // JOCA: A7.2
+                            inFolder: parentRow !== undefined || projectFolders !== null,
+                            shelved: !isCard,
+                            // JOCA: the Routines group stays compact however rows are arranged.
+                            arranged: rowLayoutArranged && parentRow !== LINHA_DAS_ROTINAS,
+                            twoLineFolderRows: folderRowsMultiline,
+                            delegated: thread.delegatedFrom != null,
+                          });
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}

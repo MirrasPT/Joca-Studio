@@ -5,12 +5,14 @@ import {
   type JocaGithubAccountInput,
   type JocaGithubAccountResult,
   type JocaGithubProjectStatus,
+  type JocaGithubTrustResult,
   type JocaMainBranches,
   jocaMainBranchesKey,
   type JocaPersonEntries,
   type JocaPersonEntry,
   jocaPersonValue,
   JocaProtectedBranches,
+  JocaTrustedPush,
   type ProjectId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -45,6 +47,10 @@ export function createJocaGithubCommands<R, E>(
     account: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:joca:github-account",
       tag: WS_METHODS.jocaGithubAccount,
+    }),
+    trust: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:joca:github-trust",
+      tag: WS_METHODS.jocaGithubTrust,
     }),
   };
 }
@@ -195,6 +201,23 @@ export const branchesWritten = (text: string): ReadonlyArray<string> | null =>
       ),
     ]),
   );
+
+const decodeTrusted = Schema.decodeUnknownOption(JocaTrustedPush);
+
+/** A place agents may send to without asking, as the person wrote it; `null` when it cannot be one. */
+export const trustedPushWritten = (address: string, branch: string): JocaTrustedPush | null =>
+  Option.getOrNull(decodeTrusted({ address: address.trim(), branch: branch.trim() }));
+
+/** Why the machine did not add a place to the list. */
+export const TRUST_REFUSED: Readonly<
+  Record<Exclude<JocaGithubTrustResult["state"], "saved">, string>
+> = {
+  public: msg("Anyone can see that repository, so sending there always asks you."),
+  unknown: msg(
+    "Nobody could say whether that repository is private, so it was not added. Try again later.",
+  ),
+  full: msg("The list is full. Remove one first."),
+};
 
 /**
  * What a written list changes. `removed` stops being protected, so the person confirms it. A branch

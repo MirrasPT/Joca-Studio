@@ -332,6 +332,8 @@ export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  /** An agent wrote over this message while it waited in the queue. Set by the server. */
+  rewritten: Schema.optional(Schema.Literal(true)),
   /**
    * The request translator on this message. While "preparing" the agent has not been given it;
    * "failed" went out in the person's own words.

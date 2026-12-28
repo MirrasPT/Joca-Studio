@@ -61,6 +61,8 @@ const SOLTA = new RegExp(String.raw`(?:~(?=\/)|(?!=))[\w./:@%+,=*?-]+${FIM}|~${F
 const DESVIO = /[12]?>>?(?![>&|(!])[ \t]*/uy;
 const PARA_O_OUTRO = new RegExp(String.raw`(?:2>&1|1?>&2)${FIM}`, "uy");
 const LIGA = /&&|\|\||\|(?!&)|;|\n/uy;
+/** Only `date` gets it, and it only says how the hour is written. */
+const FUSO = /TZ=[A-Za-z][\w+-]*(?:\/[A-Za-z][\w+-]*)*[ \t]+(?=date(?:[ \t\n;|&]|$))/uy;
 const NOME = /^(?:~?[\w./-]*\/)?[A-Za-z][\w.+-]*$/u;
 const MAX_LETRAS = 20_000;
 
@@ -91,6 +93,7 @@ export const lerPortaBash = (texto: string): ReadonlyArray<OrdemDoBash> | null =
     // A line may be empty, and one may go on after `|`, `&&` or `||`.
     come(/[ \t\n]*/uy);
     if (i >= texto.length) return liga === ";" ? ordens : null;
+    come(FUSO);
     const palavras: Array<PalavraDoBash> = [];
     const saidas: Array<PalavraDoBash> = [];
     for (;;) {

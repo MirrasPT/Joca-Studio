@@ -6,8 +6,8 @@ import type * as Effect from "effect/Effect";
 export interface PedidoDeDecisao {
   readonly aviso: JocaNotice;
   readonly decision: "approve" | "decline";
-  /** De um aviso só vem `once`; o decisor volta a recusar `always`. */
-  readonly scope: "once" | "always";
+  /** De um aviso só vem `once` ou `chat` (sempre neste chat); o decisor volta a recusar `always`. */
+  readonly scope: "once" | "chat" | "always";
   /** That the session that answers was shown all of what the notice hides. */
   readonly proof?: string | undefined;
   readonly aparelho?: string | undefined;

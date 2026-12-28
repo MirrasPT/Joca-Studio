@@ -1,13 +1,15 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ProjectId } from "./baseSchemas.ts";
-import { JocaGitBranch } from "./jocaGithubSettings.ts";
+import { JocaGitBranch, JocaTrustedPush } from "./jocaGithubSettings.ts";
 
 export {
+  JOCA_TRUSTED_PUSHES_MAX,
   JocaGitBranch,
   JocaMainBranches,
   jocaMainBranchesKey,
   JocaProtectedBranches,
+  JocaTrustedPush,
 } from "./jocaGithubSettings.ts";
 
 export const JocaGithubStatusInput = Schema.Struct({ projectId: ProjectId });
@@ -132,6 +134,18 @@ export const JocaGithubAccountResult = Schema.Union([
   Schema.Struct({ state: Schema.Literal("disconnected") }),
 ]);
 export type JocaGithubAccountResult = typeof JocaGithubAccountResult.Type;
+
+export const JocaGithubTrustInput = Schema.Struct({
+  action: Schema.Literals(["add", "remove"]),
+  push: JocaTrustedPush,
+});
+export type JocaGithubTrustInput = typeof JocaGithubTrustInput.Type;
+
+/** `public`, `unknown`: everyone reads that repository, or nobody could say, so it was not added. */
+export const JocaGithubTrustResult = Schema.Struct({
+  state: Schema.Literals(["saved", "public", "unknown", "full"]),
+});
+export type JocaGithubTrustResult = typeof JocaGithubTrustResult.Type;
 
 export const JOCA_GITHUB_DEVICE_URL = "https://github.com/login/device";
 

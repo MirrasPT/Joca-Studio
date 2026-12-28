@@ -7,6 +7,7 @@ import {
   type JocaPermissionRequest,
   type JocaPermissionSetInput,
   type JocaRequestHidden,
+  type JocaYoloChats,
   type ProjectId,
   type ScopedThreadRef,
   type ServerProvider,
@@ -91,6 +92,14 @@ export const createJocaPermissionCommands = <R, E>(
     label: "environment-data:joca:permission-set",
     tag: WS_METHODS.jocaPermissionSet,
   }),
+  removeFromChat: createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:joca:chat-permission-remove",
+    tag: WS_METHODS.jocaChatPermissionRemove,
+  }),
+  setYolo: createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:joca:chat-yolo-set",
+    tag: WS_METHODS.jocaChatYoloSet,
+  }),
   suspend: createEnvironmentRpcCommand(runtime, {
     label: "environment-data:joca:assistants-suspend",
     tag: WS_METHODS.jocaAssistantsSuspend,
@@ -100,6 +109,31 @@ export const createJocaPermissionCommands = <R, E>(
     tag: WS_METHODS.jocaActivityHistory,
   }),
 });
+
+/** What the mode picker shows of YOLO: nothing before the chat exists, or on a machine that has no such mode. */
+export const yoloInChat = (yolo: JocaYoloChats | undefined, threadId: ThreadId | null) =>
+  yolo === undefined || threadId === null
+    ? null
+    : { on: yolo.threadIds.includes(threadId), explain: !yolo.known };
+
+/** Picking a mode in a chat: another mode leaves YOLO, and the first time it is turned on it is explained. */
+export async function pickChatMode<Mode extends string>(input: {
+  readonly yolo: { readonly on: boolean; readonly explain: boolean };
+  readonly picked: Mode | "yolo";
+  readonly current: Mode;
+  readonly explain: () => Promise<boolean>;
+  /** False when the machine did not take it. */
+  readonly setYolo: (on: boolean) => Promise<boolean>;
+  readonly setMode: (mode: Mode) => void;
+}) {
+  const { yolo, picked } = input;
+  if (picked === "yolo") {
+    if (!yolo.on && (!yolo.explain || (await input.explain()))) await input.setYolo(true);
+    return;
+  }
+  if (yolo.on && !(await input.setYolo(false))) return;
+  if (picked !== input.current) input.setMode(picked);
+}
 
 /** The requests a chat shows: its own, and in an assistant's permanent chat everything it asks for. */
 export function permissionRequestsForThread(
@@ -155,7 +189,10 @@ export const permissionUnreadable = ({
   hidden === undefined && (description.includes("…") || textoCortado(description));
 
 export function permissionChoices(
-  request: Pick<JocaPermissionRequest, "canAlways" | "description" | "hidden" | "onlyDecline">,
+  request: Pick<
+    JocaPermissionRequest,
+    "canAlways" | "chatAlways" | "description" | "hidden" | "onlyDecline"
+  >,
   /** What its card hides or cuts is on the screen, whole. */
   shown = false,
 ): ReadonlyArray<JocaPermissionDecideInput["decision"]> {
@@ -167,7 +204,12 @@ export function permissionChoices(
   ) {
     return ["decline"];
   }
-  return request.canAlways ? ["once", "always", "decline"] : ["once", "decline"];
+  return [
+    "once",
+    ...(request.chatAlways === undefined ? [] : (["chat"] as const)),
+    ...(request.canAlways ? (["always"] as const) : []),
+    "decline",
+  ];
 }
 
 /** Paying, buying and deleting are never approved with one tap, on any screen. */

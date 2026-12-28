@@ -1,5 +1,7 @@
 import {
   type JocaAssistantsSuspendInput,
+  type JocaChatPermissionRemoveInput,
+  type JocaChatYoloSetInput,
   type JocaPermissionDecideInput,
   JocaPermissionError,
   type JocaPermissionSetInput,
@@ -62,6 +64,10 @@ export const handlers = Effect.fn("jocaPermissoesHandlers")(function* (aparelho:
       permissoes
         .definir({ ...input, by: PESSOA })
         .pipe(Effect.map((permissions) => ({ permissions }))),
+    [WS_METHODS.jocaChatPermissionRemove]: ({ id }: JocaChatPermissionRemoveInput) =>
+      permissoes.retirarNoChat(id).pipe(Effect.map((chats) => ({ chats }))),
+    [WS_METHODS.jocaChatYoloSet]: (input: JocaChatYoloSetInput) =>
+      permissoes.definirYolo({ ...input, by: PESSOA }).pipe(Effect.map((yolo) => ({ yolo }))),
     [WS_METHODS.jocaAssistantsSuspend]: Effect.fn("jocaAssistantsSuspend")(function* ({
       suspended,
     }: JocaAssistantsSuspendInput) {

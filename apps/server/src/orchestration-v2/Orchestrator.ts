@@ -15234,6 +15234,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const editedAttachments =
       command.attachments === undefined ? {} : { attachments: command.attachments };
     const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } = queuedMessage;
+    const byAgent = command.editedByAgent;
+    /** What an agent writes over a message is that agent's, whoever wrote it first. */
+    const authored = <
+      A extends Pick<OrchestrationV2ConversationMessage, "senderThreadId" | "linkedSender">,
+    >(
+      edited: A,
+    ) => {
+      if (byAgent === undefined) return edited;
+      const { senderThreadId: _sender, linkedSender: _linked, ...rest } = edited;
+      return { ...rest, ...byAgent, createdBy: "agent" as const, creationSource: "mcp" as const };
+    };
     yield* emitEvent({
       type: "message.updated",
       threadId: command.threadId,
@@ -15242,10 +15253,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
       payload: withoutGuestAttribution({
-        ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
+        ...authored(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
         text: command.text,
         ...editedAttachments,
         ...(command.context ? { context: command.context } : {}),
+        // In the context, which goes with the message however it is sent on.
+        ...(byAgent === undefined || byAgent.senderThreadId === queuedMessage.senderThreadId
+          ? {}
+          : {
+              context: {
+                ...(queuedMessage.context ?? { version: 1 as const, records: [] }),
+                rewritten: true as const,
+              },
+            }),
         updatedAt: now,
       }),
     });
@@ -15258,7 +15278,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
         payload: withoutGuestAttribution({
-          ...queuedTurnItem,
+          ...authored(queuedTurnItem),
           text: command.text,
           ...editedAttachments,
           ...(command.context ? { context: command.context } : {}),

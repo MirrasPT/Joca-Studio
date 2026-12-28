@@ -171,6 +171,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import {
   resolveSidebarRowLines,
   sidebarRowItemFlexClassName,
+  type sidebarThreadRowVariant,
   type SidebarRowItemId,
   type SidebarRowLayout,
   type SidebarRowLine,
@@ -887,8 +888,9 @@ type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
+  // "folder-card" is the arranged card in a folder, with the folder rows' actions.
   // "outline" is a row under a thread group.
-  variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  variant: ReturnType<typeof sidebarThreadRowVariant> | "outline";
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1048,19 +1050,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     readOpensPullRequestsInRightPanel,
     renamingTitle,
     thread,
-    variant: requestedVariant,
+    variant,
     variantAction,
   } = props;
   // JOCA: arquivo-pcs — a chat another chat opened is a low one-line row: it shows the work, quietly.
   const delegatedFrom = thread.delegatedFrom;
   const compact = delegatedFrom != null;
-  const variant = !compact
-    ? requestedVariant
-    : requestedVariant === "card"
-      ? "slim"
-      : requestedVariant === "folder-multiline"
-        ? "folder"
-        : requestedVariant;
+  const folderCard = variant === "folder-card";
+  const isCard = variant === "card" || folderCard;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
   const severalMachines = useEnvironmentIdentities().length > 1;
@@ -1386,7 +1383,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   // A spacer on the title's line takes the free space, so the title keeps its natural width.
   const titleStretches =
-    variant !== "card" ||
+    !isCard ||
     !(["top", "middle", "bottom"] as const).some(
       (line) =>
         props.layout[line].some((token) => token.id === "title") &&
@@ -1394,7 +1391,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     );
   // Cards can let a long title wrap onto a second line; slim and folder rows stay one line.
   const titleWraps =
-    variant === "card" &&
+    isCard &&
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
@@ -1408,7 +1405,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // Stretched, so a spacer on the title's line cannot take half the field.
       className={cn(
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, true),
-        variant !== "card" && "-mx-1",
+        !isCard && "-mx-1",
       )}
     />
   ) : (
@@ -1635,7 +1632,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       providerEntryByInstanceId={props.providerEntryByInstanceId}
     />
   );
-  const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
+  const wakeLabel =
+    variantAction === "unsnooze" && props.snoozedUntil !== null ? (
+      <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
+        {/* The clock tells a wake time from an age at a glance. */}
+        <AlarmClockIcon aria-hidden className="size-3" />
+        <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
+      </span>
+    ) : null;
+  // A folder keeps its settled threads, so a card there dates them as its folder row did.
+  const activityTime = (
+    <RelativeTimeLabel
+      timestamp={
+        folderCard && variantAction === "unsettle"
+          ? resolveSettledThreadTimestamp(thread)
+          : resolveThreadActivityTimestamp(thread)
+      }
+    />
+  );
   const runningSubagents = thread.runningSubagentCount ?? 0;
   const subagentsLabel = gt`${plural(
     { count: runningSubagents },
@@ -1664,6 +1678,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
+  ) : folderCard && wakeLabel !== null ? (
+    wakeLabel
   ) : topStatus ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
   ) : null;
@@ -1735,7 +1751,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             className={cn(
               sidebarRowItemFlexClassName(token, titleStretches),
               // An empty spacer still adds a gap, which would cut a truncated title short.
-              variant === "card" && "-ml-1.5",
+              isCard && "-ml-1.5",
             )}
           />
         );
@@ -1750,6 +1766,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return (
           <>
             {title}
+            {folderCard ? <DonoDoBot thread={thread} /> : null}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -1781,7 +1798,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
   // and so does the top line, where hover controls narrow the title and would make it rewrap.
   const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
-  const inFolderVariant = variant !== "card" && variant !== "slim";
+  const inFolderVariant = !isCard && variant !== "slim";
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.
   // An outline row ends the line under its title with its pull request and provider icon.
@@ -1893,7 +1910,63 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
-  if (variant !== "card") {
+  // Outline rows show no time, so the hover controls take their own room instead of covering
+  // the traits at the end of the line.
+  // A folder card's label leaves the slot on hover, so its control stands in the label's place
+  // instead of over the delete button.
+  const controlsTakeRoom = folderCard
+    ? "focus-visible:static group-any-hover/sidebar-row:static"
+    : variant === "outline" && "group-any-hover/sidebar-row:static";
+  // JOCA: D-PAINEL — rows in a folder archive where the flat list settles.
+  const quickArchive = variant !== "card" && variant !== "slim" && variantAction === "settle";
+  // The label only steps aside for a control that takes its place.
+  const hoverControlRenders =
+    // JOCA: D-PAINEL
+    quickArchive ||
+    (variantAction === "unsnooze"
+      ? props.snoozeSupported
+      : props.settlementSupported || (variantAction !== "unsettle" && showSnoozeButton));
+  // A snoozed or settled thread's way back.
+  const shelfButton =
+    variantAction === "unsnooze" ? (
+      <button
+        type="button"
+        aria-label={gt`Wake thread now`}
+        onClick={handleUnsnoozeClick}
+        onPointerDown={handleActionPointerDown}
+        className={cn(
+          "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+          controlsTakeRoom,
+        )}
+      >
+        <AlarmClockOffIcon className="mb-px size-3" />
+      </button>
+    ) : variantAction === "unsettle" ? (
+      <SharedTooltipTrigger
+        side="right"
+        render={
+          <button
+            type="button"
+            aria-label={gt`Un-settle thread`}
+            onClick={handleUnsettleClick}
+            onPointerDown={handleActionPointerDown}
+            className={cn(
+              "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+              controlsTakeRoom,
+            )}
+          />
+        }
+        label={
+          <>
+            <T>Un-settle thread</T>
+          </>
+        }
+      >
+        <Undo2Icon className="mb-px size-3.5" />
+      </SharedTooltipTrigger>
+    ) : null;
+
+  if (!isCard) {
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || multiline;
@@ -1910,18 +1983,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           ? "[contain-intrinsic-size:auto_--spacing(6)]"
           : "[contain-intrinsic-size:auto_--spacing(9)]",
     );
-    // Outline rows show no time, so the hover controls take their own room instead of covering
-    // the traits at the end of the line.
-    const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
-    // JOCA: D-PAINEL
-    const quickArchive = inFolder && variantAction === "settle";
-    // The label only steps aside for a control that takes its place.
-    const hoverControlRenders =
-      // JOCA: D-PAINEL
-      quickArchive ||
-      (variantAction === "unsnooze"
-        ? props.snoozeSupported
-        : props.settlementSupported || (variantAction !== "unsettle" && showSnoozeButton));
     return (
       <li
         data-thread-item={threadKey}
@@ -2108,12 +2169,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <span className="text-xs">
                       <PendingSyncLabel />
                     </span>
-                  ) : variantAction === "unsnooze" && props.snoozedUntil !== null ? (
-                    <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
-                      {/* The clock tells a wake time from an age at a glance. */}
-                      <AlarmClockIcon aria-hidden className="size-3" />
-                      <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
-                    </span>
+                  ) : wakeLabel !== null ? (
+                    wakeLabel
                   ) : (inFolder || isWokeStatus) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
@@ -2138,87 +2195,53 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     </span>
                   )}
                 </span>
-                {!hoverControlRenders ? null : variantAction === "unsnooze" ? (
-                  <button
-                    type="button"
-                    aria-label={gt`Wake thread now`}
-                    onClick={handleUnsnoozeClick}
-                    onPointerDown={handleActionPointerDown}
-                    className={cn(
-                      "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                      controlsTakeRoom,
-                    )}
-                  >
-                    <AlarmClockOffIcon className="mb-px size-3" />
-                  </button>
-                ) : quickArchive ? (
+                {!hoverControlRenders ? null : quickArchive ? (
                   // JOCA: D-PAINEL
                   <QuickArchiveButton threadRef={threadRef} title={thread.title} />
-                ) : variantAction === "unsettle" ? (
-                  <SharedTooltipTrigger
-                    side="right"
-                    render={
-                      <button
-                        type="button"
-                        aria-label={gt`Un-settle thread`}
-                        onClick={handleUnsettleClick}
-                        onPointerDown={handleActionPointerDown}
-                        className={cn(
-                          "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                          controlsTakeRoom,
-                        )}
-                      />
-                    }
-                    label={
-                      <>
-                        <T>Un-settle thread</T>
-                      </>
-                    }
-                  >
-                    <Undo2Icon className="mb-px size-3.5" />
-                  </SharedTooltipTrigger>
                 ) : (
-                  <span
-                    className={cn(
-                      "pointer-events-none absolute inset-y-0 right-0 -mr-2 flex items-stretch self-stretch opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                      showSnoozeButton && "group-any-hover/sidebar-row:static",
-                      controlsTakeRoom,
-                      showSnoozeButton && "has-[:focus-visible]:static",
-                      snoozeMenuOpen && "pointer-events-auto static opacity-100",
-                    )}
-                  >
-                    {showSnoozeButton ? (
-                      <SnoozeMenuButton
-                        open={snoozeMenuOpen}
-                        onOpenChange={setSnoozeMenuOpen}
-                        onSnooze={handleSnoozePreset}
-                        timestampFormat={props.timestampFormat}
-                        environmentId={thread.environmentId}
-                        onDismissWoke={handleDismissWoke}
-                      />
-                    ) : null}
-                    {props.settlementSupported ? (
-                      <SharedTooltipTrigger
-                        side="right"
-                        render={
-                          <button
-                            type="button"
-                            aria-label={gt`Settle thread`}
-                            onClick={handleSettleClick}
-                            onPointerDown={handleActionPointerDown}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
-                          />
-                        }
-                        label={
-                          <>
-                            <T>Settle thread</T>
-                          </>
-                        }
-                      >
-                        <CheckIcon className="size-3" />
-                      </SharedTooltipTrigger>
-                    ) : null}
-                  </span>
+                  (shelfButton ?? (
+                    <span
+                      className={cn(
+                        "pointer-events-none absolute inset-y-0 right-0 -mr-2 flex items-stretch self-stretch opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                        showSnoozeButton && "group-any-hover/sidebar-row:static",
+                        controlsTakeRoom,
+                        showSnoozeButton && "has-[:focus-visible]:static",
+                        snoozeMenuOpen && "pointer-events-auto static opacity-100",
+                      )}
+                    >
+                      {showSnoozeButton ? (
+                        <SnoozeMenuButton
+                          open={snoozeMenuOpen}
+                          onOpenChange={setSnoozeMenuOpen}
+                          onSnooze={handleSnoozePreset}
+                          timestampFormat={props.timestampFormat}
+                          environmentId={thread.environmentId}
+                          onDismissWoke={handleDismissWoke}
+                        />
+                      ) : null}
+                      {props.settlementSupported ? (
+                        <SharedTooltipTrigger
+                          side="right"
+                          render={
+                            <button
+                              type="button"
+                              aria-label={gt`Settle thread`}
+                              onClick={handleSettleClick}
+                              onPointerDown={handleActionPointerDown}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
+                            />
+                          }
+                          label={
+                            <>
+                              <T>Settle thread</T>
+                            </>
+                          }
+                        >
+                          <CheckIcon className="size-3" />
+                        </SharedTooltipTrigger>
+                      ) : null}
+                    </span>
+                  ))
                 )}
                 {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
               </span>
@@ -2277,6 +2300,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+            // JOCA: A7.2 — lines up with the folder name, as the folder rows do.
+            folderCard && props.navigationParent !== undefined && "ps-9",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
@@ -2308,32 +2333,52 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : (
               <span
                 className={cn(
-                  "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+                  "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 justify-end text-xs",
+                  // The folder actions are taller than the line, and hang over it evenly.
+                  folderCard ? "items-center" : "items-stretch",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
               >
+                {/* JOCA: A7.3 */}
+                {folderCard ? (
+                  <QuickDeleteButton
+                    threadKey={threadKey}
+                    threadRef={threadRef}
+                    title={thread.title}
+                  />
+                ) : null}
                 <span
                   className={cn(
                     // With no controls to swap in, the label stays put and hover cannot reflow the title.
-                    !hasStatusSlotControls
+                    !(folderCard ? hoverControlRenders : hasStatusSlotControls)
                       ? undefined
-                      : cn(
-                          "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
-                          // The open menu takes the row's hover, so it holds the label where hover
-                          // put it.
-                          snoozeMenuOpen && "absolute right-0 opacity-0",
-                        ),
+                      : // JOCA: D-PAINEL
+                        folderCard && quickArchive
+                        ? "group-any-hover/sidebar-row:hidden"
+                        : cn(
+                            "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
+                            // The open menu takes the row's hover, so it holds the label where hover
+                            // put it.
+                            snoozeMenuOpen && "absolute right-0 opacity-0",
+                          ),
                     "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
-                  {statusInSlot && statusNode !== null ? (
-                    statusNode
-                  ) : timeInStatusSlot ? (
-                    <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-                  ) : null}
+                  {statusInSlot && statusNode !== null
+                    ? statusNode
+                    : timeInStatusSlot
+                      ? activityTime
+                      : null}
                 </span>
-                {hasStatusSlotControls ? (
+                {folderCard ? (
+                  // JOCA: D-PAINEL
+                  quickArchive ? (
+                    <QuickArchiveButton threadRef={threadRef} title={thread.title} />
+                  ) : hoverControlRenders ? (
+                    shelfButton
+                  ) : null
+                ) : hasStatusSlotControls ? (
                   <span
                     className={cn(
                       // Mouse clicks leave Settle focused; focus-within would pin controls over

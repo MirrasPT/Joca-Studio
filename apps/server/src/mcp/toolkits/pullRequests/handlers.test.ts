@@ -193,6 +193,7 @@ const layerBaseSupport = WorkspaceFolders.layer.pipe(
 const noQuestions = {
   avaliar: () => Effect.succeed(null),
   deixarPassar: () => Effect.void,
+  comandoComecou: () => Effect.void,
   comandoAcabou: () => Effect.void,
   esquecerPassesParados: Effect.void,
   avaliarEnvio: () => Effect.succeed(null),

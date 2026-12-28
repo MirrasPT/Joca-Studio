@@ -1,12 +1,15 @@
 /** The projects on GitHub: where each stands, and what an agent sends, brings, joins and publishes. */
 import {
   type EnvironmentId,
+  JOCA_TRUSTED_PUSHES_MAX,
   JocaGithubError,
   type JocaGithubMachine,
   type JocaGithubOverview,
   type JocaGithubProjectStatus,
   type JocaGithubSyncInput,
   type JocaGithubSyncResult,
+  type JocaGithubTrustInput,
+  type JocaGithubTrustResult,
   jocaMainBranchesKey,
   type JocaMainBranches,
   jocaPersonValue,
@@ -37,6 +40,7 @@ import { makePedidos } from "./pedidos.ts";
 import { curto, pergunta } from "./pergunta.ts";
 import { isMain } from "./ramos.ts";
 import { makeRegra } from "./regra.ts";
+import { temNomeInteiro } from "./publico.ts";
 import { definirRegraDoGithub, definirRegraDosEnvios } from "./regraRegisto.ts";
 import {
   bringBranch,
@@ -73,6 +77,10 @@ export class JocaGithub extends Context.Service<
       input: JocaGithubSyncInput,
       caller: SyncCaller,
     ) => Effect.Effect<JocaGithubSyncResult, JocaGithubError>;
+    /** Only ever called for a person: where a normal push of the agents goes without asking. */
+    readonly trust: (
+      input: JocaGithubTrustInput,
+    ) => Effect.Effect<JocaGithubTrustResult, JocaGithubError>;
     /** Answers another of the person's machines. */
     readonly answerPeer: (request: PeerRequest) => Effect.Effect<PeerAnswer, JocaGithubError>;
   }
@@ -130,6 +138,7 @@ const make = Effect.gen(function* () {
       }),
   );
   const lock = yield* Semaphore.make(1);
+  const trustLock = yield* Semaphore.make(1);
   const seen = new Map<string, Seen>();
 
   const projectOf = Effect.fnUntraced(function* (projectId: ProjectId) {
@@ -138,6 +147,27 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(() => refuse("The project could not be read.")));
     return Option.isSome(shell) ? shell.value : yield* refuse("This project does not exist here.");
   });
+
+  const trust: JocaGithub["Service"]["trust"] = Effect.fn("JocaGithub.trust")(
+    function* ({ action, push }) {
+      const { jocaTrustedPushes: now } = yield* settings.getSettings;
+      const others = now.filter(
+        ({ address, branch }) => address !== push.address || branch !== push.branch,
+      );
+      if (action === "add") {
+        if (others.length >= JOCA_TRUSTED_PUSHES_MAX) return { state: "full" } as const;
+        // A name with no dot may be a shortcut of this machine's to any place, a public one too.
+        const isPublic = temNomeInteiro(push.address) ? yield* regra.publico(push.address) : null;
+        if (isPublic !== false) return { state: isPublic === null ? "unknown" : "public" } as const;
+      }
+      yield* settings.updateSettings({
+        jocaTrustedPushes: action === "add" ? [...others, push] : others,
+      });
+      return { state: "saved" } as const;
+    },
+    trustLock.withPermits(1),
+    Effect.mapError(() => refuse("This machine could not read or save its settings.")),
+  );
 
   const askMachine = Effect.fn("JocaGithub.askMachine")(function* (
     environmentId: EnvironmentId,
@@ -450,6 +480,7 @@ const make = Effect.gen(function* () {
   });
 
   return JocaGithub.of({
+    trust,
     overview: Effect.gen(function* () {
       const shells = yield* projects
         .listShells()

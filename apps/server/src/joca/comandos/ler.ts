@@ -3,6 +3,7 @@
  * `sudo`, `xargs` and the like. Pure. No barrier against an agent that hides what it does: code in
  * another language is only searched for the words that matter (`opacos`).
  */
+import { ondeTrabalha } from "./ondeTrabalha.ts";
 import { type Item, type Palavra, separar, type Shell } from "./palavras.ts";
 import { umaEscrita } from "./pasta.ts";
 import { comTemporaria, deMktemp, temporariasDo } from "./temporarias.ts";
@@ -16,6 +17,8 @@ export interface Corrida {
   readonly args: ReadonlyArray<Palavra>;
   /** Where it may run: the likely folder first, then where a `cd` that failed would leave it. */
   readonly pastas: ReadonlyArray<Pasta>;
+  /** Where it works, when its own options say another place: `npm --prefix x`, `pnpm --filter x`. */
+  readonly trabalha?: ReadonlyArray<Pasta>;
   readonly ficheiros: ReadonlyArray<{ readonly escreve: boolean; readonly alvo: Palavra }>;
   readonly entradas: ReadonlyArray<string>;
   /** Shared by commands joined by `&&`: the later one runs only if the earlier one worked. */
@@ -25,6 +28,8 @@ export interface Corrida {
   readonly shell: Shell;
   /** On another machine, in a container, or with another environment than the agent's. */
   readonly longe?: true;
+  /** PowerShell: a value, as in `$_.Name -match 'x\.ps1'`. Only `&` and `.` run what one names. */
+  readonly expressao?: true;
 }
 
 export interface Leitura {
@@ -35,6 +40,8 @@ export interface Leitura {
   readonly valores: ReadonlyArray<Palavra>;
   /** Some of it is left running with `&`. */
   readonly solta: boolean;
+  /** Each text that PowerShell reads, as it is written. */
+  readonly emPowerShell: ReadonlyArray<string>;
 }
 
 export interface OndeCorre {
@@ -44,11 +51,20 @@ export interface OndeCorre {
   readonly casa?: string | undefined;
   /** Whether a folder is there: a `cd` into it cannot fail. */
   readonly existe?: ((pasta: string) => boolean) | undefined;
+  /** The folders of the packages a command picks; `null` when they cannot be told. */
+  readonly pacotes?:
+    | ((
+        pasta: string,
+        quais: ReadonlyArray<string>,
+        naRaiz: boolean,
+      ) => ReadonlyArray<string> | null)
+    | undefined;
 }
 
 const MAX_ENCAIXES = 6;
 const MAX_CORRIDAS = 2000;
 const MAX_PASTAS = 4;
+const MAX_PACOTES = 50;
 
 const CHAVES = new Set(
   "if then elif else fi while until do done time ! { } esac coproc try".split(" "),
@@ -56,6 +72,11 @@ const CHAVES = new Set(
 const CABECALHOS = new Set(["for", "case", "select", "function", "foreach"]);
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "ash", "fish"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
+/** They look like a glob or a variable of `cmd`. */
+const ATALHOS_DO_TUBO: ReadonlyMap<string, string> = new Map([
+  ["%", "foreach-object"],
+  ["?", "where-object"],
+]);
 /** They run what comes after them, here. */
 const ENVOLVEM = new Set(
   "sudo doas env timeout gtimeout nice ionice nohup command builtin exec stdbuf setsid winpty start start-process saps npx bunx pnpx xargs parallel watch busybox dotenv doppler direnv caffeinate script chronic unbuffer rtk fvm".split(
@@ -87,7 +108,7 @@ const PROCURADOS = new Set(
   ),
 );
 /** What `pnpm` and `yarn` do themselves; any other word is a program of the project, as in `npx`. */
-const DO_GESTOR = new Set(
+export const DO_GESTOR = new Set(
   "add approve-builds audit bin bugs cache cat-file cat-index ci completion config constraints create dedupe deploy dlx doctor env exec explain fetch find-hash get help i ignored-builds import info init install install-test it licenses link list ll login logout ls node npm open outdated owner pack patch patch-commit patch-remove pkg plugin ping prefix prune publish rb rebuild recursive remove restart rm root run search self-update server set setup start stage store t tag team test token tst un uninstall unlink unpublish unplug up update upgrade upgrade-interactive version versions view whoami why workspace workspaces x".split(
     " ",
   ),
@@ -144,6 +165,8 @@ const nomeDoPrograma = (texto: string): string =>
     .replace(/(?<=\w)@[\w.^~-]+$/u, "")
     .replace(/\.(?:exe|cmd|bat|ps1|com)$/iu, "")
     .toLowerCase()
+    // How a server with more than one version of it has it: `php8.4`, `ea-php84` on cPanel.
+    .replace(/^(?:ea-|alt-|ls)?(php|ruby|perl|node)(?:-?\d[\d.]*|-cli|js)?$/u, "$1")
     // The names of the npm packages that install `firebase` and `eas`.
     .replace(/^(?:(firebase)-tools|(eas)-cli)$/u, "$1$2");
 
@@ -183,6 +206,25 @@ const unicas = (pastas: ReadonlyArray<Pasta>): ReadonlyArray<Pasta> => {
   return todas.length > MAX_PASTAS ? [todas[0]!, null] : todas;
 };
 
+/** The folders a program works in, when its own options send it elsewhere. */
+const pastasDoTrabalho = (
+  programa: string,
+  args: ReadonlyArray<Palavra>,
+  pastas: ReadonlyArray<Pasta>,
+  pacotesEm: OndeCorre["pacotes"],
+): ReadonlyArray<Pasta> => {
+  const { vai, pacotes, naRaiz, talvezAqui } = ondeTrabalha(programa, args);
+  const comPacotes = pacotes.length > 0 || naRaiz;
+  if (vai.length === 0 && !comPacotes) return pastas;
+  const la = pastas
+    .map((pasta) => vai.reduce<Pasta>(pastaDe, pasta))
+    .flatMap<Pasta>((pasta) =>
+      !comPacotes || pasta === null ? [pasta] : (pacotesEm?.(pasta, pacotes, naRaiz) ?? [null]),
+    );
+  const todas = [...new Set([...la, ...(talvezAqui ? pastas : [])])];
+  return todas.length > MAX_PACOTES ? [todas[0]!, null] : todas;
+};
+
 export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
   const corridas: Array<Corrida> = [];
   const opacos: Array<string> = [];
@@ -191,6 +233,7 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
   const temporarias = temporariasDo(comando);
   /** What this command writes into files, in case it then runs one. */
   const escritos: Array<string> = [];
+  const emPowerShell: Array<string> = [];
   let cadeia = 0;
   let algumaSolta = false;
 
@@ -206,6 +249,7 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
       opacos.push(texto);
       return;
     }
+    if (shell === "powershell") emPowerShell.push(texto);
     const lido = separar(texto, shell, onde.casa);
     if (lido.ilegivel) opacos.push(texto);
     algumaSolta ||= lido.solta;
@@ -230,6 +274,7 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
       const entradas = veio === null ? item.entradas : [...item.entradas, veio];
       const noTubo = item.ligacao === "|" || itens[indice + 1]?.ligacao === "|";
       const palavras = [...item.palavras];
+      let mudaCampo = false;
       while (CHAVES.has(palavras[0]?.texto ?? "")) palavras.shift();
       for (;;) {
         const atribui = /^([A-Za-z_]\w*)\+?=([\s\S]*)$/u.exec(palavras[0]?.texto ?? "");
@@ -238,6 +283,7 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
           /^\$/u.test(palavras[0]?.texto ?? "") &&
           palavras[1]?.texto === "=";
         if (atribui === null && !dePS) break;
+        mudaCampo ||= dePS && palavras[0]!.texto.includes(".");
         const nome = atribui?.[1] ?? palavras[0]!.texto.slice(1).replace(/^env:/iu, "");
         // `$a = 'push','origin'`: a list, for `git @a`.
         const lista = dePS && palavras.length > 3 ? palavras.slice(2) : null;
@@ -258,6 +304,12 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
         cadeia,
         shell,
         ...(escopo.longe === true ? { longe: true as const } : {}),
+        ...(shell === "powershell" &&
+        item.ligacao !== "&" &&
+        !mudaCampo &&
+        (palavras[0]?.aspas === true || /^[$[]/u.test(palavras[0]?.texto ?? ""))
+          ? { expressao: true as const }
+          : {}),
       };
       const cabecalho = palavras[0]?.texto.toLowerCase() ?? "";
       if (CABECALHOS.has(cabecalho)) {
@@ -299,26 +351,41 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
       opacos.push(linha);
       return null;
     }
-    const programa = primeira.dinamica ? "" : nomeDoPrograma(primeira.texto);
-    const juntar = (qual = programa, comArgs: ReadonlyArray<Palavra> = args) =>
-      corridas.push({ ...base, programa: qual, args: comArgs, linha });
-    const dentro = (texto: string, shell: Shell) =>
+    const atalho = base.shell === "powershell" ? ATALHOS_DO_TUBO.get(primeira.texto) : undefined;
+    const programa = atalho ?? (primeira.dinamica ? "" : nomeDoPrograma(primeira.texto));
+    const la = (quais: ReadonlyArray<Palavra> = args) =>
+      pastasDoTrabalho(programa, quais, base.pastas, onde.pacotes);
+    const juntar = () => {
+      const trabalha = la();
+      corridas.push({
+        ...base,
+        programa,
+        args,
+        linha,
+        ...(trabalha === base.pastas ? {} : { trabalha }),
+      });
+    };
+    const dentro = (texto: string, shell: Shell, pastas = escopo.pastas) =>
       lerTexto(
         texto,
         shell,
         {
-          pastas: escopo.pastas,
+          pastas,
           alternativas: [],
           ...(base.longe === true ? { longe: true } : {}),
         },
         nivel + 1,
       );
-    const seguir = (outras: ReadonlyArray<Palavra>, longe = base.longe === true) => {
-      const onde = longe ? { longe: true as const } : {};
+    const seguir = (
+      outras: ReadonlyArray<Palavra>,
+      longe = base.longe === true,
+      pastas = base.pastas,
+    ) => {
+      const doOutro = longe ? { longe: true as const } : {};
       return correr(
         outras,
-        { ...base, ficheiros: [], ...onde },
-        { ...escopo, pastas: base.pastas, ...onde },
+        { ...base, ficheiros: [], pastas, ...doOutro },
+        { ...escopo, pastas, ...doOutro },
         noTubo,
         nivel + 1,
       );
@@ -387,17 +454,18 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
       const qual = args[opcao]?.texto.toLowerCase() ?? "";
       const resto = args.slice(opcao + 1);
       if (/^-e/u.test(qual)) {
-        dentro(Buffer.from(resto[0]?.texto ?? "", "base64").toString("utf16le"), "powershell");
+        const codificado = Buffer.from(resto[0]?.texto ?? "", "base64").toString("utf16le");
+        dentro(codificado, "powershell", la());
       } else if (/^-f/u.test(qual)) correrEscritos();
       else if (qual.startsWith("-c") && resto[0]?.texto !== "-")
-        dentro(citadas(resto), "powershell");
+        dentro(citadas(resto), "powershell", la());
       else {
-        for (const texto of base.entradas) dentro(texto, "powershell");
+        for (const texto of base.entradas) dentro(texto, "powershell", la());
         const solto = args.findIndex(
           ({ texto }, indice) =>
             !texto.startsWith("-") && !/^-(?:ex|w|v|con|cus)/iu.test(args[indice - 1]?.texto ?? ""),
         );
-        if (solto !== -1) dentro(citadas(args.slice(solto)), "powershell");
+        if (solto !== -1) dentro(citadas(args.slice(solto)), "powershell", la());
       }
       return null;
     }
@@ -451,7 +519,12 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
           continue;
         const fim = args.findIndex(({ texto }, onde) => onde > indice && /^[;+]$/u.test(texto));
         const corpo = args.slice(indice + 1, fim === -1 ? undefined : fim);
-        seguir(corpo.map((palavra) => (palavra.texto.includes("{}") ? PREENCHIDA : palavra)));
+        seguir(
+          corpo.map((palavra) => (palavra.texto.includes("{}") ? PREENCHIDA : palavra)),
+          undefined,
+          // In the folder of each one it finds.
+          /^-(?:exec|ok)dir$/u.test(args[indice]!.texto) ? [null] : undefined,
+        );
         if (fim !== -1) indice = fim;
       }
       return null;
@@ -463,13 +536,16 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
         dentro(
           juntas(args.slice(foreach + 1).filter(({ texto }) => texto !== "--recursive")),
           "bash",
+          [null],
         );
       const bissecta = args.findIndex(({ texto }) => texto === "bisect");
-      if (bissecta !== -1 && args[bissecta + 1]?.texto === "run") seguir(args.slice(bissecta + 2));
+      if (bissecta !== -1 && args[bissecta + 1]?.texto === "run") {
+        seguir(args.slice(bissecta + 2), undefined, la());
+      }
       for (const [indice, { texto }] of args.entries()) {
         if ((texto === "-x" || texto === "--exec") && args.some((arg) => arg.texto === "rebase")) {
-          dentro(args[indice + 1]?.texto ?? "", "bash");
-        } else if (texto.startsWith("--exec=")) dentro(texto.slice(7), "bash");
+          dentro(args[indice + 1]?.texto ?? "", "bash", la());
+        } else if (texto.startsWith("--exec=")) dentro(texto.slice(7), "bash", la());
       }
       return null;
     }
@@ -482,7 +558,7 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
       const alvo = depois.findIndex(({ texto }) => !texto.startsWith("-"));
       // `npm run publish` runs a script with that name, not the program.
       if (alvo !== -1 && (args[executa]!.texto !== "run" || /^(?:uv|poetry)$/u.test(programa))) {
-        seguir(depois.slice(alvo));
+        seguir(depois.slice(alvo), undefined, la());
       }
       return null;
     }
@@ -495,7 +571,7 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
       const inicio = args[alvo]?.texto === "workspace" ? alvo + 2 : alvo;
       if (args[inicio] !== undefined && !DO_GESTOR.has(args[inicio]!.texto)) {
         juntar();
-        seguir(args.slice(inicio));
+        seguir(args.slice(inicio), undefined, la());
         return null;
       }
     }
@@ -513,7 +589,11 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
       const deProcesso = /^(?:start-process|saps|start)$/u.test(programa);
       const uteis = deProcesso
         ? args
-            .filter(({ texto }) => !/^-(?:argumentlist|args|filepath|a|f)$/iu.test(texto))
+            .filter(
+              ({ texto }, indice) =>
+                !/^-(?:argumentlist|args|filepath|a|f|wo\w*)$/iu.test(texto) &&
+                !/^-wo\w*$/iu.test(args[indice - 1]?.texto ?? ""),
+            )
             .flatMap((palavra) =>
               palavra.dinamica ? [palavra] : palavra.texto.split(/\s+/u).map(solta),
             )
@@ -537,8 +617,9 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
           args.some(({ texto }) =>
             /^(?:-|-[a-z]*[iu].*|--ignore-environment|--unset.*)$/u.test(texto),
           ));
+      const pastas = la(valores === undefined ? args : args.slice(0, opcoes));
       for (const inicio of new Set([primeiro, conhecido])) {
-        if (inicio !== -1) seguir(comTudo.slice(inicio), semAmbiente);
+        if (inicio !== -1) seguir(comTudo.slice(inicio), semAmbiente, pastas);
       }
       return null;
     }
@@ -589,5 +670,5 @@ export const lerComando = (comando: string, onde: OndeCorre): Leitura => {
   };
 
   lerTexto(comando, onde.shell, { pastas: [onde.pasta], alternativas: [] }, 0);
-  return { corridas, opacos, valores, solta: algumaSolta };
+  return { corridas, opacos, valores, solta: algumaSolta, emPowerShell };
 };

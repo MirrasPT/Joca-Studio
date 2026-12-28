@@ -9,12 +9,15 @@ import {
   JocaGithubOverview,
   JocaGithubProjectStatus,
   JocaGithubStatusInput,
+  JocaGithubTrustInput,
+  JocaGithubTrustResult,
 } from "./jocaGithub.ts";
 
 export const methods = {
   jocaGithubOverview: "joca.githubOverview",
   jocaGithubStatus: "joca.githubStatus",
   jocaGithubAccount: "joca.githubAccount",
+  jocaGithubTrust: "joca.githubTrust",
 } as const;
 
 const error = Schema.Union([JocaGithubError, EnvironmentAuthorizationError]);
@@ -33,6 +36,11 @@ export const rpcs = [
   Rpc.make(methods.jocaGithubAccount, {
     payload: JocaGithubAccountInput,
     success: JocaGithubAccountResult,
+    error,
+  }),
+  Rpc.make(methods.jocaGithubTrust, {
+    payload: JocaGithubTrustInput,
+    success: JocaGithubTrustResult,
     error,
   }),
 ] as const;

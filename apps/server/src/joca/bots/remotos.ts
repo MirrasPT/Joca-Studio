@@ -1,4 +1,4 @@
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { AssistantId, EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -49,11 +49,21 @@ const PorConfirmar = Schema.Struct({
 });
 export type PorConfirmar = typeof PorConfirmar.Type;
 
+/** A chat on a linked machine that an assistant of this one opened, or wrote to. */
+const Conversa = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  assistantId: AssistantId,
+});
+export type Conversa = typeof Conversa.Type;
+
 const Ficheiro = Schema.Struct({
   versao: Schema.Literal(1),
   bots: Schema.Array(BotRemoto),
   /** Launches sent to a machine that has not confirmed them: it may hold a bot nobody follows. */
   porConfirmar: Schema.optional(Schema.Array(PorConfirmar)),
+  /** Newest first. */
+  conversas: Schema.optional(Schema.Array(Conversa)),
   /** How deep the bots here that another machine's bot launched already are. */
   niveis: Schema.optional(
     Schema.Array(Schema.Struct({ threadId: ThreadId, nivel: Schema.Number })),
@@ -72,6 +82,9 @@ export const mesmoBot = (
   a: Pick<BotRemoto, "environmentId" | "threadId">,
   b: Pick<BotRemoto, "environmentId" | "threadId">,
 ) => a.environmentId === b.environmentId && a.threadId === b.threadId;
+
+const mesmaConversa = (a: Conversa, b: Conversa) =>
+  mesmoBot(a, b) && a.assistantId === b.assistantId;
 
 /** Whether its launcher still waits for it. */
 export const porAcabarFora = (bot: BotRemoto) => bot.working === true && bot.gaveUp !== true;
@@ -108,6 +121,9 @@ export class JocaBotsRemotos extends Context.Service<
     ) => Effect.Effect<void>;
     /** The machine said which bots it holds, so launches sent to it up to `ate` are accounted for. */
     readonly confirmados: (ate: PorConfirmar) => Effect.Effect<void>;
+    /** Never fails: without it that chat is not taken at its word, and asks. */
+    readonly falouCom: (conversa: Conversa) => Effect.Effect<void>;
+    readonly falou: (conversa: Conversa) => Effect.Effect<boolean>;
     readonly guardarNivel: (threadId: ThreadId, nivel: number) => Effect.Effect<void>;
     /** 1 unless its launcher on the other machine was a bot already. */
     readonly nivelDe: (threadId: ThreadId) => Effect.Effect<number>;
@@ -228,6 +244,27 @@ const make = Effect.gen(function* () {
             pedido.environmentId !== environmentId || Date.parse(pedido.em) > Date.parse(em),
         ),
       })),
+    ),
+    falouCom: Effect.fn("JocaBotsRemotos.falouCom")((conversa) =>
+      mudarFicheiro((atual) => {
+        const conversas = atual.conversas ?? [];
+        return conversas[0] !== undefined && mesmaConversa(conversas[0], conversa)
+          ? atual
+          : {
+              ...atual,
+              conversas: [
+                conversa,
+                ...conversas.filter((outra) => !mesmaConversa(outra, conversa)),
+              ].slice(0, MAX),
+            };
+      }),
+    ),
+    falou: Effect.fn("JocaBotsRemotos.falou")((conversa) =>
+      ler.pipe(
+        Effect.map(({ conversas = [] }) =>
+          conversas.some((outra) => mesmaConversa(outra, conversa)),
+        ),
+      ),
     ),
     guardarNivel: Effect.fn("JocaBotsRemotos.guardarNivel")((threadId, nivel) =>
       mudarFicheiro((atual) => ({

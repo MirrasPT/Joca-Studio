@@ -13,6 +13,8 @@ export interface Palavra {
   readonly parte: boolean;
   /** It opens with `$(git branch --show-current)`: the branch the command is on. */
   readonly ramoAtual?: true;
+  /** It opens with a quote: in PowerShell, first in its command, it is a text and not a program. */
+  readonly aspas?: true;
 }
 
 /** What joins a command to the one before it. */
@@ -42,6 +44,7 @@ interface EmCurso {
   parte: boolean;
   citada: boolean;
   ramoAtual?: true;
+  aspas?: true;
 }
 
 interface Aberto {
@@ -194,6 +197,14 @@ export const separar = (
     let vazio = true;
     const naPalavra = () =>
       (palavra ??= { texto: "", dinamica: false, parte: false, citada: false });
+    /** For PowerShell only: nobody else asks. */
+    const entreAspas = () => {
+      const nova = palavra === undefined;
+      const alvo = naPalavra();
+      alvo.citada = true;
+      if (nova && shell === "powershell") alvo.aspas = true;
+      return alvo;
+    };
     const fecharPalavra = () => {
       if (palavra === undefined) return;
       const { citada, ...resto } = palavra;
@@ -238,8 +249,7 @@ export const separar = (
         return itens;
       }
       if (char === "'" && shell !== "cmd") {
-        const alvo = naPalavra();
-        alvo.citada = true;
+        const alvo = entreAspas();
         // PowerShell: `@'` on its own line opens a text that ends with `'@`.
         const fecho = !bash && alvo.texto === "@" && /^\r?\n/u.test(texto.slice(i + 1, i + 3));
         const ate = texto.indexOf(fecho ? "\n'@" : "'", i + 1);
@@ -253,8 +263,7 @@ export const separar = (
           if (!bash && !fecho && texto[i + 1] === "'") alvo.texto += "'";
         }
       } else if (char === '"') {
-        const alvo = naPalavra();
-        alvo.citada = true;
+        const alvo = entreAspas();
         if (!bash && alvo.texto === "@" && /^\r?\n/u.test(texto.slice(i + 1, i + 3))) {
           const ate = texto.indexOf('\n"@', i + 1);
           if (ate === -1) ilegivel = true;

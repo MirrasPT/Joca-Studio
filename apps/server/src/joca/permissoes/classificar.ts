@@ -95,6 +95,8 @@ export interface Necessidade {
   readonly porDizer?: true;
   /** It runs a file that was read, and that one may run others. */
   readonly guiao?: true;
+  /** The files it may run, when it runs one that was read. */
+  readonly corre?: ReadonlyArray<string>;
   /** The folder whose files it deletes or writes over; none when it is not one that was seen. */
   readonly pasta?: string | undefined;
 }
@@ -576,11 +578,11 @@ const juntarNecessidades = (
           }),
     });
   }
-  const { lidos, porVer, guiao } = [...de.values()].some(({ target }) =>
+  const { lidos, porVer, guiao, corre } = [...de.values()].some(({ target }) =>
     target.startsWith("programs:"),
   )
     ? conteudos()
-    : { lidos: [], porVer: false, guiao: false };
+    : { lidos: [], porVer: false, guiao: false, corre: [] };
   return precisa(
     [...de.values()].map(({ partes: lidas, ...outra }) =>
       outra.target.startsWith("programs:")
@@ -590,7 +592,7 @@ const juntarNecessidades = (
             descricao: descrever(ferramenta, comando),
             conteudos: lidos,
             ...(porVer ? { porVer } : {}),
-            ...(guiao ? { guiao } : {}),
+            ...(guiao ? { guiao, corre } : {}),
           }
         : { ...outra, descricao: descrever(ferramenta, juntarPartes(lidas)) },
     ),

@@ -12,6 +12,8 @@ export function rotuloDoBotao(botao: BotaoDoAviso, resolve: MessageResolver = mS
       return resolve(msg`Decline`);
     case "once":
       return resolve(msg`Just this once`);
+    case "chat":
+      return resolve(msg`Always allow in this chat`);
     case "always":
       return resolve(msg`Always allow`);
     case "no":
@@ -26,5 +28,9 @@ export function rotuloDoBotao(botao: BotaoDoAviso, resolve: MessageResolver = mS
       return resolve(msg`Let it go on`);
     case "stopWaiting":
       return resolve(msg`Stop waiting`);
+    case "confirmOrder":
+      return resolve(msg`Confirm this order`);
+    case "refuseOrder":
+      return resolve(msg`No`);
   }
 }

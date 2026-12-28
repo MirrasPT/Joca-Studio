@@ -1056,6 +1056,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect(
+      "opens the app's socket to no agent and no linked machine, whatever their access",
+      () =>
+        Effect.gen(function* () {
+          const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+          const upgrade = (token: string) =>
+            serverAuth.authenticateWebSocketUpgrade(
+              {
+                url: "/ws",
+                cookies: {},
+                headers: { host: "127.0.0.1:3773", authorization: `Bearer ${token}` },
+              } as never,
+              "rpc",
+            );
+          yield* upgrade((yield* serverAuth.issueSession({ label: "Owner" })).token);
+          for (const peerLink of [false, true]) {
+            const { token } = yield* serverAuth.issueMcpClientSession({
+              label: peerLink ? "Joca Studio · Laptop" : "ChatGPT",
+              access: "full-access",
+              peerLink,
+              client: requestMetadata,
+            });
+            const refused = yield* Effect.flip(upgrade(token));
+            expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
+          }
+        }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("accepts cookie sessions on socket upgrades only from the app's own origins", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

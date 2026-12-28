@@ -8,6 +8,8 @@ import type {
   AssistantId,
   EnvironmentId,
   JocaActivityHistoryInput,
+  JocaChatYoloSetInput,
+  JocaChatPermissionRemoveInput,
   JocaPermissionDecideInput,
   JocaPermissionSetInput,
   JocaPermissionVoiceInput,
@@ -30,6 +32,12 @@ export const decidePermissionByVoice = (
 ) => correr(commands.decideByVoice, environmentId, input);
 export const setPermission = (environmentId: EnvironmentId, input: JocaPermissionSetInput) =>
   correr(commands.set, environmentId, input);
+export const removeChatPermission = (
+  environmentId: EnvironmentId,
+  input: JocaChatPermissionRemoveInput,
+) => correr(commands.removeFromChat, environmentId, input);
+export const setChatYolo = (environmentId: EnvironmentId, input: JocaChatYoloSetInput) =>
+  correr(commands.setYolo, environmentId, input);
 export const suspendAssistants = (environmentId: EnvironmentId, suspended: boolean) =>
   correr(commands.suspend, environmentId, { suspended });
 export const readHistory = (environmentId: EnvironmentId, input: JocaActivityHistoryInput) =>

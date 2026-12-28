@@ -487,7 +487,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         switch (input.action) {
           case "edit": {
             const text = yield* required(input.text, "text");
-            const { threads, projection } = yield* readThread(input.threadId);
+            const { threads, projection, caller } = yield* readThread(input.threadId);
+            const { client } = yield* McpInvocationContext.McpInvocationContext;
             // An agent must not turn a person's queued message into a provider sign-out.
             const command = yield* ThreadMessageIntake.withQueuedAttachmentsOnSignOutText({
               type: "queued-run.edit",
@@ -495,6 +496,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               threadId: projection.thread.id,
               runId,
               text,
+              // A linked environment's agent has no thread here; the link names it.
+              editedByAgent:
+                caller !== undefined
+                  ? { senderThreadId: caller.id }
+                  : client?.senderThread !== undefined
+                    ? { linkedSender: client.senderThread }
+                    : {},
             }).pipe(
               Effect.mapError((error) =>
                 error._tag === "EnvironmentAuthorizationError"

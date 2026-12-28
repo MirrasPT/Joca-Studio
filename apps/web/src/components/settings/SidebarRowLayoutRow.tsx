@@ -79,6 +79,7 @@ import {
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
   sidebarRowItemForms,
+  sidebarThreadRowVariant,
   storedSidebarRowLayout,
 } from "../sidebar/sidebarRowLayout";
 import { Button } from "../ui/button";
@@ -694,7 +695,7 @@ function PreviewWidthHandle(props: {
   );
 }
 
-/** Sample threads drawn by the sidebar's own row, so the preview cannot drift from the sidebar. */
+/** Sample threads drawn by the sidebar's own row, in the variant the sidebar would pick. */
 function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   const gt = useGT();
   const m = useMessages();
@@ -704,6 +705,8 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   const machines = useEnvironmentMachines();
   const providerEntries = useAtomValue(sidebarProviderEntriesAtom);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const folders = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const twoLineFolderRows = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const spansEnvironments = projectGroupsSpanEnvironments(useSidebarProjectGroups());
   const [several, setSeveral] = useState<boolean | null>(null);
   const [seed, setSeed] = useState<number | null>(null);
@@ -723,6 +726,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   // With several machines, some sample threads run on a second one.
   const showsEnvironments = several ?? spansEnvironments;
   const { layout } = props;
+  const arranged = !isDefaultSidebarRowLayout(layout);
   const localLabel =
     environments.find((environment) => environment.environmentId === environmentId)?.label ?? null;
   return (
@@ -787,7 +791,13 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 key={sample.thread.id}
                 preview
                 thread={sample.thread}
-                variant="card"
+                variant={sidebarThreadRowVariant({
+                  inFolder: folders,
+                  shelved: false,
+                  arranged,
+                  twoLineFolderRows,
+                  delegated: sample.thread.delegatedFrom != null,
+                })}
                 layout={layout}
                 variantAction="settle"
                 settlementSupported

@@ -7,7 +7,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { JOCA_REQUEST_MAX, JocaRequestHidden } from "./jocaRotinas.ts";
+import { JOCA_REQUEST_MAX, JocaChatChoice, JocaRequestHidden } from "./jocaRotinas.ts";
 
 export const JocaCapability = Schema.Literals([
   "send",
@@ -35,6 +35,42 @@ export const JocaPermission = Schema.Struct({
 });
 export type JocaPermission = typeof JocaPermission.Type;
 
+/** A kind of action, and the folder it is for: empty when the chat has none. */
+export const JocaChatFamily = Schema.Struct({
+  kind: Schema.String.check(Schema.isMaxLength(300)),
+  folder: Schema.String.check(Schema.isMaxLength(1000)),
+});
+export type JocaChatFamily = typeof JocaChatFamily.Type;
+
+/** What «always in this chat» would cover of a request, or that it is asked for every time. */
+export const JocaChatAlways = Schema.Union([
+  Schema.Struct({
+    families: Schema.NonEmptyArray(JocaChatFamily).check(Schema.isMaxLength(8)),
+    chat: Schema.String,
+  }),
+  Schema.Struct({ everyTime: Schema.Literal(true) }),
+]);
+export type JocaChatAlways = typeof JocaChatAlways.Type;
+
+/** Something the owner allowed for good in one chat. */
+export const JocaChatPermission = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  threadId: ThreadId,
+  threadEnvironmentId: Schema.NullOr(EnvironmentId),
+  chat: Schema.String,
+  phrase: Schema.String,
+  grantedAt: IsoDateTime,
+});
+export type JocaChatPermission = typeof JocaChatPermission.Type;
+
+/** The chats in YOLO mode, where only payments ask. */
+export const JocaYoloChats = Schema.Struct({
+  threadIds: Schema.Array(ThreadId),
+  /** The owner turned it on before, so it is not explained again. */
+  known: Schema.Boolean,
+});
+export type JocaYoloChats = typeof JocaYoloChats.Type;
+
 export const JocaPermissionRequest = Schema.Struct({
   id: TrimmedNonEmptyString,
   assistantId: AssistantId,
@@ -55,6 +91,7 @@ export const JocaPermissionRequest = Schema.Struct({
   byVoice: Schema.optional(Schema.Boolean),
   /** A "yes" would not let it run, so a card only offers to decline. */
   onlyDecline: Schema.optional(Schema.Boolean),
+  ...JocaChatChoice,
   state: Schema.Literals(["open", "approved", "used", "declined", "expired"]),
   createdAt: IsoDateTime,
   expiresAt: IsoDateTime,
@@ -65,6 +102,10 @@ export const JocaPermissionsSnapshot = Schema.Struct({
   permissions: Schema.Array(JocaPermission),
   /** Only the open ones. */
   requests: Schema.Array(JocaPermissionRequest),
+  /** Only when every assistant is asked for; absent from a server from before it. */
+  chats: Schema.optional(Schema.Array(JocaChatPermission)),
+  /** Left out by a server that does not know the mode: there it is not offered. */
+  yolo: Schema.optional(JocaYoloChats),
 });
 export type JocaPermissionsSnapshot = typeof JocaPermissionsSnapshot.Type;
 
@@ -75,7 +116,8 @@ export type JocaPermissionsSubscribeInput = typeof JocaPermissionsSubscribeInput
 
 export const JocaPermissionDecideInput = Schema.Struct({
   requestId: TrimmedNonEmptyString,
-  decision: Schema.Literals(["once", "always", "decline"]),
+  /** "chat" only for a request with `chatAlways`. */
+  decision: Schema.Literals(["once", "chat", "always", "decline"]),
   /** From `joca.requestRead`: a request with `hidden` is only approved by whoever read it whole. */
   proof: Schema.optional(TrimmedNonEmptyString),
 });
@@ -125,6 +167,20 @@ export const JocaPermissionSetResult = Schema.Struct({
 });
 export type JocaPermissionSetResult = typeof JocaPermissionSetResult.Type;
 
+export const JocaChatPermissionRemoveInput = Schema.Struct({ id: TrimmedNonEmptyString });
+export type JocaChatPermissionRemoveInput = typeof JocaChatPermissionRemoveInput.Type;
+
+export const JocaChatPermissionRemoveResult = Schema.Struct({
+  chats: Schema.Array(JocaChatPermission),
+});
+export type JocaChatPermissionRemoveResult = typeof JocaChatPermissionRemoveResult.Type;
+
+export const JocaChatYoloSetInput = Schema.Struct({ threadId: ThreadId, on: Schema.Boolean });
+export type JocaChatYoloSetInput = typeof JocaChatYoloSetInput.Type;
+
+export const JocaChatYoloSetResult = Schema.Struct({ yolo: JocaYoloChats });
+export type JocaChatYoloSetResult = typeof JocaChatYoloSetResult.Type;
+
 export const JocaAssistantsSuspendInput = Schema.Struct({ suspended: Schema.Boolean });
 export type JocaAssistantsSuspendInput = typeof JocaAssistantsSuspendInput.Type;
 
@@ -152,6 +208,10 @@ export const JocaPermissionPeerInput = Schema.Union([
   Schema.Struct({
     ...peerFields,
     op: Schema.Literal("read"),
+    /** Left out by a machine from before «always in this chat». */
+    threadId: Schema.optional(ThreadId),
+    /** The chat there it works for, asked whether it is in YOLO mode. */
+    launcherThreadId: Schema.optional(ThreadId),
     contacts: Schema.Array(
       Schema.Struct({
         channel: JocaPermissionTarget,
@@ -183,7 +243,12 @@ export const JocaPermissionPeerInput = Schema.Union([
     onlyDecline: Schema.Boolean,
     /** The agent did not say what it writes, so a notice only declines it. */
     unseen: Schema.Boolean,
+    chatAlways: Schema.optional(JocaChatAlways),
+    /** Asked about in YOLO mode too: it may be a payment. */
+    yoloAsks: Schema.optional(Schema.Boolean),
   }),
+  /** The owner put that chat in YOLO mode there: what waits here and is no payment needs no answer. */
+  Schema.Struct({ ...peerFields, threadId: ThreadId, op: Schema.Literal("release") }),
   /** What became of the requests this machine made. */
   Schema.Struct({
     environmentId: EnvironmentId,
@@ -204,8 +269,13 @@ export const JocaPermissionPeerResult = Schema.Union([
     permissions: Schema.Array(JocaPermission),
     /** For each of `contacts`, whether all of them are known. */
     known: Schema.Array(Schema.Boolean),
+    /** What the owner allowed for good in that chat. */
+    chat: Schema.optional(Schema.Array(JocaChatFamily)),
+    /** The chat of `launcherThreadId` is in YOLO mode, and so is whatever works for it. */
+    yolo: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ op: Schema.Literal("spend"), spent: Schema.Boolean }),
+  Schema.Struct({ op: Schema.Literal("release") }),
   /** Null: too many are open. */
   Schema.Struct({
     op: Schema.Literal("ask"),

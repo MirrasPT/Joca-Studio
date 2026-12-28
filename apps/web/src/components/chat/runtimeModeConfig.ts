@@ -44,6 +44,11 @@ export const runtimeModeConfig: Record<
   },
 };
 
+/** What a mode picker holds: the provider's modes, and YOLO, which belongs to one chat. */
+export type PermissionMode = RuntimeMode | "yolo";
+/** The same word in every language. */
+export const YOLO_LABEL = "YOLO";
+
 export const runtimeModeOptions = Object.keys(runtimeModeConfig) as RuntimeMode[];
 
 /** The modes a provider supports (all when it reports none) and the mode a thread really runs in. */

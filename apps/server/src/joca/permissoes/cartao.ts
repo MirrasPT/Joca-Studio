@@ -42,6 +42,11 @@ const FRASES: ReadonlyArray<readonly [RegExp, string]> = (
     [`Escrever em ${N}`, "Write to $1"],
     [", um repositório público", ", a public repository"],
     [
+      `Pedido por um programa em segundo plano, não pelo chat, na pasta ${N}`,
+      "Asked by a program in the background, not by the chat, in the folder $1",
+    ],
+    [`O ${N} serve para a próxima tentativa dele`, "Your yes is for its next attempt"],
+    [
       "Mexer no GitHub sem dizer ao certo em que branch",
       "Change GitHub without saying for sure which branch",
     ],

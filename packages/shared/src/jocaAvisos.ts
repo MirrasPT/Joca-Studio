@@ -8,6 +8,7 @@ export const DECISOES_DO_BOTAO = {
   approve: { decision: "approve" },
   decline: { decision: "decline" },
   once: { decision: "approve", scope: "once" },
+  chat: { decision: "approve", scope: "chat" },
   always: { decision: "approve", scope: "always" },
   no: { decision: "decline" },
   run: { decision: "approve" },
@@ -15,9 +16,11 @@ export const DECISOES_DO_BOTAO = {
   stop: { decision: "approve" },
   keep: { decision: "decline" },
   stopWaiting: { decision: "decline" },
+  confirmOrder: { decision: "approve" },
+  refuseOrder: { decision: "decline" },
 } as const satisfies Record<
   string,
-  { readonly decision: "approve" | "decline"; readonly scope?: "once" | "always" }
+  { readonly decision: "approve" | "decline"; readonly scope?: "once" | "chat" | "always" }
 >;
 export type BotaoDoAviso = keyof typeof DECISOES_DO_BOTAO;
 
@@ -26,7 +29,7 @@ export const eBotaoDoAviso = (valor: string): valor is BotaoDoAviso =>
 
 type AvisoComBotoes = Pick<
   JocaNotice,
-  "kind" | "status" | "action" | "body" | "confirm" | "incomplete" | "hidden"
+  "kind" | "status" | "action" | "body" | "confirm" | "incomplete" | "hidden" | "chatAlways"
 >;
 
 /** O que um «sim» deixa correr: só se aprova o que se leu todo. */
@@ -72,13 +75,19 @@ export const botaoPedeConfirmacao = (
   aviso: Pick<JocaNotice, "action" | "confirm">,
 ): boolean => DECISOES_DO_BOTAO[botao].decision === "approve" && pedeConfirmacao(aviso);
 
-/** O aviso não tem o pedido todo e o fornecedor mostra-o no chat: é lá que se responde. */
+/** O aviso não tem o pedido todo e o cartão do chat mostra-o: é lá que se responde. */
 export const respondeSeNoChat = (
   aviso: Pick<JocaNotice, "action" | "body" | "incomplete" | "hidden">,
-): boolean => aviso.action?.type === "approval" && semOPedidoInteiro(aviso);
+): boolean =>
+  (aviso.action?.type === "approval" || aviso.action?.type === "permission") &&
+  semOPedidoInteiro(aviso);
+
+/** Whether an order written by someone else counts, not one of the actions it leads to. */
+const eOrdem = (action: JocaNotice["action"]): boolean =>
+  action?.type === "rule" && action.order === true;
 
 const soRecusar = ({ action }: Pick<JocaNotice, "action">): ReadonlyArray<BotaoDoAviso> => [
-  action?.type === "permission" ? "no" : "decline",
+  eOrdem(action) ? "refuseOrder" : action?.type === "permission" ? "no" : "decline",
 ];
 
 /**
@@ -94,14 +103,17 @@ export function botoesDoCartao(
   if (semOPedidoInteiro(aviso) || (pedidoPorMostrar(aviso) !== null && !mostrado)) {
     return soRecusar(aviso);
   }
+  if (eOrdem(aviso.action)) return ["confirmOrder", "refuseOrder"];
+  const noChat: ReadonlyArray<BotaoDoAviso> = aviso.chatAlways === undefined ? [] : ["chat"];
   switch (aviso.action?.type) {
     case "approval":
     case "proposal":
-    case "rule":
       return ["approve", "decline"];
+    case "rule":
+      return ["approve", ...noChat, "decline"];
     // For good is only given in the chat, where the server takes it.
     case "permission":
-      return ["once", "no"];
+      return ["once", ...noChat, "no"];
     case "missed":
       return ["run", "skip"];
     case "vaultWait":
@@ -112,6 +124,17 @@ export function botoesDoCartao(
       return [];
   }
 }
+
+/** What a card says of «always in this chat»: what it covers, or that this is asked every time. */
+export const notaDoChat = (
+  { chatAlways, everyTime }: Pick<JocaNotice, "chatAlways" | "everyTime">,
+  botoes: ReadonlyArray<string>,
+): { readonly phrase: string } | "everyTime" | null =>
+  chatAlways !== undefined && botoes.includes("chat")
+    ? { phrase: chatAlways }
+    : everyTime === true && botoes.length > 0
+      ? "everyTime"
+      : null;
 
 /** Quanto do corpo cada aviso mostra. Um que corte o pedido não traz botões. */
 export interface LimiteDoAviso {
@@ -129,8 +152,8 @@ export const cabeNoAviso = (corpo: string, limite: LimiteDoAviso): boolean =>
   !temSinaisEscondidos(corpo);
 
 /**
- * Os botões do aviso do sistema (computador e telemóvel). Só aprova quando mostra o pedido inteiro; um
- * pedido que não cabe recusa-se dali, e para dizer que sim abre-se a app.
+ * Os botões do aviso do sistema (computador e telemóvel). Só os tem quando mostra o pedido inteiro: um
+ * que não cabe responde-se na app, e nunca fica só com o «Não».
  */
 export function botoesDoAviso(
   aviso: AvisoComBotoes,
@@ -145,10 +168,10 @@ export function botoesDoAviso(
       if (aviso.kind !== "needsYou" || aviso.status !== "open" || respondeSeNoChat(aviso)) {
         return [];
       }
-      if (!pedeConfirmacao(aviso) && aviso.incomplete !== true && cabeNoAviso(aviso.body, limite)) {
-        return botoesDoCartao(aviso);
-      }
-      return aprovaUmPedido(aviso) ? soRecusar(aviso) : [];
+      return !pedeConfirmacao(aviso) && aviso.incomplete !== true && cabeNoAviso(aviso.body, limite)
+        ? // It does not say what «always in this chat» covers: that is chosen on the card.
+          botoesDoCartao(aviso).filter((botao) => botao !== "chat")
+        : [];
   }
 }
 

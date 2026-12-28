@@ -67,6 +67,8 @@ export const podeEsperar = (semRelogio = 30_000, ate = 1000): number => {
   return resta;
 };
 
+export const aDecidir = (): boolean => decisao !== null;
+
 /** The same question twice in one decision has one answer. */
 export const lembrar = <A>(chave: string, achar: () => A): A => {
   if (decisao === null) return achar();

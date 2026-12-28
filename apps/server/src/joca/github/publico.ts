@@ -34,12 +34,21 @@ export const eDaMaquina = (url: string, pasta: string): boolean => {
   );
 };
 
+const lerEndereco = (url: string) => {
+  const [, host, caminho] =
+    /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)\/?$/iu.exec(url.trim()) ??
+    /^(?:[^@/\\]+@)?([^:/\\]{2,}):(?!\\)(.+?)\/?$/u.exec(url.trim()) ??
+    [];
+  return { host, caminho };
+};
+
+/** Whether the address says which machine it is, and not by a short name only known here. */
+export const temNomeInteiro = (url: string): boolean =>
+  lerEndereco(url).host?.includes(".") === true;
+
 /** The page of a repository, from any way of writing it; null for one no stranger could reach. */
 const enderecoAberto = (url: string): string | null => {
-  const lido =
-    /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)\/?$/iu.exec(url.trim()) ??
-    /^(?:[^@/\\]+@)?([^:/\\]{2,}):(?!\\)(.+?)\/?$/u.exec(url.trim());
-  const [, host, caminho] = lido ?? [];
+  const { host, caminho } = lerEndereco(url);
   if (host === undefined || !host.includes(".")) return null;
   if (
     /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)|\.(?:local|lan|internal|ts\.net)$/iu.test(
@@ -55,6 +64,14 @@ export interface Perguntas {
   readonly publico: (endereco: string) => Effect.Effect<boolean | null>;
   readonly escreve: (repositorio: string) => Effect.Effect<boolean | null>;
 }
+
+/** Asked a second time when nobody answers, inside the time of one question. */
+export const maisUmaVez = <A, E, R>(pergunta: Effect.Effect<A | null, E, R>) =>
+  pergunta.pipe(
+    Effect.repeat({ until: (resposta) => resposta !== null, times: 1 }),
+    Effect.timeoutOption("15 seconds"),
+    Effect.map(Option.getOrNull),
+  );
 
 /** Tests answer for GitHub here. */
 export const RespostasDoGithub = Context.Reference<Perguntas | null>(
@@ -130,7 +147,7 @@ export const makeSonda = Effect.gen(function* () {
       return resposta;
     });
   };
-  const publicoEm = guardar(dadas?.publico ?? comoEstranho);
+  const publicoEm = guardar(dadas?.publico ?? ((de) => maisUmaVez(comoEstranho(de))));
   const escreveEm = guardar(dadas?.escreve ?? permissao);
 
   return {

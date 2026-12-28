@@ -229,6 +229,11 @@ export const JocaNoticeAction = Schema.Union([
     threadId: ThreadId,
     // JOCA: REG
     actionKind: JocaActionKind,
+    /**
+     * Not one action: whether what another chat, a routine or a machine wrote to a chat in YOLO
+     * mode counts for that turn. `body` is what it wrote.
+     */
+    order: Schema.optional(Schema.Boolean),
   }),
   // JOCA: REG
   Schema.Struct({ type: Schema.Literal("spendLimit"), cardId: TrimmedNonEmptyString }),
@@ -274,6 +279,14 @@ export type JocaNoticePoint = typeof JocaNoticePoint.Type;
  */
 export const JocaRequestHidden = Schema.Literals(["masked", "cut"]);
 export type JocaRequestHidden = typeof JocaRequestHidden.Type;
+
+/** What a card says about «always in this chat». Neither: a server from before it, or only once. */
+export const JocaChatChoice = {
+  /** What would go ahead without asking in this chat, in the person's language. */
+  chatAlways: Schema.optional(Schema.String.check(Schema.isMaxLength(1000))),
+  /** Publishing, deleting, paying and the like: asked for every time. */
+  everyTime: Schema.optional(Schema.Boolean),
+};
 
 /** The longest request a card shows whole. A longer one is refused, never approved by its start. */
 export const JOCA_REQUEST_MAX = 20_000;
@@ -329,6 +342,7 @@ export const JocaNotice = Schema.Struct({
   confirm: Schema.optional(Schema.Boolean),
   /** What the notice shows is not the whole request: no notification offers to approve it. */
   incomplete: Schema.optional(Schema.Boolean),
+  ...JocaChatChoice,
   /**
    * Why `body` is not the whole request, when `joca.requestRead` gives it. Set together with
    * `incomplete`, so an app from before it only offers to decline.
@@ -351,8 +365,8 @@ export const JocaNoticeDecideInput = Schema.Struct({
   /** What the person saw asked (`pedidoDoAviso`): a notice can move on to another request. */
   seen: TrimmedNonEmptyString,
   decision: Schema.Literals(["approve", "decline"]),
-  /** Left out: once. "always" comes from an app from before, and is refused. */
-  scope: Schema.optional(Schema.Literals(["once", "always"])),
+  /** Left out: once. "always" comes from an app from before, and is refused. "chat" needs `chatAlways`. */
+  scope: Schema.optional(Schema.Literals(["once", "chat", "always"])),
   /** Sent only by the card's confirm step, which a notice with `confirm` requires to approve. */
   confirmed: Schema.optional(Schema.Boolean),
   /** From `joca.requestRead`: a notice with `hidden` is only approved by whoever read it whole. */

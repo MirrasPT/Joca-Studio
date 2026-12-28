@@ -523,6 +523,9 @@ const migrationEntries = [
   [190, "JocaTranslator", () => import("./Migrations/190_JocaTranslator.ts")],
   [192, "JocaScreenRecordings", () => import("./Migrations/192_JocaScreenRecordings.ts")],
   [194, "JocaSpend", () => import("./Migrations/194_JocaSpend.ts")],
+  [196, "JocaChatPermissions", () => import("./Migrations/196_JocaChatPermissions.ts")],
+  [198, "JocaChatYolo", () => import("./Migrations/198_JocaChatYolo.ts")],
+  [199, "JocaYoloOrders", () => import("./Migrations/199_JocaYoloOrders.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

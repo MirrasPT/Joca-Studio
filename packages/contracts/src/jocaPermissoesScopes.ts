@@ -15,6 +15,8 @@ export const clientScopes = {
   [methods.jocaPermissionDecide]: AuthOrchestrationOperateScope,
   [methods.jocaPermissionDecideByVoice]: AuthOrchestrationOperateScope,
   [methods.jocaPermissionSet]: AuthSettingsWriteScope,
+  [methods.jocaChatPermissionRemove]: AuthSettingsWriteScope,
+  [methods.jocaChatYoloSet]: AuthSettingsWriteScope,
   [methods.jocaAssistantsSuspend]: AuthOrchestrationOperateScope,
 } as const;
 
@@ -24,5 +26,7 @@ export const aggregates = {
   [methods.jocaPermissionDecideByVoice]: "permissoes",
   [methods.jocaRequestRead]: "permissoes",
   [methods.jocaPermissionSet]: "permissoes",
+  [methods.jocaChatPermissionRemove]: "permissoes",
+  [methods.jocaChatYoloSet]: "permissoes",
   [methods.jocaAssistantsSuspend]: "permissoes",
 } as const;

@@ -139,7 +139,7 @@ function quandoHouverAviso(nome: string): Promise<void> {
 export function ouvirBotoes(abrir: (nome: string) => void): () => void {
   return (
     ponteDosAvisos()?.onNoticeAction(({ id: nome, seen, action }) => {
-      if (action === null || !eBotaoDoAviso(action)) {
+      if (action === null || action === "chat" || !eBotaoDoAviso(action)) {
         abrir(nome);
         return;
       }

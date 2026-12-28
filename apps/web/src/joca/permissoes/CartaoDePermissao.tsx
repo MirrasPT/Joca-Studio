@@ -12,6 +12,7 @@ import {
   botaoPedeConfirmacao,
   botoesDoCartao,
   DECISOES_DO_BOTAO,
+  notaDoChat,
   pedidoDoAviso,
   pedidoPorMostrar,
   semOPedidoInteiro,
@@ -32,6 +33,7 @@ import {
 import { leituraDaMaquinaAtom } from "../assistentes/dados";
 import { rotuloDoBotao } from "../avisos/botoes";
 import { useNowAfterDeadlines } from "~/hooks/useDeadline";
+import { ChatNote } from "./NotaDoChat";
 import { useWholeRequest } from "./inteiro";
 import { ShowWhole } from "./MostrarTudo";
 import { permissionLabel } from "./rotulos";
@@ -76,19 +78,22 @@ function AssistantCard(props: {
   const name = assistants.find(({ id }) => id === request.assistantId)?.name ?? gt`The assistant`;
   const choices = {
     once: gt`Just this once`,
+    chat: gt`Always allow in this chat`,
     always: gt`From now on`,
     decline: gt`No`,
   } satisfies Record<JocaPermissionDecideInput["decision"], string>;
+  const decisions = permissionChoices(request, reading.shown);
   return (
     <RequestCard
       key={request.id}
+      note={notaDoChat(request, decisions)}
       title={gt`${{ name }} wants to ${{ action }}`}
       reading={reading}
       unreadable={permissionUnreadable(request)}
-      choices={permissionChoices(request, reading.shown).map((decision) => ({
+      choices={decisions.map((decision) => ({
         id: decision,
         label: choices[decision],
-        variant: decision === "once" ? "default" : decision === "always" ? "outline" : "ghost",
+        variant: decision === "once" ? "default" : decision !== "decline" ? "outline" : "ghost",
         confirm: permissionNeedsConfirm(request, decision),
       }))}
       canDecide={canDecide}
@@ -122,16 +127,23 @@ function RuleCard(props: { readonly environmentId: EnvironmentId; readonly threa
     hidden: notice?.hidden,
   });
   if (notice === undefined) return null;
+  const botoes = botoesDoCartao(notice, reading.shown);
   return (
     <RequestCard
       key={pedidoDoAviso(notice)}
+      note={notaDoChat(notice, botoes)}
       title={notice.title}
       reading={reading}
       unreadable={semOPedidoInteiro(notice)}
-      choices={botoesDoCartao(notice, reading.shown).map((botao) => ({
+      choices={botoes.map((botao) => ({
         id: botao,
         label: rotuloDoBotao(botao, messages),
-        variant: DECISOES_DO_BOTAO[botao].decision === "approve" ? "default" : "ghost",
+        variant:
+          botao === "chat"
+            ? "outline"
+            : DECISOES_DO_BOTAO[botao].decision === "approve"
+              ? "default"
+              : "ghost",
         confirm: botaoPedeConfirmacao(botao, notice),
       }))}
       canDecide={canDecide}
@@ -162,6 +174,7 @@ function RequestCard<Id extends string>(props: {
   readonly reading: ReturnType<typeof useWholeRequest>;
   /** Nobody can be shown all of it, so `choices` has no yes. */
   readonly unreadable: boolean;
+  readonly note: ReturnType<typeof notaDoChat>;
   readonly choices: ReadonlyArray<Choice<Id>>;
   readonly canDecide: boolean;
   readonly waiting: number;
@@ -197,6 +210,7 @@ function RequestCard<Id extends string>(props: {
         </p>
       ) : null}
       <ShowWhole reading={reading} disabled={busy || !canDecide} />
+      <ChatNote note={props.note} />
       {confirming === null ? null : (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="text-muted-foreground text-xs">

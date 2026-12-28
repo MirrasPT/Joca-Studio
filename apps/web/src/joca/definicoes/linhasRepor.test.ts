@@ -40,6 +40,7 @@ describe("restoring a group", () => {
       "jocaComputerUseApps",
       "jocaComputerUseEnabled",
       "jocaMinimalApprovals",
+      "jocaTrustedPushes",
       "enableAgentBrowserAccess",
       "defaultRuntimeMode",
       "usageHistoryRetentionDays",

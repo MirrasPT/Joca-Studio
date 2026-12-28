@@ -13650,7 +13650,7 @@
   "Show connection details for {title}": "Mostrar detalhes da ligação de {title}",
   "Show each machine on the map": "Mostrar cada máquina no mapa",
   "Show environments as": "Mostrar ambientes como",
-  "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.": "Mostra os chats das pastas em duas linhas: o título e, depois, os itens que colocas no cartão de chat da barra lateral em Aspeto.",
+  "Show folder threads on two lines: the title, then their details. Rows you arrange in Appearance are used instead.": "Mostra os chats das pastas em duas linhas: o título e, depois, os detalhes. As linhas que organizares em Aspeto passam à frente.",
   "Show linked items": "Mostrar itens associados",
   "Show model: {provider}, {model}": "Mostrar modelo: {provider}, {model}",
   "Show on map": "Mostrar no mapa",

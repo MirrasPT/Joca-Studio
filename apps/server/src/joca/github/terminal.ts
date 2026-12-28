@@ -595,8 +595,34 @@ export const gitActionsOf = (
     if (programa !== "git" && !QUIET.test(programa)) moved = true;
     if (programa === "" || (programa !== "git" && !QUIET.test(programa))) other = true;
   }
-  if (opacos.some((text) => HIDDEN.test(text))) actions.push(UNCLEAR);
+  const hidden = opacos.filter((text) => HIDDEN.test(text));
+  if (hidden.length > 0) actions.push(UNCLEAR);
+  // Said on the same card, so its «sim» is for those too. After a `cd` they may leave from elsewhere.
+  if (corridas.every(({ pastas }) => pastas.every((folder) => folder === options.folder))) {
+    actions.push(...hidden.flatMap((text) => pushesWritten(text, options)));
+  }
   return actions;
+};
+
+const MAX_WRITTEN = 5;
+/** Whole up to where its text ends: with a variable in it, it is not one of these. */
+const WRITTEN = /\bgit\s+push\b[^\n"'`;&|()<>#\\$%{}]*(?=$|[\n"'`;&|)<>#])/gu;
+/**
+ * The pushes written word for word in a text that is not followed: code, or a script. What runs
+ * before each is not known, so they are read as things are now: another commit is another push.
+ */
+export const pushesWritten = (
+  text: string,
+  options: Parameters<typeof gitActionsOf>[1],
+): ReadonlyArray<GitAction> => {
+  // `execFileSync("git", ["push", "origin"])` is one command too.
+  const found = new Set(text.replace(/(["'])\s*,\s*\[?\s*(["'])/gu, " ").match(WRITTEN) ?? []);
+  return found.size > MAX_WRITTEN
+    ? []
+    : [...found].flatMap((push) => {
+        const actions = gitActionsOf(push, options);
+        return actions.every(({ type }) => type === "push") ? actions : [];
+      });
 };
 
 /** The same, for a call the rules see: any tool that runs a command says something here. */

@@ -41,11 +41,34 @@ export const JOCA_MAIN_BRANCHES_PREFIX = "jocaMainBranches:";
 export const jocaMainBranchesKey = (repositoryKey: string): string =>
   `${JOCA_MAIN_BRANCHES_PREFIX}${repositoryKey}`;
 
+/** Another machine, by `https`, `ssh` or `someone@machine:folder`, with no password written in it. */
+const JocaPushAddress = Schema.String.check(
+  Schema.isMaxLength(500),
+  Schema.makeFilter(
+    (address) =>
+      (/^(?:(?:https|ssh):\/\/[^\s/]+\/\S+|(?:[\w.-]+@)?[\w.-]{2,}:(?![/:]{2}|:)\S+)$/iu.test(
+        address,
+      ) &&
+        !/^[a-z]+:\/\/[^/@]*:[^/@]*@/iu.test(address)) ||
+      "Enter the exact address of a repository on another machine, without a password.",
+  ),
+);
+
+/** Where a normal push goes without asking: that address, letter by letter, and that branch. */
+export const JocaTrustedPush = Schema.Struct({ address: JocaPushAddress, branch: JocaGitBranch });
+export type JocaTrustedPush = typeof JocaTrustedPush.Type;
+export const JOCA_TRUSTED_PUSHES_MAX = 20;
+
 export const clientFields = {};
 export const serverFields = {
+  // Changed only through `joca.githubTrust`: no client patch and no tool of an agent carries it.
+  jocaTrustedPushes: Schema.Array(JocaTrustedPush).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   jocaGithubGuideSeen: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 };
 export const patchFields = {
+  jocaTrustedPushes: Schema.optionalKey(Schema.Array(JocaTrustedPush)),
   jocaGithubGuideSeen: Schema.optionalKey(Schema.Boolean),
 };
 export const projectFields = {

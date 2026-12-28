@@ -12,5 +12,7 @@
   <string name="joca_avisos_parar">Stop it</string>
   <string name="joca_avisos_continuar">Let it go on</string>
   <string name="joca_avisos_parar_espera">Stop waiting</string>
+  <string name="joca_avisos_confirmar_ordem">Confirm this order</string>
+  <string name="joca_avisos_recusar_ordem">No</string>
   <string name="joca_avisos_canal_alarmes">JOCA alarms</string>
 </resources>

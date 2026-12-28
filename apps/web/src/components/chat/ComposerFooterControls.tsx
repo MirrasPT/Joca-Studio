@@ -1,4 +1,4 @@
-import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
@@ -11,16 +11,19 @@ import { focusRequestedPermission, useComposerMenuProps } from "./composerEventS
 import { ComposerPrimaryActions, type ComposerStopHandle } from "./ComposerPrimaryActions";
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
-import { resolveRuntimeModeOption } from "./runtimeModeConfig";
+import { type PermissionMode, resolveRuntimeModeOption } from "./runtimeModeConfig";
 import { useComposerMenuState } from "./useComposerMenuState";
 import {
   RuntimeModeLimitsTargetContext,
   useProviderRuntimeModeLimits,
 } from "../../state/runtimeModeLimits";
 
-export type RuntimeModeOption = ReturnType<typeof resolveRuntimeModeOption>;
+export type RuntimeModeOption<Mode extends PermissionMode = PermissionMode> = Omit<
+  ReturnType<typeof resolveRuntimeModeOption>,
+  "mode"
+> & { readonly mode: Mode };
 export const ComposerFooterModeControls = memo(function ComposerFooterModeControls(props: {
-  runtimeMode: RuntimeMode;
+  runtimeMode: PermissionMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   size?: "sm" | "xs";
   hidden?: boolean;
@@ -28,7 +31,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   accessDisplay?: "label" | "icon" | "hidden";
   /** Draw the icon in the label color, not muted (the mode differs from the user's default). */
   emphasized?: boolean;
-  onRuntimeModeChange: (mode: RuntimeMode) => void;
+  onRuntimeModeChange: (mode: PermissionMode) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -75,7 +78,8 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
             {...(props.emphasized ? { className: "text-current" } : {})}
           />
           <span
-            data-composer-control-label
+            // YOLO stays named however narrow the row gets.
+            data-composer-control-label={props.runtimeMode === "yolo" ? undefined : ""}
             className={accessDisplay === "icon" ? "sr-only" : undefined}
           >
             {runtimeModeOption.label}
@@ -102,15 +106,15 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
  * and a pick closes the menu. Lives inside a Menu: the permissions chip, the model picker,
  * or the overflow menu.
  */
-export function ComposerPermissionsSection(props: {
-  runtimeMode: RuntimeMode;
-  runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
-  onRuntimeModeChange: (mode: RuntimeMode) => void;
+export function ComposerPermissionsSection<Mode extends PermissionMode>(props: {
+  runtimeMode: Mode;
+  runtimeModeOptions: ReadonlyArray<RuntimeModeOption<Mode>>;
+  onRuntimeModeChange: (mode: Mode) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
   // Hover or keyboard focus previews a mode's name and description before a pick.
-  const [previewMode, setPreviewMode] = useState<RuntimeMode | null>(null);
+  const [previewMode, setPreviewMode] = useState<Mode | null>(null);
   const shownMode = previewMode ?? props.runtimeMode;
   const shown =
     props.runtimeModeOptions.find((option) => option.mode === shownMode) ??
@@ -126,7 +130,7 @@ export function ComposerPermissionsSection(props: {
       <MenuPrimitive.RadioGroup
         aria-label={gt`Permissions`}
         value={props.runtimeMode}
-        onValueChange={(value: RuntimeMode) => {
+        onValueChange={(value: Mode) => {
           if (value !== props.runtimeMode) props.onRuntimeModeChange(value);
         }}
         className="flex rounded-lg bg-input/40 p-0.5"

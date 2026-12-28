@@ -6,12 +6,22 @@ import { ALVO_DE_LIGAR, ligacaoVisivel } from "../tarefas/ligacao.ts";
 /** What the agent reads. It never says how to get around a refusal, only what to do next. */
 export const MOTIVO_PEDIR =
   "Esta ação precisa da aprovação da pessoa. O pedido já lhe foi mostrado. Acaba aqui este turno: quando ela responder recebes uma mensagem e repetes exatamente a mesma chamada. Não tentes por outra via.";
+export const MOTIVO_ORDEM_POR_CONFIRMAR =
+  "A ordem deste turno não veio da pessoa, por isso ela tem de a confirmar uma vez antes desta ação. A pergunta já lhe foi mostrada. Ler continua possível. Acaba aqui este turno: quando ela responder recebes uma mensagem. Não tentes por outra via.";
+export const MOTIVO_ORDEM_RECUSADA =
+  "A pessoa não confirmou a ordem deste turno, que não veio dela, por isso esta ação não corre. Ler continua possível. Não tentes por outra via.";
 export const MOTIVO_GUIAO_POR_VER =
-  "Este comando corre um ficheiro que o Joca Studio não encontrou, por isso um «sim» da pessoa não fica guardado e volta a perguntar. Escreve o caminho inteiro do ficheiro, sem variáveis, curingas nem substituições, e pede outra vez.";
+  "Este comando corre um ficheiro que o Joca Studio não encontrou, por isso não correu e a pessoa não foi incomodada. Escreve o caminho inteiro do ficheiro, sem variáveis, curingas nem substituições, e tenta outra vez.";
 export const MOTIVO_POR_DIZER =
-  "O Joca Studio só recebeu o nome desta ação, sem os argumentos, por isso ninguém a pode aprovar. Faz o mesmo de outra forma que diga tudo: um comando inteiro no terminal, ou uma ferramenta da app.";
+  "O Joca Studio só recebeu o nome desta ação, sem os argumentos, por isso não correu e ninguém a pode aprovar. Faz o mesmo de outra forma que diga tudo: um comando inteiro no terminal, ou uma ferramenta da app.";
 export const MOTIVO_CORTADO =
-  "O Joca Studio não conseguiu ver a tempo tudo o que este comando faz, por isso um «sim» da pessoa não fica guardado e volta a perguntar. Parte-o em passos mais pequenos, com menos ficheiros, e pede outra vez.";
+  "O Joca Studio não conseguiu ver a tempo tudo o que este comando faz, por isso não correu e a pessoa não foi incomodada. Parte-o em passos mais pequenos, com menos ficheiros, e tenta outra vez.";
+/** The person was not asked: only the agent can do something about it. */
+export const PEDE_DE_OUTRA_FORMA: ReadonlySet<string> = new Set([
+  MOTIVO_GUIAO_POR_VER,
+  MOTIVO_POR_DIZER,
+  MOTIVO_CORTADO,
+]);
 export const MOTIVO_SUSPENSO =
   "A pessoa parou todos os assistentes. Só podes conversar e ler até ela retomar.";
 export const MOTIVO_PROTEGIDO =

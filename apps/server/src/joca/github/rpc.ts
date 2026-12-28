@@ -1,6 +1,7 @@
 import {
   type JocaGithubAccountInput,
   type JocaGithubStatusInput,
+  type JocaGithubTrustInput,
   WS_METHODS,
 } from "@t3tools/contracts";
 
@@ -23,6 +24,7 @@ export const handlers = Effect.gen(function* () {
     [WS_METHODS.jocaGithubOverview]: () => github.overview,
     [WS_METHODS.jocaGithubStatus]: (input: JocaGithubStatusInput) => github.status(input.projectId),
     [WS_METHODS.jocaGithubAccount]: (input: JocaGithubAccountInput) => account.change(input),
+    [WS_METHODS.jocaGithubTrust]: (input: JocaGithubTrustInput) => github.trust(input),
   };
 });
 

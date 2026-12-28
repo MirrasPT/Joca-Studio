@@ -165,7 +165,12 @@ const noContentor = (corrida: Corrida): string | null => {
     )
     .find((um) => um !== undefined);
   const comando = [
-    ...(entrypoint === undefined ? [] : [entrypoint]),
+    ...(entrypoint !== undefined
+      ? [entrypoint]
+      : // This image is the program.
+        verbo === "run" && /(?:^|\/)stripe-cli(?:[:@]|$)/u.test(args[alvo]?.texto ?? "")
+        ? ["stripe"]
+        : []),
     ...args.slice(args[alvo + 1]?.texto === "--" ? alvo + 2 : alvo + 1).map(({ texto }) => texto),
   ];
   return oQueLaCorre(comando, corrida);
@@ -176,6 +181,38 @@ const textosLaFora = (corrida: Corrida): ReadonlyArray<string> => {
   if (la !== null) return la.textos;
   const dentro = noContentor(corrida);
   return dentro === null ? [] : [dentro];
+};
+
+/** What Laravel Sail runs in the container of the project by that same name. */
+const NO_SAIL = /^(?:php|composer|node|npm|npx|pnpm|pnpx|yarn|bun|bunx|bin|deno)$/u;
+
+const noSail = (corrida: Corrida): string | null => {
+  const palavras = [corrida.programa, ...corrida.args.map(({ texto }) => texto)];
+  const [sail = "", verbo = "", ...resto] = /^(?:ba|z|da)?sh$/u.test(corrida.programa)
+    ? palavras.slice(1)
+    : palavras;
+  if (!/(?:^|[\\/])sail$/u.test(sail)) return null;
+  if (NO_SAIL.test(verbo)) return oQueLaCorre([verbo, ...resto], corrida);
+  if (/^(?:artisan|art|a)$/u.test(verbo)) return oQueLaCorre(["php", "artisan", ...resto], corrida);
+  // The rest it hands to Docker Compose as it is.
+  if (/^(?:exec|run)$/u.test(verbo)) {
+    return oQueLaCorre(["docker", "compose", verbo, ...resto], corrida);
+  }
+  return verbo === "tinker" ? "php artisan tinker" : null;
+};
+
+/**
+ * What a command has run elsewhere, to be followed. A container usually runs the files of the
+ * project (`doProjeto`); another machine has its own.
+ */
+export const corridoLaFora = (
+  corrida: Corrida,
+): { readonly textos: ReadonlyArray<string>; readonly doProjeto: boolean } => {
+  const doSail = noSail(corrida);
+  return {
+    textos: doSail === null ? textosLaFora(corrida) : [doSail],
+    doProjeto: paraLa(corrida) === null,
+  };
 };
 
 /** Nobody chains this many; reading on would hold the server, which has one thread. */

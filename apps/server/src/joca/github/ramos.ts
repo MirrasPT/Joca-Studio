@@ -18,6 +18,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import { caminhoReal } from "../permissoes/caminhos.ts";
 import { GithubCredentialStore } from "./conta.ts";
+import { maisUmaVez } from "./publico.ts";
 import {
   type Destination,
   mainThere,
@@ -60,7 +61,7 @@ export const makeRamos = Effect.gen(function* () {
         const destination = yield* readRemote(git, folder, name);
         if (destination === null) return null;
         const signIn = yield* signInTo(destination);
-        return yield* mainThere(git, folder, signIn, readsFrom(destination));
+        return yield* maisUmaVez(mainThere(git, folder, signIn, readsFrom(destination)));
       }).pipe(Effect.orElseSucceed(() => null));
     },
     {

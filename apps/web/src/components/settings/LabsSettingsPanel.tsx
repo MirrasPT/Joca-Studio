@@ -219,7 +219,7 @@ function BoringSidebarMultilineRow() {
       {...searchableSetting("boring-sidebar-multiline")}
       devicePreference
       className="px-0 py-2 sm:px-0"
-      description={gt`Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.`}
+      description={gt`Show folder threads on two lines: the title, then their details. Rows you arrange in Appearance are used instead.`}
       control={
         <Switch
           checked={settings.boringSidebarMultilineRows}

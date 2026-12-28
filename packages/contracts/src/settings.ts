@@ -2688,6 +2688,7 @@ export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
     "defaultAppearanceSetAt",
     "defaultSidebarRowLayout",
     "defaultSidebarRowLayoutSetAt",
+    "jocaTrustedPushes",
   ]),
 );
 

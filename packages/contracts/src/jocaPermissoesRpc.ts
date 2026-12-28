@@ -5,6 +5,10 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
   JocaAssistantsSuspendInput,
   JocaAssistantsSuspendResult,
+  JocaChatPermissionRemoveInput,
+  JocaChatPermissionRemoveResult,
+  JocaChatYoloSetInput,
+  JocaChatYoloSetResult,
   JocaPermissionDecideInput,
   JocaPermissionDecideResult,
   JocaPermissionError,
@@ -24,6 +28,8 @@ export const methods = {
   jocaPermissionDecideByVoice: "joca.permissionDecideByVoice",
   jocaRequestRead: "joca.requestRead",
   jocaPermissionSet: "joca.permissionSet",
+  jocaChatPermissionRemove: "joca.chatPermissionRemove",
+  jocaChatYoloSet: "joca.chatYoloSet",
   jocaAssistantsSuspend: "joca.assistantsSuspend",
 } as const;
 
@@ -54,6 +60,16 @@ export const rpcs = [
   Rpc.make(methods.jocaPermissionSet, {
     payload: JocaPermissionSetInput,
     success: JocaPermissionSetResult,
+    error,
+  }),
+  Rpc.make(methods.jocaChatPermissionRemove, {
+    payload: JocaChatPermissionRemoveInput,
+    success: JocaChatPermissionRemoveResult,
+    error,
+  }),
+  Rpc.make(methods.jocaChatYoloSet, {
+    payload: JocaChatYoloSetInput,
+    success: JocaChatYoloSetResult,
     error,
   }),
   Rpc.make(methods.jocaAssistantsSuspend, {

@@ -5,12 +5,14 @@
 import { JocaGithubError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { comandosDaChamada } from "../comandos/chamada.ts";
 import { registo } from "../assistente/reg/regras/classificar.ts";
 import type { PedidoAoTravao } from "../assistente/reg/tipos.ts";
+import { textoDoGuiao } from "../permissoes/guioes.ts";
 import { lerPedidoDeComando, type PedidoDoFornecedor } from "../permissoes/classificar.ts";
 import { acoesPorMcp } from "./ferramentasMcp.ts";
 import { regraDoGithub } from "./regraRegisto.ts";
-import { type GitAction, gitActionsOfCall } from "./terminal.ts";
+import { type GitAction, gitActionsOfCall, pushesWritten } from "./terminal.ts";
 
 /** A command Codex or Gemini asks about, as the terminal call the rule reads; else the same call. */
 export const comoTerminal = (pedido: PedidoAoTravao): PedidoAoTravao => {
@@ -67,3 +69,27 @@ export const acaoNoGithub = Effect.fn("JocaGithub.acaoNoGithub")(function* (
   }
   return yield* regra.avaliar(chamada, acoes);
 });
+
+/** The pushes written whole in the scripts a call runs, for the card that asks about them. */
+export const envioDosGuioes = Effect.fn("JocaGithub.envioDosGuioes")(
+  function* (pedido: PedidoAoTravao, guioes: ReadonlyArray<string>) {
+    const chamada = comoTerminal(pedido);
+    if (guioes.length === 0 || chamada.superficie === "fornecedor") return null;
+    const [onde] = comandosDaChamada({ ...chamada, superficie: chamada.superficie });
+    const regra = regraDoGithub();
+    if (onde === undefined || regra === undefined) return null;
+    const acoes = [...new Set(guioes)].flatMap((guiao) =>
+      pushesWritten(textoDoGuiao(guiao), {
+        folder: onde.pasta,
+        shell: onde.shell,
+        home: onde.casa,
+        exists: onde.existe,
+      }),
+    );
+    return acoes.length === 0 ? null : yield* regra.avaliar(chamada, acoes);
+  },
+  // Without it Git's own hook asks, as it does for what a script does not show.
+  Effect.catchCause((cause) =>
+    Effect.logWarning("The pushes of a script could not be read", { cause }).pipe(Effect.as(null)),
+  ),
+);

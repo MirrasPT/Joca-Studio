@@ -1,4 +1,8 @@
-import { AuthOrchestrationReadScope, AuthProvidersManageScope } from "./auth.ts";
+import {
+  AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+} from "./auth.ts";
 import { methods } from "./jocaGithubRpc.ts";
 
 export const serverScopes = {
@@ -8,10 +12,12 @@ export const serverScopes = {
 
 export const clientScopes = {
   [methods.jocaGithubAccount]: AuthProvidersManageScope,
+  [methods.jocaGithubTrust]: AuthSettingsWriteScope,
 } as const;
 
 export const aggregates = {
   [methods.jocaGithubOverview]: "github",
   [methods.jocaGithubStatus]: "github",
   [methods.jocaGithubAccount]: "github",
+  [methods.jocaGithubTrust]: "github",
 } as const;

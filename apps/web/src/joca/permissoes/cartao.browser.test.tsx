@@ -9,6 +9,8 @@ import {
   type JocaRequestReadInput,
   type JocaPermissionRequest,
   type JocaPermissionsSnapshot,
+  type JocaChatYoloSetInput,
+  type JocaYoloChats,
   WS_METHODS,
 } from "@t3tools/contracts";
 import type * as Context from "effect/Context";
@@ -94,10 +96,21 @@ const deletion: JocaPermissionRequest = {
 // What the machine has open, told to whoever listens whenever it changes.
 let open: ReadonlyArray<JocaPermissionRequest> = [];
 const listening = new Set<Queue.Queue<JocaPermissionsSnapshot>>();
-const snapshot = (): JocaPermissionsSnapshot => ({ permissions: [], requests: open });
+// Undefined on a machine from before the mode.
+let yolo: JocaYoloChats | undefined;
+const snapshot = (): JocaPermissionsSnapshot => ({
+  permissions: [],
+  requests: open,
+  ...(yolo === undefined ? {} : { yolo }),
+});
 const setOpen = (requests: ReadonlyArray<JocaPermissionRequest>) => {
   open = requests;
   for (const queue of listening) Queue.offerUnsafe(queue, snapshot());
+};
+
+const setYolo = (next: JocaYoloChats | undefined) => {
+  yolo = next;
+  setOpen(open);
 };
 
 let notices: ReadonlyArray<JocaNotice> = [];
@@ -293,6 +306,68 @@ it("shows a normal chat its whole push request, and approves it there", async ()
   ]);
 });
 
+it("allows a kind of action always in this chat, saying which", async () => {
+  setNotices([]);
+  setOpen([]);
+  using _environment = installFakeEnvironment([asking, permanent]);
+  using _machine = serveMachine();
+  const run: JocaPermissionRequest = {
+    ...purchase,
+    capability: "access",
+    target: "programs:unread",
+    description: "Bash: node build.mjs",
+    reason: "permission",
+    chatAlways: "Run scripts in Site",
+  };
+  const answers: Array<JocaPermissionDecideInput> = [];
+  using _decide = answerRpc(WS_METHODS.jocaPermissionDecide, (input: JocaPermissionDecideInput) => {
+    answers.push(input);
+    setOpen([]);
+    return Effect.succeed({ request: { ...run, state: "approved" } });
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${asking.id}`);
+  setOpen([run]);
+
+  await expect.element(page.getByText("Always in this chat: Run scripts in Site.")).toBeVisible();
+  const always = page.getByRole("button", { name: "Always allow in this chat" });
+  await always.click();
+
+  await expect.element(always).not.toBeInTheDocument();
+  expect(answers).toEqual([{ requestId: run.id, decision: "chat" }]);
+});
+
+it("offers the same on a rule's card, and says when it is asked every time", async () => {
+  setOpen([]);
+  setNotices([]);
+  using _environment = installFakeEnvironment([asking, permanent]);
+  using _machine = serveMachine();
+  const { incomplete: _incomplete, hidden: _hidden, ...whole } = push;
+  const send: JocaNotice = {
+    ...whole,
+    title: "A chat asks to send",
+    body: "curl -d @a.json https://exemplo.pt",
+    action: { type: "rule", requestId: "rule-2", threadId: asking.id, actionKind: "send" },
+    chatAlways: "Send to exemplo.pt",
+  };
+  const answers: Array<JocaNoticeDecideInput> = [];
+  using _decide = answerRpc(WS_METHODS.jocaNoticeDecide, (input: JocaNoticeDecideInput) => {
+    answers.push(input);
+    const answered = { ...send, status: "approved" as const };
+    setNotices([{ ...whole, body: "git push origin main", everyTime: true }]);
+    return Effect.succeed(answered);
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${asking.id}`);
+  setNotices([send]);
+
+  await expect.element(page.getByText("Always in this chat: Send to exemplo.pt.")).toBeVisible();
+  const always = page.getByRole("button", { name: "Always allow in this chat" });
+  await always.click();
+
+  await expect.element(page.getByText("This is asked every time.")).toBeVisible();
+  expect(always.query()).toBeNull();
+  expect(answers).toEqual([{ id: send.id, seen: "rule-2", decision: "approve", scope: "chat" }]);
+});
+
 it("says it is loading while the rest of a request is on its way", async () => {
   setOpen([]);
   setNotices([]);
@@ -345,4 +420,112 @@ it("hides the yes of a request with something hidden until all of it is shown", 
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect.element(once).not.toBeInTheDocument();
   expect(answers).toEqual([{ requestId: deletion.id, decision: "once", proof: "proof-2" }]);
+});
+
+const openModes = async () => {
+  const chip = page.getByRole("button", { name: "Permissions: YOLO" });
+  if (chip.query() !== null) return chip.click();
+  // A chat in the default mode keeps its modes in the model picker.
+  await page.getByRole("button", { name: "GPT-5.4" }).click();
+  await page.getByRole("button", { name: "Permissions: Full access" }).click();
+};
+const pickMode = async (name: string) => {
+  await openModes();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+};
+
+it("turns YOLO mode on in one chat, explains it once, and turns it off with another mode", async () => {
+  setOpen([]);
+  setNotices([]);
+  setYolo({ threadIds: [], known: false });
+  using _environment = installFakeEnvironment([asking, permanent]);
+  using _machine = serveMachine();
+  const asked: Array<JocaChatYoloSetInput> = [];
+  using _set = answerRpc(WS_METHODS.jocaChatYoloSet, (input: JocaChatYoloSetInput) => {
+    asked.push(input);
+    const next = { threadIds: input.on ? [input.threadId] : [], known: true };
+    setYolo(next);
+    return Effect.succeed({ yolo: next });
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${asking.id}`);
+
+  await pickMode("YOLO");
+  const question = page.getByRole("alertdialog", { name: "Turn on YOLO mode?" });
+  await expect
+    .element(question.getByText("Publishing and deleting go ahead", { exact: false }))
+    .toBeVisible();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  expect(asked).toEqual([]);
+  await pickMode("YOLO");
+  await question.getByRole("button", { name: "Confirm" }).click();
+  await expect.element(page.getByRole("button", { name: "Permissions: YOLO" })).toBeVisible();
+
+  await pickMode("Full access");
+  await expect
+    .element(page.getByRole("button", { name: "Permissions: YOLO" }))
+    .not.toBeInTheDocument();
+  await pickMode("YOLO");
+  // The model picker stays open and names the mode too.
+  await expect
+    .element(page.getByRole("button", { name: "Permissions: YOLO" }).first())
+    .toBeVisible();
+  expect(question.query()).toBeNull();
+  expect(asked.map(({ on }) => on)).toEqual([true, false, true]);
+  setYolo(undefined);
+});
+
+it("does not offer YOLO mode on a machine that has none", async () => {
+  setOpen([]);
+  setNotices([]);
+  setYolo(undefined);
+  using _environment = installFakeEnvironment([asking, permanent]);
+  using _machine = serveMachine();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${asking.id}`);
+
+  await openModes();
+  await expect.element(page.getByRole("menuitemradio", { name: "Full access" })).toBeVisible();
+  expect(page.getByRole("menuitemradio", { name: "YOLO" }).query()).toBeNull();
+});
+
+it("asks whether an order of another chat counts, with only that yes and a no", async () => {
+  setOpen([]);
+  setNotices([]);
+  using _environment = installFakeEnvironment([asking, permanent]);
+  using _machine = serveMachine();
+  const { incomplete: _incomplete, hidden: _hidden, ...whole } = push;
+  const title = "O chat «Vendas» pediu isto a este chat. Confirmas?";
+  const order: JocaNotice = {
+    ...whole,
+    title,
+    body: "Publica a versão nova da loja e apaga a pasta de testes antiga. A chave é [segredo].",
+    action: {
+      type: "rule",
+      requestId: "order-1",
+      threadId: asking.id,
+      actionKind: "send",
+      order: true,
+    },
+  };
+  const answers: Array<JocaNoticeDecideInput> = [];
+  using _decide = answerRpc(WS_METHODS.jocaNoticeDecide, (input: JocaNoticeDecideInput) => {
+    answers.push(input);
+    setNotices([]);
+    return Effect.succeed({ ...order, status: "approved" as const });
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${asking.id}`);
+  setNotices([order]);
+  const card = page.getByRole("region", { name: title });
+  const confirm = card.getByRole("button", { name: "Confirm this order" });
+  await expect.element(confirm).toBeVisible();
+  expect(
+    card
+      .getByRole("button")
+      .elements()
+      .map(({ textContent }) => textContent),
+  ).toEqual(["Confirm this order", "No"]);
+
+  await confirm.click();
+
+  await expect.element(card).not.toBeInTheDocument();
+  expect(answers).toEqual([{ id: order.id, seen: "order-1", decision: "approve" }]);
 });

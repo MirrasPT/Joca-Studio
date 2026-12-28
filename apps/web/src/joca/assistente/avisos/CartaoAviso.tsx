@@ -12,6 +12,7 @@ import {
   type BotaoDoAviso,
   botaoPedeConfirmacao,
   botoesDoCartao,
+  notaDoChat,
   pedidoDoAviso,
   pedidoPorMostrar,
   respondeSeNoChat,
@@ -28,6 +29,7 @@ import { appAtomRegistry } from "../../../rpc/atomRegistry";
 import { useThreadShell } from "../../../state/entities";
 import { useEnvironmentIdentities } from "../../../state/environments";
 import { rotuloDoBotao } from "../../avisos/botoes";
+import { ChatNote } from "../../permissoes/NotaDoChat";
 import { useWholeRequest } from "../../permissoes/inteiro";
 import { ShowWhole } from "../../permissoes/MostrarTudo";
 import { CartaoAparelho, CartaoPagamento } from "../cofre/CartaoPagamento";
@@ -205,6 +207,7 @@ export function CartaoAviso(props: {
         </p>
       ) : null}
       {notice.status === "open" ? <ShowWhole reading={leitura} disabled={props.ocupado} /> : null}
+      <ChatNote note={notaDoChat(notice, botoes)} />
       {aConfirmar !== null ? (
         <p role="alert" className="font-medium text-xs">
           {gt`This pays, buys or deletes for real. Confirm?`}

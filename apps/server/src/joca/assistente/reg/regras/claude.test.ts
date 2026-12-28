@@ -3,7 +3,12 @@ import { afterEach, assert, describe, it, vi } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 
 import { claudeMcpToolSaysReadOnly } from "../../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
-import { hookDasRegrasDoJoca, hookDoQueSeViuNoJoca, saidaDoHook } from "./claude.ts";
+import {
+  chamadaDoClaude,
+  hookDasRegrasDoJoca,
+  hookDoQueSeViuNoJoca,
+  saidaDoHook,
+} from "./claude.ts";
 import { hookDoPerfilDoJoca } from "../../perfil.ts";
 import { definirTravaoDasRegras, type TravaoDasRegras } from "./travaoRegisto.ts";
 
@@ -69,6 +74,34 @@ describe("hookDasRegrasDoJoca", () => {
         "mcp__a_loja__orders_list",
       ),
     );
+  });
+
+  it("keeps a call Claude may still ask about, until it ends, for YOLO mode to answer it", async () => {
+    const correr = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {} };
+    const fio = ThreadId.make("t");
+    const passar = async (tool_use_id: string, aprovada?: true) => {
+      definirTravaoDasRegras({
+        decidir: () => Promise.resolve({ _tag: "Permitir", ...(aprovada && { aprovada }) }),
+        observar: () => undefined,
+        pedirAoDono: () => Promise.resolve({ _tag: "Permitir" }),
+        acabou: () => Promise.resolve(),
+      });
+      await hookDasRegrasDoJoca(fio, new Map())!(
+        { ...correr, tool_use_id } as never,
+        "id",
+        {} as never,
+      );
+    };
+    await passar("por-perguntar");
+    await passar("aprovada", true);
+    assert.include(chamadaDoClaude("por-perguntar"), { threadId: fio, ferramenta: "Bash" });
+    assert.isUndefined(chamadaDoClaude("aprovada"));
+    await hookDoQueSeViuNoJoca(fio, new Map())!(
+      { ...correr, hook_event_name: "PostToolUseFailure", tool_use_id: "por-perguntar" } as never,
+      "id",
+      {} as never,
+    );
+    assert.isUndefined(chamadaDoClaude("por-perguntar"));
   });
 
   it("is absent without a registered brake", () => {

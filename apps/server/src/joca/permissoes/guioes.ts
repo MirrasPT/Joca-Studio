@@ -7,14 +7,16 @@ import * as NodeCrypto from "node:crypto";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The files one command names, read once when it is asked about.
 import * as NodeFS from "node:fs";
 
-import { type Corrida, type Leitura, type Pasta } from "../comandos/ler.ts";
+import type { Corrida, Leitura, OndeCorre, Pasta } from "../comandos/ler.ts";
 import type { Palavra } from "../comandos/palavras.ts";
 import { comoAbre, DE_WINDOWS, naRede, pastasDoAmbiente, semTmpDoGit } from "../comandos/pasta.ts";
 import { lugarDe } from "./caminhos.ts";
+import { podeEstar } from "./listagem.ts";
 import { gastar } from "./orcamento.ts";
 
 const MAX_FICHEIROS = 100;
 const MAX_BYTES = 5_000_000;
+const MAX_TEXTO = 100_000;
 /** What the tools of a project run without its name being said. */
 const DO_PROJETO = [
   "package.json",
@@ -35,6 +37,40 @@ export const CORREM_FICHEIROS =
   /^(?:sh|bash|zsh|dash|ksh|ash|fish|source|\.|node|tsx|ts-node|python[\d.]*|pythonw|pyw?|perl|ruby|php|lua|pwsh|powershell|wscript|cscript|mshta|osascript|rscript)$/u;
 /** Or code given right there, or a module that is installed. */
 export const COM_CODIGO = /^(?:-[a-z]*[cepr]|-c\w+|-e\w+|--eval|--print|-m|\/{1,2}[ck])$/iu;
+/** They run a file too, and `conteudosDe` does not know them. */
+export const TAMBEM_CORREM =
+  /^(?:bun|deno|nodemon|vite-node|ipython|go|cross-env|dotenv|pipenv|pm2|forever|docker|podman|docker-compose)$/u;
+export const DE_CODIGO_NO_DISCO = /\.(?:[mc]?[jt]sx?|py|rb|php|pl|go|lua|sh|ps1)$/iu;
+export const O_PROPRIO_INTERPRETADOR =
+  /(?:^|[\\/])(?:python|pythonw|node|bun|deno|php|ruby|perl|pip|pytest)[\d.]*(?:\.exe)?$/iu;
+/** Their words are what they say or look for, not what they do. */
+export const SO_FALA =
+  /^(?:git|echo|printf|grep|rg|ag|find|awk|sed|cat|write-output|write-host|select-string)$/u;
+/** What a commit says is not done. */
+export const soGrava = (corridas: ReadonlyArray<Corrida>): boolean =>
+  corridas.every(
+    ({ programa, args }) =>
+      /^(?:cd|cat|echo)$/u.test(programa) ||
+      (programa === "git" && /^(?:add|commit|status|diff|log)$/u.test(args[0]?.texto ?? "")),
+  );
+/** Which shell reads a script; `null` for code, which is only looked at for words. */
+export const shellDoGuiao = (caminho: string, dentro: string): OndeCorre["shell"] | null =>
+  /\.(?:sh|bash|zsh|ksh)$/iu.test(caminho) || /^#!.*\b(?:ba|z|da|k)?sh\b/u.test(dentro)
+    ? "bash"
+    : /\.(?:ps1|psm1)$/iu.test(caminho)
+      ? "powershell"
+      : null;
+/** `node -r dotenv/config x.mjs` and `sh -e x.sh` still run that file: here the letter says other things. */
+const SEM_ESSE_CODIGO: ReadonlyArray<readonly [RegExp, RegExp]> = [
+  [/^(?:node|tsx|ts-node)$/u, /^(?:-[a-z]*[ep]|--(?:eval|print)(?:=.*)?)$/u],
+  [/^(?:sh|bash|zsh|dash|ksh|ash|fish)$/u, /^-[a-z]*c$/u],
+  [/^ruby$/u, /^-[a-z]*e$/u],
+  // `-File`, `-NoProfile`: only what begins as `-Command` or `-EncodedCommand` does has code.
+  [/^(?:pwsh|powershell)$/u, /^(?:--?|\/)(?:c|co|com\w*|cwa|e|ec|en\w*)$/iu],
+];
+/** `[Diagnostics.Process]::Start('x.exe')`, `[scriptblock]::Create($a).Invoke()`. */
+const CORRE_POR_METODO =
+  /(?:(?:\.|::)(?:start|invoke\w*|run\w*|exec\w*|eval\w*|import\w*)|\[(?:scriptblock|powershell)\]::create|::load(?!withpartialname)\w*) ?\$\(\)/iu;
 /** Folders of programs that only the system, or its administrator, changes. */
 const DO_SISTEMA =
   /^\/(?:usr\/(?:local\/)?)?s?bin\/|^\/(?:opt\/homebrew|mingw64)\/bin\/|^["']?[a-z]:[\\/]+(?:program files(?: \(x86\))?[\\/]|windows[\\/]+system32[\\/]+(?:windowspowershell[\\/]+v1\.0[\\/]+)?[^\\/]+$)/iu;
@@ -42,6 +78,7 @@ const doSistema = (programa: string) =>
   DO_SISTEMA.test(programa) && !/[\\/]\.\.[\\/]/u.test(programa);
 
 const estado = (caminho: string): string | null => {
+  if (!podeEstar(caminho)) return null;
   gastar();
   let visto: NodeFS.Stats;
   try {
@@ -60,8 +97,18 @@ const estado = (caminho: string): string | null => {
   }
 };
 
+/** The text of a script, or nothing for one too long to be only that. */
+export const textoDoGuiao = (caminho: string): string => {
+  try {
+    return NodeFS.statSync(caminho).size > MAX_TEXTO ? "" : NodeFS.readFileSync(caminho, "utf8");
+  } catch {
+    return "";
+  }
+};
+
 /** What `main` in a `package.json` names, which is what `node .` runs. */
 const principalDe = (caminho: string): string | null => {
+  if (!podeEstar(caminho)) return null;
   gastar();
   try {
     return (
@@ -81,6 +128,8 @@ export interface Conteudos {
   readonly guiao: boolean;
   /** The files it may run. */
   readonly corre: ReadonlyArray<string>;
+  /** For each of those, the folders it is run from, which need not be its own. */
+  readonly de: ReadonlyMap<string, ReadonlySet<Pasta>>;
 }
 
 const ATRIBUI =
@@ -146,7 +195,7 @@ export const conteudosDe = (
   };
 
   const lidos = new Map<string, string>();
-  const corre = new Set<string>();
+  const de = new Map<string, Set<Pasta>>();
   const ver = (caminho: string): boolean => {
     if (lidos.has(caminho)) return true;
     const dentro = estado(caminho);
@@ -161,7 +210,7 @@ export const conteudosDe = (
           const base = caminho.replace(/\/$/u, "");
           const veCorrer = (um: string) => {
             const la = ver(um);
-            if (la) corre.add(um);
+            if (la) de.set(um, (de.get(um) ?? new Set<Pasta>()).add(onde));
             return la;
           };
           const la = ACABAM_EM.map((fim) => veCorrer(`${base}${fim}`)).includes(true);
@@ -176,8 +225,15 @@ export const conteudosDe = (
 
   let porVer = false;
   let guiao = false;
-  for (const { programa, args, pastas, linha, longe } of corridas) {
+  for (const corrida of corridas) {
+    const { programa, args, linha, longe, expressao } = corrida;
+    const pastas = corrida.trabalha ?? corrida.pastas;
     if (longe === true) continue;
+    // A value that is looked at, whatever it names, unless it asks for that to be run.
+    if (expressao === true) {
+      if (CORRE_POR_METODO.test(linha)) porVer = true;
+      continue;
+    }
     const cauda = args.map(({ texto }) => texto).join(" ");
     const escrito =
       cauda !== "" && linha.endsWith(` ${cauda}`)
@@ -189,7 +245,13 @@ export const conteudosDe = (
       else porVer = true;
     } else if (programa !== "") achar(escrito, pastas);
     if (!CORREM_FICHEIROS.test(programa)) continue;
-    const codigo = args.findIndex(({ texto }) => COM_CODIGO.test(texto));
+    // `node --import=./x.mjs`, which runs before the one it is asked for.
+    for (const { texto } of args) {
+      const outro = /^--?[\w-]+=(.*\.\w+)$/u.exec(texto)?.[1];
+      if (outro !== undefined) achar(outro, pastas);
+    }
+    const comCodigo = SEM_ESSE_CODIGO.find(([quais]) => quais.test(programa))?.[1] ?? COM_CODIGO;
+    const codigo = args.findIndex(({ texto }) => comCodigo.test(texto));
     if (codigo !== -1) {
       const modulo = args[codigo]!.texto === "-m" ? args[codigo + 1] : undefined;
       if (modulo !== undefined) achar(modulo.texto.replaceAll(".", "/"), pastas);
@@ -208,7 +270,10 @@ export const conteudosDe = (
     else if (palavras.length > 0) porVer = true;
   }
 
-  const ondes = new Set([pasta, ...corridas.flatMap((corrida: Corrida) => corrida.pastas)]);
+  const ondes = new Set([
+    pasta,
+    ...corridas.flatMap((corrida: Corrida) => [...corrida.pastas, ...(corrida.trabalha ?? [])]),
+  ]);
   const nomes = new Set([
     ...DO_PROJETO,
     ...comando.split(/[\s"'`;|&<>()=,]+/u),
@@ -223,6 +288,7 @@ export const conteudosDe = (
     lidos: [...lidos].map(([caminho, dentro]) => `${caminho}:${dentro}`).toSorted(),
     porVer,
     guiao,
-    corre: [...corre],
+    corre: [...de.keys()],
+    de,
   };
 };

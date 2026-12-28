@@ -28,6 +28,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { previewThreads } from "@t3tools/client-runtime/thread-row-preview-threads";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -51,7 +52,7 @@ import {
 } from "../state/entities";
 import { escolherSeparador } from "../joca/sidebar/barStore";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -60,6 +61,7 @@ import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
+import { SidebarRowLayoutRow } from "./settings/SidebarRowLayoutRow";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
 import { SidebarProvider } from "./ui/sidebar";
@@ -315,6 +317,116 @@ it("says in the project folders which computer each chat is on", async () => {
     screen.getByTestId("sidebar-row-folder").filter({ hasText: title });
   await expect.element(row("Thread 0").getByText("Laptop")).toBeInTheDocument();
   await expect.element(row("Thread 1").getByText("Studio")).toBeInTheDocument();
+});
+
+/** A card's lines, each as the items it draws from left to right, without the row's buttons. */
+function drawnCardLines(row: Element) {
+  const [top, ...lines] = row.querySelector('[style*="--sidebar-card-height"]')!.children;
+  const [items, slot] = top!.children;
+  return [
+    [...items!.children, ...slot!.querySelectorAll(":scope > :not(button)")],
+    ...lines.map((line) => [...line.children]),
+  ].map((line) =>
+    line.map((item) => [
+      item.getAttribute("class"),
+      item.getAttribute("aria-label"),
+      item.textContent,
+    ]),
+  );
+}
+
+// The owner arranged the rows in Settings and the folder sidebar kept drawing one line.
+it.each([
+  { name: "the default layout", layout: {}, testId: "sidebar-row-folder" },
+  {
+    name: "an arranged layout",
+    layout: {
+      top: ["projectIcon", "projectName", "spacer", "time"],
+      middle: ["title:wrap"],
+      bottom: ["environment:wide", "spacer", "agents", "subagents"],
+      hidden: ["branch:wide", "terminals", "pullRequest", "issues"],
+    },
+    testId: "sidebar-row-card",
+  },
+])("draws in the folders the rows the preview shows for $name", async ({ layout, testId }) => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({
+    ...FLAT_LIST_SETTINGS,
+    boringSidebarEnabled: true,
+    sidebarRowLayout: layout,
+  });
+  const environmentId = EnvironmentId.make("local");
+  // The preview and the sidebar each read the clock, so it stands still.
+  const now = Date.parse("2026-03-17T12:00:00.000Z");
+  vi.setSystemTime(now);
+  stack.defer(() => vi.useRealTimers());
+  // The sidebar lists some of the preview's own sample threads, so both draw the same data.
+  const samples = previewThreads({
+    environmentId,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    now,
+    random: null,
+  })
+    .filter((sample) => sample.wokeAt === null)
+    .slice(0, 6);
+  vi.mocked(usePrimaryEnvironmentId).mockReturnValue(environmentId);
+  vi.mocked(useEnvironmentIdentities).mockReturnValue([{ environmentId, label: "This Mac" }]);
+  vi.mocked(useProjects).mockReturnValue(
+    [...new Set(samples.map((sample) => sample.project))].map((sampleProject) => ({
+      ...sampleProject,
+      repositoryIdentity: null,
+    })),
+  );
+  vi.mocked(useQuietThreadShells).mockReturnValue(
+    samples.map((sample) => ({
+      ...sample.thread,
+      pinnedAt: sample.pinned ? "2026-01-01T00:00:00.000Z" : null,
+    })),
+  );
+  stack.defer(() => vi.mocked(usePrimaryEnvironmentId).mockRestore());
+  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+
+  await using screen = await render(
+    <SidebarProvider>
+      <div className="flex w-72 min-w-0 flex-col overflow-hidden">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+      <SidebarRowLayoutRow />
+    </SidebarProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Customize" }));
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+
+  const rows = (inPreview: boolean) =>
+    new Map(
+      [...document.querySelectorAll("[data-sidebar-row][data-testid]")]
+        .filter((row) => (row.closest('[role="dialog"]') !== null) === inPreview)
+        .map((row) => [row.getAttribute("aria-label")!, row]),
+    );
+  await expect.poll(() => rows(false).size).toBe(samples.length);
+  const preview = rows(true);
+  for (const [label, row] of rows(false)) {
+    const shown = preview.get(label)!;
+    expect([row.getAttribute("data-testid"), shown.getAttribute("data-testid")]).toEqual([
+      testId,
+      testId,
+    ]);
+    if (testId !== "sidebar-row-card") continue;
+    expect(drawnCardLines(row), label).toEqual(drawnCardLines(shown));
+    // What the folder row offered stays: the indent, quick delete and quick archive.
+    expect(row.querySelector('[style*="--sidebar-card-height"]')!.classList).toContain("ps-9");
+    expect(row.querySelector("[data-joca-quick-delete]")).not.toBeNull();
+    expect(row.querySelector("[data-joca-quick-archive]")).not.toBeNull();
+  }
 });
 
 it("offers a way back when the environment filter hides every thread", async () => {

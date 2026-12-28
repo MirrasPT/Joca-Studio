@@ -8,6 +8,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
   JocaGithubAccountInput,
+  JocaGithubTrustInput,
   JocaPersonEntries,
   ProjectId,
   ServerSettingsPatch,
@@ -34,6 +35,11 @@ export const saveMainBranches = (environmentId: EnvironmentId, entries: JocaPers
 export const useGithubMachines = () => useAtomValue(machinesAtom);
 export const saveGithubSettings = (environmentId: EnvironmentId, patch: ServerSettingsPatch) =>
   correr(serverEnvironment.updateSettings, environmentId, { patch });
+
+export const changeTrustedPush = (environmentId: EnvironmentId, input: JocaGithubTrustInput) =>
+  correr(commands.trust, environmentId, input, JOCA_GITHUB_TIMEOUT_MS);
+export const useCanChangeTrustedPushes = (environmentId: EnvironmentId) =>
+  useAtomValue(commands.trust.permissionAtom(environmentId));
 
 export const useCanChangeGithubAccount = (environmentId: EnvironmentId) =>
   useAtomValue(commands.account.permissionAtom(environmentId));

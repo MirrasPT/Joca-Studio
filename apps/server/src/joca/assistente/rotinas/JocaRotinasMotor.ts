@@ -132,6 +132,10 @@ const VARREDURA = Duration.minutes(5);
 const ESPERA_PELO_ASSISTENTE = Duration.seconds(5);
 const UMA_HORA = 60 * 60 * 1000;
 const EXPIROU = "expirou sem resposta do dono em 24 h";
+const PASSOU_A_VEZ =
+  "o dono não respondeu e já há outra corrida desta rotina à espera. Escreve o que falta na resposta e acaba";
+/** For how long a run waits for a yes before it gives its place to the next one of its routine. */
+const VEZ_DE_ESPERAR = 30 * 60 * 1000;
 const VERBOS = {
   send: "enviar",
   delete: "apagar",
@@ -1014,7 +1018,21 @@ export const make = Effect.gen(function* () {
         )
       : tratarEvento(event);
 
-  const expirar = Effect.fn("JocaRotinasMotor.expirar")(function* (aviso: JocaNotice) {
+  /** Whether it is time for the next run of the routine, which cannot start while this one waits. */
+  const prendeASeguinte = Effect.fnUntraced(function* (aviso: JocaNotice, agoraMs: number) {
+    const { action, createdAt } = aviso;
+    if (action?.type !== "approval" && action?.type !== "question") return false;
+    if (Date.parse(createdAt) > agoraMs - VEZ_DE_ESPERAR) return false;
+    const { runs } = yield* threads.getThreadRecords(action.threadId, ["runs"], {
+      runStatuses: ["queued"],
+    });
+    return runs.some(({ userMessageId }) => userMessageId.startsWith("scheduled-task-message:"));
+  });
+
+  const expirar = Effect.fn("JocaRotinasMotor.expirar")(function* (
+    aviso: JocaNotice,
+    passouAVez = false,
+  ) {
     const action = aviso.action;
     // A paused payment has its own 7-day clock (JocaLimites); card payments and devices, their
     // own 15 minutes (COFRE-SRV).
@@ -1032,7 +1050,7 @@ export const make = Effect.gen(function* () {
       yield* regras.expirarPedido(action.requestId);
     } else if (action.type === "approval") {
       if (yield* pedidoPendente(action.threadId, action.requestId)) {
-        yield* responder(action.threadId, action.requestId, EXPIROU);
+        yield* responder(action.threadId, action.requestId, passouAVez ? PASSOU_A_VEZ : EXPIROU);
       }
     } else if (action.type === "question") {
       const id = yield* novoId;
@@ -1058,9 +1076,13 @@ export const make = Effect.gen(function* () {
     yield* criarAviso({
       kind: "done",
       title: `${pt ? "Expirou" : "Expired"}: ${aviso.title}`.slice(0, 120),
-      body: pt
-        ? `Ninguém decidiu em 24 h, por isso ${nadaMudou ? "nada mudou" : "foi recusado"}.`
-        : `Nobody decided in 24 h, so ${nadaMudou ? "nothing changed" : "it was declined"}.`,
+      body: passouAVez
+        ? pt
+          ? "Ficou sem resposta e já era hora da corrida seguinte: esta foi recusada e a outra avança."
+          : "It had no answer and the next run was due: this one was declined and the other goes on."
+        : pt
+          ? `Ninguém decidiu em 24 h, por isso ${nadaMudou ? "nada mudou" : "foi recusado"}.`
+          : `Nobody decided in 24 h, so ${nadaMudou ? "nothing changed" : "it was declined"}.`,
       urgent: false,
       source: aviso.source,
       ...(aviso.projectId === undefined ? {} : { projectId: aviso.projectId }),
@@ -1075,35 +1097,39 @@ export const make = Effect.gen(function* () {
       for (const aviso of yield* avisos.abertosComPedido()) {
         const action = aviso.action;
         if (action === undefined) continue;
-        const resultado = expirado(aviso, agoraMs)
-          ? expirar(aviso)
-          : action.type === "proposal" ||
-              action.type === "rule" ||
-              action.type === "spendLimit" ||
-              action.type === "payment" ||
-              action.type === "approver" ||
-              action.type === "permission" ||
-              action.type === "missed" ||
-              action.type === "vaultWait"
-            ? Effect.void
-            : action.type === "longRun"
-              ? threads
-                  .getThreadShell(action.threadId)
-                  .pipe(
-                    Effect.flatMap((shell) =>
-                      shell?.activeRunId === action.runId
+        const passouAVez =
+          !expirado(aviso, agoraMs) &&
+          (yield* prendeASeguinte(aviso, agoraMs).pipe(Effect.orElseSucceed(() => false)));
+        const resultado =
+          passouAVez || expirado(aviso, agoraMs)
+            ? expirar(aviso, passouAVez)
+            : action.type === "proposal" ||
+                action.type === "rule" ||
+                action.type === "spendLimit" ||
+                action.type === "payment" ||
+                action.type === "approver" ||
+                action.type === "permission" ||
+                action.type === "missed" ||
+                action.type === "vaultWait"
+              ? Effect.void
+              : action.type === "longRun"
+                ? threads
+                    .getThreadShell(action.threadId)
+                    .pipe(
+                      Effect.flatMap((shell) =>
+                        shell?.activeRunId === action.runId
+                          ? Effect.void
+                          : avisos.atualizar(aviso.id, (atual) => ({ ...atual, status: "seen" })),
+                      ),
+                    )
+                : // Answered in the thread instead: nothing left for the owner here.
+                  pedidoPendente(action.threadId, action.requestId).pipe(
+                    Effect.flatMap((pendente) =>
+                      pendente
                         ? Effect.void
                         : avisos.atualizar(aviso.id, (atual) => ({ ...atual, status: "seen" })),
                     ),
-                  )
-              : // Answered in the thread instead: nothing left for the owner here.
-                pedidoPendente(action.threadId, action.requestId).pipe(
-                  Effect.flatMap((pendente) =>
-                    pendente
-                      ? Effect.void
-                      : avisos.atualizar(aviso.id, (atual) => ({ ...atual, status: "seen" })),
-                  ),
-                );
+                  );
         yield* resultado.pipe(
           Effect.catch((cause) =>
             Effect.logWarning("JOCA could not sweep a notice", { noticeId: aviso.id, cause }),

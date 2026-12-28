@@ -9,6 +9,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderRef,
   type OrchestrationV2RuntimeRequest,
+  OrchestrationV2RuntimeRequestJson,
   type OrchestrationV2TurnItem,
   type ProviderRequestKind,
   type RuntimeRequestId,
@@ -21,21 +22,30 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../../serverActivation.ts";
-import type { PedidoAoTravao } from "../assistente/reg/tipos.ts";
+import type { PedidoAoTravao, VereditoDoTravao } from "../assistente/reg/tipos.ts";
+import { chamadaDoClaude } from "../assistente/reg/regras/claude.ts";
 import { travaoDasRegras } from "../assistente/reg/regras/travaoRegisto.ts";
 import { eFioRestritoDoJoca, idDoProjetoDoJoca } from "../assistente/rotinas/projeto.ts";
 import * as JocaAssistentes from "../assistentes/JocaAssistentes.ts";
+import { dizerAoFio } from "../copias/guardados.ts";
 import { acaoNoGithub, comoTerminal } from "../github/chamada.ts";
 import { chamadaPorMcp } from "../github/chamadasMcp.ts";
 import { regraDoGithub } from "../github/regraRegisto.ts";
 import { lerPasso, semPasso } from "./chamadaDoFornecedor.ts";
-import { MOTIVO_ERRO, MOTIVO_SEM_REGRA } from "./frases.ts";
+import { MOTIVO_ERRO, MOTIVO_SEM_REGRA, PEDE_DE_OUTRA_FORMA } from "./frases.ts";
 import * as JocaPermissoes from "./JocaPermissoes.ts";
+
+const emTexto = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeRuntimeRequest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2RuntimeRequestJson),
+);
 
 /** A step is stored right beside its request; past this it is not coming. */
 const ESPERA_PELO_PASSO = Duration.seconds(3);
@@ -70,6 +80,25 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const idDoJoca = yield* idDoProjetoDoJoca;
   const scope = yield* Effect.scope;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+
+  // The orchestrator refuses the whole answer when the provider takes no feedback.
+  const explicaSe = ({ responseCapability }: OrchestrationV2RuntimeRequest) =>
+    responseCapability.type === "live" && responseCapability.supportsFeedback === true;
+
+  /** What each chat was last told to write another way, so the same request does not go round. */
+  const ditos = new Map<ThreadId, string>();
+  const dizerComo = Effect.fn("JocaPermissoesMotor.dizerComo")(function* (
+    threadId: ThreadId,
+    motivo: string,
+    pergunta: string,
+  ) {
+    const dito = `${motivo}\n${pergunta}`;
+    if (ditos.get(threadId) === dito) return;
+    ditos.set(threadId, dito);
+    const id = `joca-permissoes:${yield* random.uuidV4().pipe(Effect.orDie)}`;
+    yield* dizerAoFio(sql, threads, { threadId, id, texto: `[Joca Studio] ${motivo}` });
+  });
 
   const responder = Effect.fn("JocaPermissoesMotor.responder")(function* (
     threadId: ThreadId,
@@ -77,10 +106,7 @@ export const make = Effect.gen(function* () {
     recusa: string | null,
   ) {
     const id = yield* random.uuidV4().pipe(Effect.orDie);
-    const { responseCapability } = request;
-    // The orchestrator refuses the whole answer when the provider takes no feedback.
-    const explica =
-      responseCapability.type === "live" && responseCapability.supportsFeedback === true;
+    const explica = explicaSe(request);
     yield* threads.dispatch({
       type: "runtime-request.respond",
       commandId: CommandId.make(`joca-permissoes:${id}`),
@@ -91,6 +117,12 @@ export const make = Effect.gen(function* () {
         : { decision: "decline" as const, ...(explica ? { feedback: recusa } : {}) }),
     });
   });
+
+  const responderCom = (
+    threadId: ThreadId,
+    request: OrchestrationV2RuntimeRequest,
+    veredito: VereditoDoTravao,
+  ) => responder(threadId, request, veredito._tag === "Permitir" ? null : veredito.motivo);
 
   /** The request names the files; the change itself is a step of its own, told just before. */
   const oQueEscreve = Effect.fnUntraced(function* (
@@ -164,6 +196,10 @@ export const make = Effect.gen(function* () {
               argumentos: porMcp.argumentos,
             };
       if (autoridade.tipo === "nenhuma") {
+        const doYolo = yield* permissoes.passaEmYolo(pedido, {
+          soPelaRegra: porMcp?.soPelaRegra === true,
+        });
+        if (doYolo !== null) return yield* responderCom(threadId, request, doYolo);
         const precisaDoDono = yield* acaoNoGithub(pedido).pipe(
           Effect.map((acao) => acao !== null),
           Effect.catchCause(() => Effect.succeed(true)),
@@ -178,7 +214,7 @@ export const make = Effect.gen(function* () {
           travao === undefined
             ? ({ _tag: "Bloquear", motivo: MOTIVO_SEM_REGRA } as const)
             : yield* Effect.promise(() => travao.decidir(comoTerminal(pedido)));
-        yield* responder(threadId, request, veredito._tag === "Permitir" ? null : veredito.motivo);
+        yield* responderCom(threadId, request, veredito);
         return;
       }
       const avaliacao = yield* permissoes.avaliar(pedido).pipe(
@@ -190,7 +226,14 @@ export const make = Effect.gen(function* () {
         ),
       );
       if (avaliacao._tag === "Fora") return;
-      yield* responder(threadId, request, avaliacao._tag === "Permitir" ? null : avaliacao.motivo);
+      yield* responderCom(threadId, request, avaliacao);
+      if (
+        avaliacao._tag === "Bloquear" &&
+        PEDE_DE_OUTRA_FORMA.has(avaliacao.motivo) &&
+        !explicaSe(request)
+      ) {
+        yield* dizerComo(threadId, avaliacao.motivo, emTexto(argumentos));
+      }
     },
     (effect, threadId, request) =>
       effect.pipe(
@@ -213,15 +256,31 @@ export const make = Effect.gen(function* () {
       ),
   );
 
+  const peloYoloNoClaude = Effect.fnUntraced(
+    function* (threadId: ThreadId, request: OrchestrationV2RuntimeRequest) {
+      const nome = request.nativeRequestRef?.nativeId;
+      const chamada = nome ? chamadaDoClaude(nome) : undefined;
+      if (chamada?.threadId !== threadId) return;
+      const doYolo = yield* permissoes.passaEmYolo(chamada);
+      if (doYolo !== null) yield* responderCom(threadId, request, doYolo);
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not answer what Claude asks in YOLO mode", { cause }),
+    ),
+  );
+
   /**
    * Claude is judged before each tool runs, by its hook. What it still asks here was already let
-   * through there: judging it again would ask twice for the same call, without end.
+   * through there: judging it again would ask twice for the same call, without end. Only YOLO mode
+   * has a word on it, when the owner has yet to confirm whose turn it is.
    */
   const tratarPedidoDoFornecedor = Effect.fn("JocaPermissoesMotor.tratarPedidoDoFornecedor")(
     function* (threadId: ThreadId, request: OrchestrationV2RuntimeRequest) {
       const { kind } = request;
       if (kind === "user_input" || kind === "auth_refresh" || kind === "dynamic_tool_call") return;
-      if (request.nativeRequestRef?.driver === "claudeAgent") return;
+      if (request.nativeRequestRef?.driver === "claudeAgent") {
+        return yield* peloYoloNoClaude(threadId, request);
+      }
       const pedido = { ...request, kind };
       const veio = yield* Deferred.make<void>();
       // Before looking, so that a step stored in between is not missed.
@@ -248,6 +307,32 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  /** YOLO mode was just turned on: what already waits in the chats' own cards is looked at again. */
+  const verOsQueEsperam = Effect.gen(function* () {
+    if (Option.isNone(sql)) return;
+    const linhas = yield* sql.value<{ readonly threadId: ThreadId; readonly pedido: string }>`
+      SELECT thread_id AS "threadId", payload_json AS pedido
+      FROM orchestration_v2_projection_runtime_requests
+      WHERE status = 'pending'
+    `;
+    for (const { threadId, pedido } of linhas) {
+      if (!(yield* permissoes.emYolo(threadId))) continue;
+      const request = yield* decodeRuntimeRequest(pedido);
+      const { kind, nativeRequestRef: ref } = request;
+      if (ref?.driver === "claudeAgent") {
+        yield* peloYoloNoClaude(threadId, request);
+      } else if (kind !== "user_input" && kind !== "auth_refresh" && kind !== "dynamic_tool_call") {
+        const item = yield* passoDe(threadId, request.id);
+        if (item !== undefined) yield* decidir(threadId, { ...request, kind }, item);
+      }
+    }
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not answer what waited before YOLO mode", { cause }),
+    ),
+    Effect.withSpan("JocaPermissoesMotor.verOsQueEsperam"),
+  );
+
   const aoEvento = (event: OrchestrationV2DomainEvent): Effect.Effect<void> => {
     if (event.type === "turn-item.updated") {
       const veio =
@@ -262,7 +347,10 @@ export const make = Effect.gen(function* () {
       if (ref?.driver === "claudeAgent" && deSubagente) return Effect.void;
       // Its hooks say nothing of a command that ended because Claude was stopped.
       return ref?.driver === "claudeAgent" && ref.nativeId && PAROU.has(status)
-        ? permissoes.comandoParou(ref.nativeId, true)
+        ? Effect.andThen(
+            permissoes.comandoParou(ref.nativeId, true),
+            regraDoGithub()?.comandoAcabou(event.threadId, ref.nativeId, false) ?? Effect.void,
+          )
         : acabou(event.threadId, event.payload);
     }
     if (event.type === "run.updated" && ACABOU.has(event.payload.status)) {
@@ -276,9 +364,10 @@ export const make = Effect.gen(function* () {
 
   const start = Effect.fn("JocaPermissoesMotor.start")(function* () {
     yield* forkParked(Stream.runForEach(orchestrator.streamDomainEvents, aoEvento));
+    yield* forkParked(Stream.runForEach(permissoes.yoloLigado, () => verOsQueEsperam));
     // What the person answered on another machine, for the chats of its assistants here.
     yield* forkParked(permissoes.verRespostas.pipe(Effect.repeat(Schedule.spaced(VER_RESPOSTAS))));
   });
 
-  return { start, tratarPedidoDoFornecedor, aoEvento };
+  return { start, tratarPedidoDoFornecedor, aoEvento, verOsQueEsperam };
 });

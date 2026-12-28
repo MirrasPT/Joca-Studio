@@ -17,12 +17,15 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
@@ -46,7 +49,13 @@ import * as JocaAssistentes from "../assistentes/JocaAssistentes.ts";
 import { comAssistenteDeTeste, comFioDeTeste } from "../assistentes/testkit.ts";
 import * as CasaHttp from "./casaHttp.ts";
 import * as CasaLonge from "./casaLongeLayer.ts";
-import { MOTIVO_CASA_ANTIGA, MOTIVO_LONGE, MOTIVO_SEM_LIGACAO, MOTIVO_SUSPENSO } from "./frases.ts";
+import {
+  MOTIVO_CASA_ANTIGA,
+  MOTIVO_GUIAO_POR_VER,
+  MOTIVO_LONGE,
+  MOTIVO_SEM_LIGACAO,
+  MOTIVO_SUSPENSO,
+} from "./frases.ts";
 import * as JocaPermissoes from "./JocaPermissoes.ts";
 
 const vps = descriptorOf("environment-vps", "VPS");
@@ -69,6 +78,8 @@ const abrir: PedidoAoTravao = {
   ferramenta: "mcp__playwright__browser_navigate",
   argumentos: { url: "https://exemplo.test" },
 };
+/** The one that once left a card with nothing but «Não»: it only reads. */
+const DO_DONO = `Get-CimInstance Win32_Process -Filter "Name='pwsh.exe' OR Name='git.exe'" | Where-Object { $_.CommandLine -match 'verificar\\.ps1|core\\.fsmonitor|rev-parse|for-each-ref' } | ForEach-Object { $p = Get-Process -Id $_.ProcessId -EA SilentlyContinue; "$($_.Name) pid=$($_.ProcessId) inicio=$($_.CreationDate.ToString('HH:mm:ss')) cpu=$([int]$p.CPU)s $(if ($_.Name -eq 'git.exe') { $_.CommandLine })" }`;
 const email = correr("gws gmail +send --to rui@exemplo.test --subject Oi");
 
 /** One machine's permissions, on a database of its own. */
@@ -263,6 +274,109 @@ it.live(
     ),
 );
 
+it.live("«always in this chat», said where the assistant lives, holds where the chat runs", () =>
+  comPlataforma(
+    Effect.gen(function* () {
+      const { casa, daqui, joca, pedidos } = yield* montar();
+      const abrirEm = (url: string) =>
+        daqui.permissoes.avaliar({ ...abrir, argumentos: { url } }).pipe(Effect.map(motivoDe));
+      assert.equal(yield* abrirEm("https://exemplo.test/a"), "Pedir");
+      assert.equal(yield* abrirEm("https://exemplo.test/b"), "Pedir");
+      const [pedido, outro] = yield* pedidos;
+      assert.equal(pedido!.chatAlways, "Usar o browser em exemplo.test");
+      yield* casa.permissoes.decidir({ requestId: pedido!.id, decision: "chat", by });
+      // The other one it covers is answered with it, and the chat hears of both.
+      assert.lengthOf(yield* pedidos, 0, outro!.id);
+      yield* daqui.permissoes.verRespostas;
+      assert.lengthOf(daqui.enviados, 2);
+
+      assert.equal(yield* abrirEm("https://exemplo.test/c"), "Permitir");
+      assert.equal(yield* abrirEm("https://outro.test"), "Pedir");
+      assert.equal(motivoDe(yield* daqui.permissoes.avaliar(apagar)), "Pedir");
+      const apagado = (yield* pedidos).find(({ capability }) => capability === "delete")!;
+      assert.isTrue(apagado.everyTime);
+      const forjado = casa.permissoes.decidir({ requestId: apagado.id, decision: "chat", by });
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(forjado)));
+
+      // The other machine says what a request would cover: what is always asked is not believed.
+      const pergunta = {
+        op: "ask",
+        environmentId: windows.environmentId,
+        assistantId: joca.assistantId,
+        threadId: fio,
+        callKey: "forjada",
+        capability: "delete",
+        target: "files",
+        tool: "Bash",
+        reason: "permission",
+        description: "Bash: apaga tudo",
+        whole: null,
+        recipientHashes: null,
+        routine: null,
+        confirm: false,
+        onlyDecline: false,
+        unseen: false,
+        chatAlways: { families: [{ kind: "mcp:loja:listar", folder: "" }], chat: "Chat" },
+      } as const;
+      const pedida = yield* casa.permissoes.deLonge({ maquina: "Windows", pergunta });
+      const id = pedida.op === "ask" ? pedida.request!.id : "";
+      assert.isUndefined((yield* pedidos).find((um) => um.id === id)!.chatAlways);
+
+      const [dada] = (yield* casa.permissoes.ler()).chats!;
+      assert.equal(dada!.threadEnvironmentId, windows.environmentId);
+      yield* casa.permissoes.retirarNoChat(dada!.id);
+      assert.equal(yield* abrirEm("https://exemplo.test/c"), "Pedir");
+    }),
+  ),
+);
+
+it.live("YOLO mode in a chat of another machine answers what waits here, but the payments", () =>
+  comPlataforma(
+    Effect.gen(function* () {
+      const { casa, daqui, pedidos } = yield* montar();
+      const pagar = correr("stripe payouts create --amount 1 --live");
+      const avaliar = (pedido: PedidoAoTravao) =>
+        daqui.permissoes.avaliar(pedido).pipe(Effect.map(motivoDe));
+      assert.equal(yield* avaliar(apagar), "Pedir");
+      assert.equal(yield* avaliar(pagar), "Pedir");
+      assert.lengthOf(yield* pedidos, 2);
+
+      // The answer crosses to the other machine on its own: this ends when only the payment waits.
+      const soOPagamento = yield* casa.permissoes.mudancas().pipe(
+        Stream.takeUntil(({ requests }) => requests.length === 1),
+        Stream.runLast,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* daqui.permissoes.definirYolo({ threadId: fio, on: true, by });
+      const ultimo = Option.getOrThrow(yield* Fiber.join(soOPagamento));
+      assert.deepEqual(
+        ultimo.requests.map(({ capability }) => capability),
+        ["pay"],
+      );
+      assert.equal(yield* avaliar(apagar), "Permitir");
+      assert.equal(yield* avaliar(pagar), "Pedir");
+
+      yield* daqui.permissoes.definirYolo({ threadId: fio, on: false, by });
+      assert.equal(yield* avaliar(apagar), "Pedir");
+    }),
+  ),
+);
+
+it.live("a bot is in YOLO mode while the chat of the other machine that launched it is", () =>
+  comPlataforma(
+    Effect.gen(function* () {
+      const { casa, daqui, joca } = yield* montar();
+      const tag = daqui.permissoes.avaliar(apagar).pipe(Effect.map(motivoDe));
+      const mudar = (on: boolean) =>
+        casa.permissoes.definirYolo({ threadId: joca.mainThreadId, on, by });
+      yield* mudar(true);
+      assert.equal(yield* tag, "Permitir");
+      yield* mudar(false);
+      assert.equal(yield* tag, "Pedir");
+    }),
+  ),
+);
+
 it.live("what the assistant may do at home counts, except for the folders of that machine", () =>
   comPlataforma(
     Effect.gen(function* () {
@@ -321,6 +435,8 @@ it.live(
           "limpa.py": "import shutil\nshutil.rmtree('/Users/dev/velha')\n",
           "envia.py": "import subprocess\nsubprocess.run(['wrangler', 'deploy'])\n",
           "escondido.js": "eval(process.argv[2]);\n",
+          "manage.py": "print(1)\n",
+          artisan: "<?php echo 1;\n",
           "ver.sh": "#!/bin/sh\necho ola\nnpm test\n",
           "sobe.sh": "#!/bin/sh\nnpm test\nwrangler deploy\n",
           "por-outro.sh": "#!/bin/sh\nbash sobe.sh\n",
@@ -338,6 +454,8 @@ it.live(
           "scripts/conta/index.mjs": "console.log(1);\n",
           "scripts/publish.py": "print(1)\n",
           "scripts/conta.mjs": "console.log(1);\n",
+          "pnpm-workspace.yaml": "packages:\n  - web\n",
+          "web/package.json": JSON.stringify({ name: "web", scripts: { build: "vite build" } }),
           Makefile:
             "test:\n\t@npm test\n\nbase:\n\t@php artisan migrate:fresh\n\nia:\n\tclaude -p faz\n\nsobe: test\n\twrangler deploy\n\nlimpa:\n\trm -rf /Users/dev\n",
           "package.json": JSON.stringify({
@@ -349,6 +467,7 @@ it.live(
             },
           }),
         };
+        yield* fileSystem.makeDirectory(`${pasta}/web`);
         for (const dentro of ["deploy", "conta"]) {
           yield* fileSystem.makeDirectory(`${pasta}/scripts/${dentro}`, { recursive: true });
         }
@@ -356,6 +475,7 @@ it.live(
           yield* fileSystem.writeFileString(`${pasta}/${nome}`, dentro);
         }
         const aqui = (command: string): PedidoAoTravao => ({ ...correr(command), pasta });
+        const powerShell = (command: string) => ({ ...aqui(command), ferramenta: "PowerShell" });
         const mcp = (ferramenta: string, argumentos: unknown): PedidoAoTravao => ({
           ...correr(""),
           ferramenta,
@@ -409,12 +529,29 @@ it.live(
             description: "Está torto",
           }),
           mcp("mcp__figma__get_file", { file_id: "a1" }),
+          // What a filter looks for is text, however much it looks like a file.
+          powerShell(DO_DONO),
+          powerShell("Get-ChildItem | Where-Object { $_.Name -like '*.ps1' }"),
+          powerShell("Get-ChildItem | Select-String 'C:\\a\\x.ps1'"),
+          powerShell("git log | % { $_ -replace '\\.sh$', '' }"),
+        ];
+        // They run something nobody can see: not even a yes would do.
+        const volta = [
+          correr("python nao-esta-ca.py"),
+          powerShell("Get-ChildItem | ForEach-Object { & $_.FullName }"),
+          powerShell("Get-ChildItem | % { node $_.FullName }"),
+          powerShell("Get-ChildItem | % { if ($_.Name -match 'x') { ./nao-esta.ps1 } }"),
+          powerShell("$c = 'C:\\a\\x.ps1'; & $c"),
+          powerShell("[Diagnostics.Process]::Start('C:\\a\\x.exe')"),
+          powerShell("[scriptblock]::Create((gc C:\\a\\x.ps1 -Raw)).Invoke()"),
         ];
         const pede: ReadonlyArray<PedidoAoTravao> = [
+          powerShell("Get-Process node | % { $_.Kill() }"),
+          powerShell("Get-ChildItem | ForEach-Object Delete"),
+          powerShell("[IO.File]::Delete('C:\\a\\x.txt')"),
           apagar,
           email,
           correr("npm publish"),
-          correr("python nao-esta-ca.py"),
           correr(`node -e "require('fs').rmSync('${DEV}/velha', { recursive: true })"`),
           aqui("python limpa.py"),
           aqui("python envia.py"),
@@ -487,6 +624,7 @@ it.live(
         for (const [todos, certo] of [
           [passa, "Permitir"],
           [pede, "Pedir"],
+          [volta, MOTIVO_GUIAO_POR_VER],
         ] as const) {
           for (const um of todos) {
             const deu = motivoDe(yield* daqui.permissoes.avaliar(um));

@@ -7,12 +7,14 @@ export function resolveComposerControlsOwnership(input: {
   /** Permissions hide while the mode is the default, or while the new-thread strip names it. */
   readonly matchesDefault: boolean;
   readonly collapsed: boolean;
+  /** The chip keeps its word in the collapsed row too. */
+  readonly alwaysNamed?: boolean;
   /** How many trailing blocks the width measurement moved into the overflow menu. */
   readonly measuredHiddenBlockCount: number;
 }) {
   const accessDisplay = input.matchesDefault
     ? ("hidden" as const)
-    : input.collapsed
+    : input.collapsed && input.alwaysNamed !== true
       ? ("icon" as const)
       : ("label" as const);
   const showModeBlock = accessDisplay !== "hidden";

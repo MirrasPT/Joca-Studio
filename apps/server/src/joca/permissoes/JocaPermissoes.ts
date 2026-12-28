@@ -1,10 +1,13 @@
 import {
   type AssistantId,
   CommandId,
+  isRuntimeModeAbove,
   type EnvironmentId,
   JOCA_REQUEST_MAX,
   type JocaActionKind,
   type JocaCapability,
+  JocaChatAlways,
+  type JocaChatPermission,
   type JocaLogOrigin,
   JocaPermission,
   type JocaPermissionDecideInput,
@@ -17,8 +20,9 @@ import {
   type JocaRequestHidden,
   JocaRoutineError,
   type JocaPermissionsSnapshot,
+  type JocaYoloChats,
   type RuntimeMode,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { temSinaisEscondidos } from "@t3tools/shared/approvalText";
@@ -75,13 +79,13 @@ import {
 } from "../avisos/pedido.ts";
 import { aprovaPorVoz } from "./porVoz.ts";
 import { abrirEsperas, type PerguntaACasa, perguntarACasa, type SemCasa } from "./casaLonge.ts";
-import { semRisco } from "./poucas.ts";
+import { podePagar, semRisco } from "./poucas.ts";
 import * as JocaAssistentes from "../assistentes/JocaAssistentes.ts";
 import { pastasTemporarias } from "../comandos/temporarias.ts";
 import { guardarParaORetomar } from "../copias/espera.ts";
 import { dizerAoFio } from "../copias/guardados.ts";
 import { mesmoAlvo, pedeSempre } from "../computador/programas.ts";
-import { acaoNoGithub } from "../github/chamada.ts";
+import { acaoNoGithub, comoTerminal, envioDosGuioes } from "../github/chamada.ts";
 import { regraDoGithub } from "../github/regraRegisto.ts";
 // JOCA: TAREFAS
 import { ALVO_DE_LIGAR, ALVO_DE_MUDAR, registarAnulador } from "../tarefas/ligacao.ts";
@@ -116,6 +120,10 @@ import {
 } from "./propriaApp.ts";
 import { deixarEntrar, type LicencaDoSite, licencaDe, valeNoSite } from "./site.ts";
 import { perfilDaPasta } from "../assistente/perfil.ts";
+import { cobre, familiasDe, familiaValida, frasesDe, pedeCadaVez } from "./familia.ts";
+import { abrirSempreNoChat } from "./sempreNoChat.ts";
+import type { ModoYolo, Ordem, OrdemDescrita } from "./ordens.ts";
+import { abrirYolo, fraseDoYolo } from "./yolo.ts";
 import { caminhoReal, dentroDe, eDoSistema } from "./caminhos.ts";
 import { novoRelogio } from "./orcamento.ts";
 import { LER_CHAVES, POR_LER } from "./perceber.ts";
@@ -126,6 +134,7 @@ import {
   MOTIVO_OCUPADO,
   MOTIVO_CORTADO,
   MOTIVO_GUIAO_POR_VER,
+  MOTIVO_ORDEM_RECUSADA,
   MOTIVO_PEDIR,
   MOTIVO_POR_DIZER,
   MOTIVO_PROTEGIDO,
@@ -133,6 +142,13 @@ import {
   MOTIVO_SUSPENSO,
   motivoNunca,
 } from "./frases.ts";
+import { soLeNaRotina } from "./leituraDeRotina.ts";
+import {
+  definirPassaPergunta,
+  type PassaPergunta,
+  regrasDoOutroLado,
+  type SimDoOutroLado,
+} from "./regrasRegisto.ts";
 
 /** `cd ~/site && git push` acts in `site`: the folder its last program runs in, when known. */
 const ondeAcaba = (texto: string, onde: OndeCorre): string | null =>
@@ -196,7 +212,7 @@ export class JocaPermissoes extends Context.Service<
       opcoes?: {
         /** What the chat last saw in a browser or on the screen. */
         readonly visto?: Visto | undefined;
-        /** Refuses what is refused but never asks: another part of the server asks for this chat. */
+        /** Refuses what is refused but asks only for GitHub: another part of the server asks the rest. */
         readonly soRecusar?: boolean;
         /** What the app's own GitHub tool found that needs the owner; the call is not read again. */
         readonly doDono?: AcaoParaODono;
@@ -204,6 +220,14 @@ export class JocaPermissoes extends Context.Service<
         readonly preso?: ReadonlyArray<string>;
       },
     ) => Effect.Effect<Avaliacao, JocaPermissionError>;
+    /**
+     * For JOCA's rules, once no assistant answers for the chat: the «once» given to this very call
+     * while one did, spent now, or the card where it still waits. `chave`: `chaveDoPedido`.
+     */
+    readonly gastarSim: (
+      threadId: ThreadId,
+      chave: string,
+    ) => Effect.Effect<SimDoOutroLado, JocaPermissionError>;
     readonly ler: (
       assistantId?: AssistantId,
     ) => Effect.Effect<JocaPermissionsSnapshot, JocaPermissionError>;
@@ -229,6 +253,56 @@ export class JocaPermissoes extends Context.Service<
     readonly definir: (
       input: JocaPermissionSetInput & { readonly by: string },
     ) => Effect.Effect<ReadonlyArray<JocaPermission>, JocaPermissionError>;
+    /**
+     * What the owner allowed in a chat for good, whichever half of the approvals asked. It also answers
+     * the open requests of that chat it covers. As `decidir`, only ever for a person.
+     */
+    readonly permitirNoChat: (input: {
+      readonly threadId: ThreadId;
+      readonly noChat: JocaChatAlways;
+      readonly by: string;
+    }) => Effect.Effect<void, JocaPermissionError>;
+    readonly cobreNoChat: (
+      threadId: ThreadId,
+      noChat: JocaChatAlways,
+    ) => Effect.Effect<boolean, JocaPermissionError>;
+    readonly retirarNoChat: (
+      id: string,
+    ) => Effect.Effect<ReadonlyArray<JocaChatPermission>, JocaPermissionError>;
+    /**
+     * Turns YOLO mode on or off in a chat, where only payments ask. Turned on, it also answers what
+     * waits there. As `decidir`, only ever for a person.
+     */
+    readonly definirYolo: (input: {
+      readonly threadId: ThreadId;
+      readonly on: boolean;
+      readonly by: string;
+    }) => Effect.Effect<JocaYoloChats, JocaPermissionError>;
+    /** Whether a chat is in YOLO mode now, or works for one that is. */
+    readonly emYolo: (threadId: ThreadId) => Effect.Effect<boolean>;
+    /** The same, and when it is on but someone else wrote the turn, what the owner said of that. */
+    readonly modoYolo: (threadId: ThreadId) => Effect.Effect<ModoYolo>;
+    readonly descreverOrdem: (ordem: Ordem) => Effect.Effect<OrdemDescrita, JocaPermissionError>;
+    /** As `decidir`, only ever for a person. It counts for that message only. */
+    readonly responderOrdem: (
+      ordem: Pick<Ordem, "messageId" | "threadId">,
+      confirmada: boolean,
+    ) => Effect.Effect<void, JocaPermissionError>;
+    /**
+     * What YOLO mode answers to a request that a provider already shows; null leaves it there.
+     * `soPelaRegra`: it is shown only for the GitHub rule to look at.
+     */
+    readonly passaEmYolo: (
+      pedido: PedidoAoTravao,
+      opcoes?: { readonly soPelaRegra?: boolean },
+    ) => Effect.Effect<VereditoDoTravao | null, JocaPermissionError>;
+    /** One each time the mode is turned on in a chat, or an order there is confirmed. */
+    readonly yoloLigado: Stream.Stream<void>;
+    /** What «always in this chat» would be for a call no assistant answers for. */
+    readonly noChatDaChamada: (
+      pedido: PedidoAoTravao,
+      visto?: Visto,
+    ) => Effect.Effect<JocaChatAlways, JocaPermissionError>;
     readonly suspender: (
       suspended: boolean,
       by: string,
@@ -281,6 +355,7 @@ const MAX_CURTO = 298;
 /** The assistant's machine puts the name of this one before what it shows. */
 const MAX_MAQUINA = 40;
 const MAX_CURTO_LONGE = MAX_CURTO - MAX_MAQUINA - "Em «»: ".length - 1;
+const MAX_INTEIRO_LONGE = JOCA_REQUEST_MAX - (MAX_CURTO - MAX_CURTO_LONGE);
 const MAX_FIOS = 2000;
 const DE_FORA_MS = 60 * 60 * 1000;
 
@@ -290,20 +365,27 @@ const {
   canAlways: _canAlways,
   byVoice: _byVoice,
   hidden: _hidden,
+  chatAlways: _chatAlways,
+  everyTime: _everyTime,
   ...requestFields
 } = JocaPermissionRequest.fields;
 const RequestRow = Schema.Struct({
   ...requestFields,
   contactHashes: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.String))),
   noticeId: Schema.NullOr(Schema.String),
+  noChat: Schema.NullOr(Schema.fromJsonString(JocaChatAlways)),
+  /** Null: from before, or from a machine that does not say. */
+  yoloAsks: Schema.NullOr(Schema.Int),
 });
 type RequestRow = typeof RequestRow.Type;
 const decodeRequests = Schema.decodeUnknownEffect(Schema.Array(RequestRow));
+const eErroDePermissao = Schema.is(JocaPermissionError);
 /** With when it was decided: null while the chat still waits for the answer. */
 const decodeRequestsDecididos = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ ...RequestRow.fields, decidedAt: Schema.NullOr(Schema.String) })),
 );
 const encodeHashes = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const encodeNoChat = Schema.encodeSync(Schema.fromJsonString(JocaChatAlways));
 
 const trancada = (capability: JocaCapability) => capability === "pay" || capability === "buy";
 
@@ -422,6 +504,27 @@ const soOEssencial = (precisa: Necessidade, conhecida: (target: string) => boole
   );
 };
 
+/**
+ * In YOLO mode these still ask: they reach the permissions and approvals themselves, or press what
+ * nobody saw, which may be a purchase.
+ */
+const PEDE_EM_YOLO = /^(?:tools$|browser:(?:app|press)$)/u;
+/** In the list of what chats may do, a chat in YOLO mode is this and its own id. */
+const DO_YOLO = "yolo:";
+/** They ask the person something of their own: a yes from here would leave it without its answer. */
+const PERGUNTAM: ReadonlySet<string> = new Set([
+  "AskUserQuestion",
+  "ExitPlanMode",
+  "EnterPlanMode",
+]);
+/** Nothing else asks about it, the provider included. */
+const aprovadoSe = ({ ferramenta }: PedidoAoTravao) =>
+  PERGUNTAM.has(ferramenta)
+    ? ({ _tag: "Permitir" } as const)
+    : ({ _tag: "Permitir", aprovada: true } as const);
+export const correuEmYolo = (lingua: Lingua): string =>
+  lingua === "pt" ? "Modo YOLO: correu sem perguntar." : "YOLO mode: it ran without asking.";
+
 const necessidadeDoDono = (pedido: PedidoAoTravao, acao: AcaoParaODono): Necessidade => ({
   capability: acao.tipo,
   target:
@@ -455,15 +558,44 @@ const repartir = (textos: ReadonlyArray<string>, maximo: number, entre: string):
     .join(entre);
 };
 
+/** What another machine, or an old row, says is looked at again before it counts for anything. */
+const noChatDoPedido = ({
+  noChat,
+  capability,
+  target,
+}: Pick<RequestRow, "noChat" | "capability" | "target">) =>
+  noChat === null ||
+  !("families" in noChat) ||
+  (!pedeCadaVez(capability, target) && noChat.families.every(familiaValida))
+    ? noChat
+    : ({ everyTime: true } as const);
+
+/** What the card says of it. With «Para sempre» on it, it does not say it is always asked. */
+export const escolhaNoChat = (
+  noChat: JocaChatAlways | null | undefined,
+  lingua: Lingua,
+  canAlways = false,
+): Pick<JocaPermissionRequest, "chatAlways" | "everyTime"> =>
+  noChat == null
+    ? {}
+    : "families" in noChat
+      ? { chatAlways: cortar(frasesDe(noChat.families, lingua), 999) }
+      : canAlways
+        ? {}
+        : { everyTime: true };
+
 const paraFora = (
-  { contactHashes: _, noticeId: __, ...pedido }: RequestRow,
+  { contactHashes: _, noticeId: __, yoloAsks: ___, noChat, ...pedido }: RequestRow,
   escondidos: ReadonlyMap<string, JocaRequestHidden>,
+  lingua: Lingua,
 ) => {
   const hidden = escondidos.get(pedido.id);
+  // From another machine only this once: what is kept here is for this one.
+  const canAlways = pedido.threadEnvironmentId === null && podeSempre(pedido);
   return {
     ...pedido,
-    // From another machine only this once: what is kept here is for this one.
-    canAlways: pedido.threadEnvironmentId === null && podeSempre(pedido),
+    canAlways,
+    ...escolhaNoChat(noChatDoPedido({ ...pedido, noChat }), lingua, canAlways),
     ...(hidden === undefined ? {} : { hidden }),
   } satisfies JocaPermissionRequest;
 };
@@ -472,6 +604,12 @@ const dizerQueRecusou = (descricao: string) =>
   `[Joca Studio] A pessoa recusou: ${descricao} Segue sem isso e não tentes por outra via.`;
 const dizerQueAprovou = (descricao: string) =>
   `[Joca Studio] A pessoa aprovou, só desta vez: ${descricao} Repete agora exatamente a mesma chamada e continua.`;
+
+const dizerQuePermitiuNoChat = (descricao: string) =>
+  `[Joca Studio] A pessoa permitiu isto sempre neste chat: ${descricao} Repete agora a chamada e continua.`;
+
+export const dizerQueLigouYolo = (descricao: string) =>
+  `[Joca Studio] A pessoa ligou o modo YOLO neste chat e isto já não precisa de aprovação: ${descricao} Repete agora a chamada e continua.`;
 
 const semResposta = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
@@ -521,6 +659,10 @@ const make = Effect.gen(function* () {
   const inteiros = yield* abrirInteiros;
   /** What chats here asked on the machine of their assistant. */
   const esperas = yield* abrirEsperas;
+  const noChats = yield* abrirSempreNoChat;
+  const yolos = yield* abrirYolo;
+  const yoloLigado = yield* PubSub.unbounded<void>();
+  const scope = yield* Effect.scope;
   const changes = yield* PubSub.sliding<void>(1);
   const cadeado = yield* Semaphore.make(1);
   /** When each chat last read something from outside, to say so on the card. */
@@ -576,7 +718,7 @@ const make = Effect.gen(function* () {
     request_id AS id, assistant_id AS "assistantId", thread_id AS "threadId",
     thread_environment_id AS "threadEnvironmentId", capability, target, description, reason, state,
     created_at AS "createdAt", expires_at AS "expiresAt", contact_hashes_json AS "contactHashes",
-    notice_id AS "noticeId"
+    notice_id AS "noticeId", chat_always_json AS "noChat", yolo_asks AS "yoloAsks"
   `;
 
   const suspensoEm = sql<{ suspendedAt: string | null }>`
@@ -690,11 +832,12 @@ const make = Effect.gen(function* () {
     chave: string,
     momento: string,
     ambiente: EnvironmentId | null = null,
+    pedido: string | null = null,
   ) =>
     sql<{ id: string }>`
       UPDATE assistant_permission_requests SET state = 'used'
       WHERE thread_id = ${threadId} AND thread_environment_id IS ${ambiente}
-        AND call_key = ${chave} AND state = 'approved'
+        AND (call_key = ${chave} OR request_id = ${pedido}) AND state = 'approved'
         AND decision = 'once' AND expires_at > ${momento}
       RETURNING request_id AS id
     `.pipe(Effect.map((linhas) => linhas.length > 0));
@@ -702,10 +845,36 @@ const make = Effect.gen(function* () {
   // The requests a spoken "yes" may approve, see `porVoz.ts`. Kept in memory, so after a restart
   // the open ones are answered on screen.
   const aprovaveisPorVoz = new Set<string>();
+  /** The key JOCA's rules give the call of each request, when they would ask about it too. */
+  const nasRegras = new Map<string, string>();
   /** The agent did not say what it writes: a notice only declines it. */
   const porVerNoAviso = new Set<string>();
   /** A «sim» would not let it run: the assistant has to write it another way. */
   const simNaoChega = new Set<string>();
+
+  /** The last time the person stopped the assistants, or let them go on again. */
+  const ultimaParagem = sql<{ em: string }>`
+    SELECT updated_at AS em FROM assistants_control
+  `.pipe(Effect.map(([linha]) => (linha === undefined ? -1 : Date.parse(linha.em))));
+
+  const gastarSim: JocaPermissoes["Service"]["gastarSim"] = Effect.fn("JocaPermissoes.gastarSim")(
+    function* (threadId, chave) {
+      const momento = iso(yield* agora);
+      const daRegra = nasRegras.get(chave) ?? null;
+      if (yield* gastarLicenca(threadId, chave, momento, null, daRegra)) {
+        yield* publicar;
+        return "sim";
+      }
+      const [aberto] = yield* sql<{ id: string; noticeId: string | null }>`
+        SELECT request_id AS id, notice_id AS "noticeId" FROM assistant_permission_requests
+        WHERE thread_id = ${threadId} AND thread_environment_id IS NULL
+          AND (call_key = ${chave} OR request_id = ${daRegra})
+          AND state = 'open' AND expires_at > ${momento}
+      `;
+      return aberto === undefined ? null : { noticeId: aberto.noticeId ?? aberto.id };
+    },
+    semResposta,
+  );
 
   const pedir = Effect.fn("JocaPermissoes.pedir")(function* (input: {
     readonly threadId: ThreadId;
@@ -713,6 +882,7 @@ const make = Effect.gen(function* () {
     readonly ambiente: EnvironmentId | null;
     readonly ferramenta: string;
     readonly chave: string;
+    readonly chaveNasRegras: string | null;
     readonly assistantId: AssistantId;
     readonly nome: string;
     readonly rotina: string | null;
@@ -731,6 +901,10 @@ const make = Effect.gen(function* () {
     readonly simChega: boolean;
     /** The agent did not say what it writes. */
     readonly escritaPorVer: boolean;
+    /** Undefined from a machine that does not say. */
+    readonly noChat: JocaChatAlways | undefined;
+    /** Asked about in YOLO mode too. Undefined from a machine that does not say. */
+    readonly pedeEmYolo: boolean | undefined;
   }) {
     const { ambiente, assistantId, falta, chave, hashes, threadId } = input;
     const milis = yield* agora;
@@ -763,21 +937,25 @@ const make = Effect.gen(function* () {
     `) as [{ total: number }];
     if (total >= MAX_ABERTOS) return null;
     const id = yield* novoId;
+    const { inteiro } = input;
+    const guardado = inteiro !== null && (yield* inteiros.guardar(id, { ...inteiro, expiresAt }));
+    // Nobody could read all of it, so nobody could say yes. A machine from before is still answered.
+    if (ambiente === null && inteiro !== null && !guardado) return "por ler";
     const partilhado = abertos.find(({ noticeId }) => noticeId !== null)?.noticeId ?? null;
     const noticeId = partilhado ?? `permission:${id}`;
     yield* sql`
       INSERT INTO assistant_permission_requests (
         request_id, assistant_id, thread_id, thread_environment_id, capability, target, tool, call_key, description,
-        reason, contact_hashes_json, notice_id, state, created_at, expires_at
+        reason, contact_hashes_json, notice_id, state, created_at, expires_at, chat_always_json,
+        yolo_asks
       ) VALUES (
         ${id}, ${assistantId}, ${threadId}, ${ambiente}, ${falta.capability}, ${falta.target},
         ${input.ferramenta}, ${chave}, ${input.descricao}, ${input.reason},
         ${hashes === null ? null : encodeHashes(hashes)}, ${noticeId}, 'open', ${momento},
-        ${expiresAt}
+        ${expiresAt}, ${input.noChat === undefined ? null : encodeNoChat(input.noChat)},
+        ${input.pedeEmYolo === undefined ? null : Number(input.pedeEmYolo)}
       )
     `;
-    const { inteiro } = input;
-    const guardado = inteiro !== null && (yield* inteiros.guardar(id, { ...inteiro, expiresAt }));
     // Only cut, and short enough: the notice itself shows all of it.
     if (!input.simChega) simNaoChega.add(id);
     const porVer = !input.simChega || input.escritaPorVer;
@@ -788,6 +966,10 @@ const make = Effect.gen(function* () {
       cabeNoAviso(inteiro.text, NO_AVISO_DO_TELEMOVEL) &&
       limparSegredos(inteiro.text) === inteiro.text;
     if (input.porVoz) aprovaveisPorVoz.add(id);
+    if (input.chaveNasRegras !== null) {
+      nasRegras.set(input.chaveNasRegras, id);
+      if (nasRegras.size > MAX_FIOS) nasRegras.delete(nasRegras.keys().next().value!);
+    }
     if (partilhado === null) {
       const pt = input.lingua === "pt";
       const quem =
@@ -817,6 +999,11 @@ const make = Effect.gen(function* () {
           canAlways: false,
         },
         expiresAt,
+        ...escolhaNoChat(
+          input.noChat,
+          input.lingua,
+          ambiente === null && podeSempre({ ...falta, reason: input.reason }),
+        ),
         ...(input.confirmar ? { confirm: true } : {}),
       }).pipe(
         Effect.provideService(JocaAvisos.JocaAvisos, avisos),
@@ -873,11 +1060,201 @@ const make = Effect.gen(function* () {
     return parado;
   });
 
+  type ContextoDoFio = Effect.Success<ReturnType<typeof lerContexto>>;
+  const paraLer = (
+    { pastas, projeto, estrito, dados: osDados }: ContextoDoFio,
+    visto: Visto | undefined,
+  ) => ({
+    nomesPorRef: visto?.nomes,
+    pagina: visto?.pagina,
+    pastas,
+    projeto,
+    estrito,
+    dados: osDados,
+    relogio,
+  });
+
+  /** What YOLO mode still asks about: a payment, what may be one, and the way to approve one. */
+  const pedeEmYolo = (
+    pedido: PedidoAoTravao,
+    faltas: ReadonlyArray<Necessidade>,
+    contexto: ContextoDoFio,
+    visto: Visto | undefined,
+  ): boolean =>
+    faltas.some(({ capability, target }) => trancada(capability) || PEDE_EM_YOLO.test(target)) ||
+    podePagar(pedido, paraLer(contexto, visto));
+
+  type OpcoesDeAvaliar = NonNullable<Parameters<JocaPermissoes["Service"]["avaliar"]>[1]>;
+  /**
+   * A call of a chat in YOLO mode that no assistant answers for. Undefined: the mode does not speak
+   * for it, and it goes on as in any other chat.
+   */
+  const lerEmYolo = Effect.fnUntraced(function* (
+    pedido: PedidoAoTravao,
+    { doDono, visto }: OpcoesDeAvaliar,
+  ) {
+    if (PERGUNTAM.has(pedido.ferramenta)) return undefined;
+    const modo = yield* yolos.modo(pedido.threadId);
+    if (modo.tipo === "nao") return undefined;
+    // Without the GitHub rule's answer, whoever refuses the call in any other chat does it here too.
+    const acao =
+      doDono ??
+      (yield* acaoNoGithub(pedido).pipe(Effect.orElseSucceed(() => "sem regra" as const)));
+    if (acao === "sem regra") return undefined;
+    const contexto = yield* lerContexto(pedido.threadId, null);
+    if (doDono !== undefined) return { modo, acao, contexto, de: [], pede: false, muda: true };
+    const lida = classificar(pedido, { ...paraLer(contexto, visto), estrito: undefined });
+    const de = lida.tipo === "protegida" ? [] : lida.de.filter(({ livre }) => livre !== true);
+    // What an assistant would be refused is left to whoever decides it in any other chat.
+    const deOutros =
+      lida.tipo === "protegida" ||
+      de.some(({ target }) => target === "tools" || target === "browser:app") ||
+      (vaiAPropriaApp(pedido, visto, yield* lerMoradas) && !soOlhaNoBrowser(pedido));
+    // Nobody else would say that it pays as well.
+    const pede = deOutros
+      ? de.some(({ capability }) => trancada(capability)) ||
+        podePagar(pedido, paraLer(contexto, visto))
+      : pedeEmYolo(pedido, de, contexto, visto);
+    if (deOutros && !pede) return undefined;
+    // Publishes, deletes, sends or pays. The rest of what it reaches, only the provider asks about.
+    const muda = pede || acao !== null || de.some(({ capability }) => capability !== "access");
+    return pede && FERRAMENTAS_COM_APROVACAO_PROPRIA.has(pedido.ferramenta)
+      ? undefined
+      : { modo, acao, contexto, de, pede, muda };
+  });
+
+  /**
+   * The mode is on, but this turn is not of whoever it was given by: the owner says once whether the
+   * order counts. Null: that was said, or this is not what it is about.
+   */
+  const pelaOrdem = Effect.fnUntraced(function* (
+    pedido: Pick<PedidoAoTravao, "threadId" | "superficie" | "ferramenta">,
+    modo: ModoYolo,
+    pagamento = false,
+  ): Effect.fn.Return<VereditoDoTravao | null> {
+    if (modo.tipo === "recusada") return { _tag: "Bloquear", motivo: MOTIVO_ORDEM_RECUSADA };
+    if (modo.tipo !== "falta" || pagamento) return null;
+    return yield* regrasDoOutroLado()?.pedirOrdem(pedido, modo.ordem) ?? Effect.succeed(null);
+  });
+
+  const correrEmYolo = Effect.fnUntraced(function* (
+    pedido: PedidoAoTravao,
+    {
+      acao,
+      contexto,
+      de,
+    }: Pick<NonNullable<Effect.Success<ReturnType<typeof lerEmYolo>>>, "acao" | "contexto" | "de">,
+  ) {
+    // Whatever is let through here has to pass Git's own hook too.
+    yield* regraDoGithub()?.deixarPassar(pedido, acao?.passes ?? []) ?? Effect.void;
+    const naSua = yield* lingua;
+    const correu: ReadonlyArray<Pick<Necessidade, "capability" | "descricao">> = [
+      ...(acao === null ? [] : [{ capability: acao.tipo, descricao: acao.descricao }]),
+      // In a chat like this nobody would have asked about the rest, unless the provider did.
+      ...de.filter(
+        ({ capability }) => capability !== "access" || pedido.superficie === "fornecedor",
+      ),
+    ];
+    for (const { capability, descricao } of correu) {
+      yield* anotar({
+        origem: { type: "chat", threadId: pedido.threadId, title: contexto.titulo.slice(0, 120) },
+        assistantId: null,
+        threadId: pedido.threadId,
+        capability,
+        acao: naLingua(descricao, naSua),
+        result: "ok",
+        detail: correuEmYolo(naSua),
+      });
+    }
+  });
+
+  /** What the app itself asks is to use a program or to run a repository's hooks, never a payment. */
+  const passaPergunta: PassaPergunta = Effect.fnUntraced(function* (threadId, pergunta) {
+    const modo = yield* yolos.modo(threadId);
+    if (modo.tipo === "nao") return "pergunta";
+    const daOrdem = yield* pelaOrdem({ threadId, superficie: "t3", ferramenta: "app" }, modo);
+    if (daOrdem !== null) return daOrdem._tag === "Permitir" ? "sim" : "nao";
+    if (modo.tipo !== "sim") return "pergunta";
+    yield* anotar({
+      origem: { type: "chat", threadId, title: "" },
+      assistantId: null,
+      threadId,
+      capability: null,
+      acao: pergunta.slice(0, 200),
+      result: "ok",
+      detail: correuEmYolo(yield* lingua),
+    });
+    return "sim";
+  });
+  yield* Effect.acquireRelease(
+    Effect.sync(() => definirPassaPergunta(passaPergunta)),
+    (tirar) => Effect.sync(tirar),
+  );
+
+  const passaEmYolo: JocaPermissoes["Service"]["passaEmYolo"] = Effect.fn(
+    "JocaPermissoes.passaEmYolo",
+  )(function* (pedido, { soPelaRegra = false } = {}) {
+    const lido = yield* lerEmYolo(pedido, {});
+    if (lido === undefined) return null;
+    // Whatever the provider shows waits for a «yes», but nobody is asked about reading.
+    if (lido.muda || !(soPelaRegra || soLe(pedido))) {
+      const daOrdem = yield* pelaOrdem(pedido, lido.modo, lido.pede);
+      if (daOrdem !== null) return daOrdem;
+      if (lido.pede || lido.modo.tipo !== "sim") return null;
+    }
+    yield* correrEmYolo(pedido, lido);
+    return { _tag: "Permitir" } as const;
+  }, semResposta);
+
+  /**
+   * A chat no assistant answers for is asked for little here, and the provider asks the rest. In
+   * YOLO mode this answers for the provider too, and asks about the payments nobody else looks at.
+   */
+  const noYoloSemAssistente = Effect.fnUntraced(function* (
+    pedido: PedidoAoTravao,
+    opcoes: OpcoesDeAvaliar,
+  ) {
+    const lido = yield* lerEmYolo(pedido, opcoes);
+    if (lido === undefined) return FORA;
+    const { modo, acao, de, pede, muda } = lido;
+    const daOrdem = muda ? yield* pelaOrdem(pedido, modo, pede) : null;
+    if (daOrdem !== null) return daOrdem;
+    if (!pede && modo.tipo !== "sim") return FORA;
+    if (!pede) {
+      yield* correrEmYolo(pedido, lido);
+      return aprovadoSe(pedido);
+    }
+    const doOutroLado = regrasDoOutroLado();
+    if (doOutroLado === undefined) return FORA;
+    const naSua = yield* lingua;
+    const [primeira] = de;
+    const capability = de.find((uma) => trancada(uma.capability))?.capability ?? "pay";
+    const veredito = yield* doOutroLado.pedirSemDono(pedido, {
+      tipo: tipoNoRegisto(capability),
+      oQueFaz: fraseDaAcao(capability, "*", naSua),
+      descricao: naLingua(primeira?.descricao ?? pedido.ferramenta, naSua),
+      versoes: [
+        ...(acao?.versoes ?? []),
+        ...(opcoes.preso ?? []),
+        ...de.flatMap(({ conteudos }) => conteudos ?? []),
+      ],
+      tambem: null,
+      noChat: { everyTime: true },
+      pedeEmYolo: true,
+    });
+    if (veredito._tag !== "Permitir") return veredito;
+    yield* regraDoGithub()?.deixarPassar(pedido, acao?.passes ?? []) ?? Effect.void;
+    return aprovadoSe(pedido);
+  });
+
   const avaliar: JocaPermissoes["Service"]["avaliar"] = Effect.fn("JocaPermissoes.avaliar")(
     function* (pedido, opcoes = {}) {
       const autoridade = yield* assistentes.autoridadeDoFio(pedido.threadId);
-      if (autoridade.tipo === "nenhuma") return FORA;
+      if (autoridade.tipo === "nenhuma") return yield* noYoloSemAssistente(pedido, opcoes);
       const { assistantId } = autoridade;
+      const modo = yield* yolos.modo(pedido.threadId);
+      let yolo = modo.tipo === "sim";
+      let semMais: Avaliacao = yolo ? aprovadoSe(pedido) : PERMITIR;
       const naSua = yield* lingua;
       const ate = (yield* agora) + ESPERA_PELO_OUTRO_MS;
       // It waits before anything is looked at: what is read is still so when it is answered.
@@ -1020,22 +1397,41 @@ const make = Effect.gen(function* () {
           !soLe(pedido) &&
           (yield* paradoLonge(daCasa, assistantId))
           ? bloquear(MOTIVO_SUSPENSO)
-          : PERMITIR;
+          : autoridade.papel === "routine" && soLeNaRotina(pedido)
+            ? ({ _tag: "Permitir", aprovada: true } satisfies Avaliacao)
+            : semMais;
       }
-      if (assistantId === null) return bloquear(MOTIVO_ILEGIVEL);
       // Its permissions are on its own machine, which is asked now: without an answer nothing runs.
-      const casa = autoridade.environmentId;
+      const casa = assistantId === null ? null : autoridade.environmentId;
       const contactos = precisas.flatMap(({ capability, target, destinatarios }) =>
         capability === "send"
           ? [{ channel: target, hashes: destinatarios?.map(hashDoEndereco) ?? [] }]
           : [],
       );
+      const lancador =
+        yolo || casa === null || autoridade.papel === "routine"
+          ? undefined
+          : yield* yolos.lancadorEm(pedido.threadId, casa);
       const deCasa =
-        casa === null
+        casa === null || assistantId === null
           ? null
-          : yield* perguntarACasa(casa, { op: "read", assistantId, contacts: contactos });
+          : yield* perguntarACasa(casa, {
+              op: "read",
+              assistantId,
+              threadId: pedido.threadId,
+              contacts: contactos,
+              ...(lancador === undefined ? {} : { launcherThreadId: lancador }),
+            });
+      if (deCasa?.yolo === true) {
+        yolo = true;
+        semMais = aprovadoSe(pedido);
+      }
       if (deCasa?.suspended === true && !soLe(pedido)) return bloquear(MOTIVO_SUSPENSO);
-      const permissoes = deCasa?.permissions ?? (yield* permissoesDe(assistantId));
+      const permissoes =
+        assistantId === null
+          ? // Whichever it is, what one of them may never do is not asked about.
+            (yield* permissoesDe()).filter(({ effect }) => effect === "deny")
+          : (deCasa?.permissions ?? (yield* permissoesDe(assistantId)));
       const guardadas = ({ capability, target }: Necessidade) =>
         permissoes.filter((permissao) => {
           if (recusaDaConta(permissao, { capability, target })) return true;
@@ -1069,13 +1465,70 @@ const make = Effect.gen(function* () {
         yield* anotarAqui(proibida.capability, proibida.descricao, "blocked", motivo);
         return bloquear(motivo);
       }
+      if (yolo && opcoes.doDono !== undefined) {
+        yield* regraDoGithub()?.deixarPassar(pedido, opcoes.doDono.passes ?? []) ?? Effect.void;
+        if ((yield* suspensoEm) !== null) return bloquear(MOTIVO_SUSPENSO);
+        yield* anotarAqui(opcoes.doDono.tipo, opcoes.doDono.descricao, "ok", correuEmYolo(naSua));
+        return semMais;
+      }
       // What the GitHub rule sends to the owner is asked here, in every chat of an assistant.
-      if (opcoes.soRecusar === true && acao === null) {
+      if (opcoes.soRecusar === true && (acao === null || opcoes.doDono !== undefined)) {
+        if (assistantId === null && opcoes.doDono === undefined) return bloquear(MOTIVO_ILEGIVEL);
         return ocupado ? bloquear(MOTIVO_OCUPADO) : FORA;
       }
+      // Whatever is let through here has to pass Git's own hook too.
+      const regra = regraDoGithub();
+      // «Travar tudo» may have been pressed while this call was being read. The pass goes first:
+      // pressed before, it is seen here; pressed after, the press itself drops the pass.
+      const passar = Effect.fnUntraced(function* (deGuioes: AcaoParaODono["passes"] = []) {
+        yield* regra?.deixarPassar(pedido, [...(acao?.passes ?? []), ...deGuioes]) ?? Effect.void;
+        if (soLe(pedido) || (yield* suspensoEm) === null) return true;
+        yield* regra?.esquecerPassesParados ?? Effect.void;
+        return false;
+      });
+      /** What a «sim» is tied to besides the arguments. */
+      const versoesCom = (conteudosDe: ReadonlyArray<Necessidade>) => [
+        ...(acao?.versoes ?? []),
+        ...(opcoes.preso ?? []),
+        ...conteudosDe.flatMap(({ conteudos }) => conteudos ?? []),
+        // The same call reaching another folder, by a link that changed since, is another request.
+        // So is the same path in another task service, connected since.
+        ...precisas.flatMap((uma) =>
+          eDeFicheiros(uma) ||
+          uma.target.startsWith(ALVO_DE_MUDAR) ||
+          uma.target.startsWith("connection:")
+            ? [`${uma.capability}:${uma.target}`]
+            : [],
+        ),
+      ];
+      const versoesSemDono = [
+        ...versoesCom(precisas),
+        ...precisas.map(({ capability, target }) => `${capability}:${target}`),
+        "no known assistant",
+      ];
+      const comoNoGithub =
+        acao === null ? null : chaveDoPedido(comoTerminal(pedido), acao.versoes ?? []);
+      // A normal chat is not asked about what a script holds, so a «sim» there says nothing of it.
+      const chaveNasRegras = precisas.some(({ conteudos }) => conteudos !== undefined)
+        ? null
+        : comoNoGithub;
+      /** A «sim» of a normal chat was only for what the GitHub rule saw. */
+      const gastarNasRegras = Effect.fnUntraced(function* (porAprovar: ReadonlyArray<Necessidade>) {
+        const doOutroLado = regrasDoOutroLado();
+        if (doOutroLado === undefined) return null;
+        const soNoGithub = porAprovar.every(
+          ({ capability, descricao }) => capability === acao?.tipo && descricao === acao.descricao,
+        );
+        return yield* doOutroLado.gastarSim(
+          [
+            chaveDoPedido(pedido, versoesSemDono),
+            ...(soNoGithub && chaveNasRegras !== null ? [chaveNasRegras] : []),
+          ],
+          yield* ultimaParagem,
+        );
+      });
 
-      const poucos = deCasa?.minimalApprovals ?? (yield* poucasAprovacoes);
-      const conhecida = (target: string): boolean =>
+      const conhecida = (target: string, tarefaPorVer = false): boolean =>
         // Another command is at work on the same files, so what was read may already be another.
         !ocupado &&
         semRisco(
@@ -1092,7 +1545,111 @@ const make = Effect.gen(function* () {
           },
           // Read inside `semRisco` already: a program named there is looked at there.
           (uma) => uma.livre === true || soOEssencial(uma, (alvo) => alvo.startsWith("programs:")),
+          tarefaPorVer,
         );
+      const noChatDe = (de: ReadonlyArray<Necessidade>): JocaChatAlways =>
+        // Given to the chat, not to a routine that runs in it.
+        rotina !== null || escritaPorVer(pedido)
+          ? { everyTime: true }
+          : familiasDe(
+              de,
+              {
+                pedido,
+                pasta: contexto.pasta,
+                casa: contexto.dados.casa,
+                pagina: opcoes.visto?.pagina,
+                semPerigo: (target) => conhecida(target, true),
+              },
+              contexto.titulo,
+            );
+
+      const aindaPede = (faltas: ReadonlyArray<Necessidade>) =>
+        pedeEmYolo(pedido, faltas, contexto, opcoes.visto);
+      const emYolo = Effect.fnUntraced(function* (
+        faltas: ReadonlyArray<Necessidade>,
+        deGuioes?: AcaoParaODono["passes"],
+      ) {
+        if (!(yield* passar(deGuioes))) return bloquear(MOTIVO_SUSPENSO);
+        for (const { capability, descricao } of faltas) {
+          yield* anotarAqui(capability, descricao, "ok", correuEmYolo(naSua));
+        }
+        return semMais;
+      });
+
+      if (assistantId === null) {
+        const doOutroLado = regrasDoOutroLado();
+        const semSim = precisas.filter(({ livre }) => livre !== true);
+        // The owner said yes to who wrote, so it no longer matters which assistant that is.
+        if (modo.tipo === "sim" && modo.confirmada && !aindaPede(semSim)) {
+          return yield* emYolo(semSim);
+        }
+        if (
+          doOutroLado === undefined ||
+          !cabeAChamada(pedido) ||
+          escritaPorVer(pedido) ||
+          precisas.some(
+            ({ capability, target, porVer, porDizer, cortada: porCortar }) =>
+              trancada(capability) ||
+              /^vault(?::|$)/u.test(target) ||
+              porVer === true ||
+              porDizer === true ||
+              porCortar === true,
+          )
+        ) {
+          const daOrdem = yield* pelaOrdem(pedido, modo, aindaPede(semSim));
+          if (daOrdem !== null) return daOrdem;
+          yield* anotarAqui(null, precisas[0]!.descricao, "blocked", MOTIVO_ILEGIVEL);
+          return bloquear(MOTIVO_ILEGIVEL);
+        }
+        if (yolo && !aindaPede(semSim)) return yield* emYolo(semSim);
+        const noChat = noChatDe(semSim);
+        if (cobre(yield* noChats.de(pedido.threadId, null), noChat)) {
+          return (yield* passar())
+            ? ({ _tag: "Permitir", aprovada: true } satisfies Avaliacao)
+            : bloquear(MOTIVO_SUSPENSO);
+        }
+        const chave = chaveDoPedido(pedido, versoesCom(precisas));
+        const sim = (yield* gastarLicenca(pedido.threadId, chave, momento))
+          ? "sim"
+          : yield* gastarNasRegras(semSim);
+        if (sim === "sim") {
+          return (yield* passar())
+            ? ({ _tag: "Permitir", aprovada: true } satisfies Avaliacao)
+            : bloquear(MOTIVO_SUSPENSO);
+        }
+        if (sim !== null) {
+          return { _tag: "Pedir", motivo: MOTIVO_PEDIR, noticeId: sim.noticeId } as const;
+        }
+        const pt = naSua === "pt";
+        const [primeira] = precisas;
+        const tipos = precisas.map(({ capability }) => tipoNoRegisto(capability));
+        return yield* doOutroLado.pedirSemDono(pedido, {
+          tipo: tipos.includes("delete") ? "delete" : (tipos.find((tipo) => tipo !== null) ?? null),
+          oQueFaz: fraseDaAcao(primeira!.capability, primeira!.target, naSua),
+          descricao: [
+            pt
+              ? "Não sei que assistente responde por este chat."
+              : "It is not known which assistant answers for this chat.",
+            ...antesDaAcao(naSua, {
+              papel: "other",
+              titulo: contexto.titulo,
+              pasta: pastaDoComando(pedido, contexto.pasta),
+              pastaDoChat: contexto.pasta,
+              pastaDoAssistente: null,
+              inteiro: true,
+            }),
+            [...new Set(precisas.map(({ descricao }) => naLingua(descricao, naSua)))].join(
+              pt ? " Também: " : " Also: ",
+            ),
+          ].join(" "),
+          versoes: versoesSemDono,
+          tambem: chaveNasRegras,
+          noChat,
+          pedeEmYolo: aindaPede(semSim),
+        });
+      }
+
+      const poucos = deCasa?.minimalApprovals ?? (yield* poucasAprovacoes);
       const faltas: Array<readonly [Necessidade, JocaPermissionRequest["reason"]]> = [];
       const usadas: Array<string> = [];
       for (const precisa of precisas) {
@@ -1158,40 +1715,53 @@ const make = Effect.gen(function* () {
         }
         sites.set(pedido.threadId, valida);
       }
+      // Asked about anyway: what its script sends goes on the same card. Git's own hook still looks,
+      // and asks about any other place or commit.
+      const envio = yield* envioDosGuioes(
+        pedido,
+        faltas.flatMap(([um]) => um.corre ?? []),
+      );
+      const enviar = envio === null ? null : necessidadeDoDono(pedido, envio);
+      const envioDito =
+        enviar === null || guardadas(enviar).some(({ effect }) => effect === "deny") ? null : envio;
+      if (enviar !== null && envioDito !== null) faltas.push([enviar, "permission"]);
       const [primeira] = faltas;
-      // Whatever is let through here has to pass Git's own hook too.
-      const regra = regraDoGithub();
-      // «Travar tudo» may have been pressed while this call was being read. The pass goes first:
-      // pressed before, it is seen here; pressed after, the press itself drops the pass.
-      const passar = Effect.gen(function* () {
-        yield* regra?.deixarPassar(pedido, acao?.passes) ?? Effect.void;
-        if (soLe(pedido) || (yield* suspensoEm) === null) return true;
-        yield* regra?.esquecerPassesParados ?? Effect.void;
-        return false;
-      });
       if (primeira === undefined) {
-        if (!(yield* passar)) return bloquear(MOTIVO_SUSPENSO);
+        if (!(yield* passar())) return bloquear(MOTIVO_SUSPENSO);
         yield* anotarUso;
-        return PERMITIR;
+        return semMais;
       }
       const chave = chaveDoPedido(pedido, [
-        ...(acao?.versoes ?? []),
-        ...(opcoes.preso ?? []),
-        ...faltas.flatMap(([{ conteudos }]) => conteudos ?? []),
-        // The same call reaching another folder, by a link that changed since, is another request.
-        // So is the same path in another task service, connected since.
-        ...precisas.flatMap((uma) =>
-          eDeFicheiros(uma) ||
-          uma.target.startsWith(ALVO_DE_MUDAR) ||
-          uma.target.startsWith("connection:")
-            ? [`${uma.capability}:${uma.target}`]
-            : [],
-        ),
+        ...versoesCom(faltas.map(([falta]) => falta)),
+        ...(envioDito?.versoes ?? []),
       ]);
-      const porVer = faltas.some(([um]) => um.porVer === true);
-      const cortada = faltas.some(([um]) => um.cortada === true);
-      const porDizer = faltas.some(([um]) => um.porDizer === true);
-      // Spent even when it is not enough, or it would hold the place of the next request.
+      // No «sim» would hold, so the person is not asked: the agent is told how to write it.
+      const reescrever = faltas.some(([um]) => um.cortada === true)
+        ? MOTIVO_CORTADO
+        : faltas.some(([um]) => um.porDizer === true)
+          ? MOTIVO_POR_DIZER
+          : faltas.some(([um]) => um.porVer === true)
+            ? MOTIVO_GUIAO_POR_VER
+            : null;
+      if (reescrever !== null) {
+        const { capability, descricao } = primeira[0];
+        yield* anotarAqui(capability, descricao, "blocked", reescrever);
+        return bloquear(reescrever);
+      }
+      const asFaltas = faltas.map(([uma]) => uma);
+      const pedeSempreEmYolo = aindaPede(asFaltas);
+      if (yolo && !pedeSempreEmYolo) return yield* emYolo(asFaltas, envioDito?.passes);
+      const noChat = noChatDe(asFaltas);
+      if (
+        cobre(
+          casa === null ? yield* noChats.de(pedido.threadId, null) : (deCasa?.chat ?? []),
+          noChat,
+        )
+      ) {
+        if (!(yield* passar(envioDito?.passes))) return bloquear(MOTIVO_SUSPENSO);
+        yield* anotarUso;
+        return { _tag: "Permitir", aprovada: true } satisfies Avaliacao;
+      }
       const gasta =
         casa === null
           ? yield* gastarLicenca(pedido.threadId, chave, momento)
@@ -1201,8 +1771,9 @@ const make = Effect.gen(function* () {
               threadId: pedido.threadId,
               callKey: chave,
             })).spent;
-      if (gasta && !porVer && !porDizer) {
-        if (!(yield* passar)) return bloquear(MOTIVO_SUSPENSO);
+      const noOutroLado = gasta ? null : yield* gastarNasRegras(faltas.map(([uma]) => uma));
+      if (gasta || noOutroLado === "sim") {
+        if (!(yield* passar(envioDito?.passes))) return bloquear(MOTIVO_SUSPENSO);
         const shell = yield* threads
           .getThreadShell(pedido.threadId)
           .pipe(Effect.orElseSucceed(() => null));
@@ -1216,6 +1787,11 @@ const make = Effect.gen(function* () {
         yield* publicar;
         return { _tag: "Permitir", aprovada: true } satisfies Avaliacao;
       }
+      if (noOutroLado !== null) {
+        return { _tag: "Pedir", motivo: MOTIVO_PEDIR, noticeId: noOutroLado.noticeId } as const;
+      }
+      const daOrdem = yield* pelaOrdem(pedido, modo, pedeSempreEmYolo);
+      if (daOrdem !== null) return daOrdem;
       const [falta, reason] = primeira;
       // No card holds it: refused before any of it is cleaned for one.
       if (!cabeAChamada(pedido)) {
@@ -1268,23 +1844,11 @@ const make = Effect.gen(function* () {
               ? "Outro pedido ainda está a trabalhar com estes ficheiros."
               : "Another request is still working with these files."
             : null,
-          cortada
+          faltas.some(([um]) => um.guiao === true)
             ? pt
-              ? "Não consegui ver a tempo tudo o que isto faz: o «sim» não chega, o assistente tem de o partir em passos mais pequenos."
-              : "Not all of what this does could be looked at in time: a «yes» is not enough, the assistant has to split it into smaller steps."
-            : porDizer
-              ? pt
-                ? "O agente não disse tudo o que isto faz: só se pode recusar."
-                : "The agent did not say all of what this does: it can only be declined."
-              : porVer
-                ? pt
-                  ? "Não encontrei o ficheiro que isto corre: o «sim» não chega, o assistente tem de escrever o caminho inteiro."
-                  : "The file this runs was not found: a «yes» is not enough, the assistant has to write its whole path."
-                : faltas.some(([um]) => um.guiao === true)
-                  ? pt
-                    ? "Este guião pode chamar outros ficheiros, que não foram vistos."
-                    : "This script can call other files, which were not seen."
-                  : null,
+              ? "Este guião pode chamar outros ficheiros, que não foram vistos."
+              : "This script can call other files, which were not seen."
+            : null,
         ].filter((parte) => parte !== null);
       const antes = oQueVemAntes(false).map(limparSegredos);
       const entre = pt ? " Também: " : " Also: ";
@@ -1354,9 +1918,13 @@ const make = Effect.gen(function* () {
             hidden: tapado ? ("masked" as const) : ("cut" as const),
           }
         : null;
-      const simChega = !porVer && !porDizer;
       const confirmar = faltas.some(([outra]) => comConfirmacao(outra.capability).confirm === true);
       const hashes = falta.destinatarios?.map(hashDoEndereco) ?? null;
+      // The assistant's machine puts the name of this one before it.
+      if (casa !== null && inteiro !== null && inteiro.text.length > MAX_INTEIRO_LONGE) {
+        yield* anotarAqui(falta.capability, falta.descricao, "blocked", MOTIVO_POR_LER);
+        return bloquear(MOTIVO_POR_LER);
+      }
       const noticeId =
         casa === null
           ? yield* pedir({
@@ -1364,6 +1932,7 @@ const make = Effect.gen(function* () {
               ambiente: null,
               ferramenta: pedido.ferramenta,
               chave,
+              chaveNasRegras,
               assistantId,
               nome: contexto.nome,
               rotina,
@@ -1373,8 +1942,10 @@ const make = Effect.gen(function* () {
               reason,
               descricao,
               inteiro,
-              simChega,
+              simChega: true,
               escritaPorVer: escritaPorVer(pedido),
+              noChat,
+              pedeEmYolo: pedeSempreEmYolo,
               confirmar,
               porVoz: aprovaPorVoz(
                 pedido,
@@ -1393,30 +1964,23 @@ const make = Effect.gen(function* () {
               tool: pedido.ferramenta,
               reason,
               description: descricao,
-              // Too long to be sent whole, nobody could read it all: there it can only be declined.
-              whole: inteiro !== null && inteiro.text.length <= JOCA_REQUEST_MAX ? inteiro : null,
+              whole: inteiro,
               recipientHashes: hashes,
               routine: rotina,
               confirm: confirmar,
-              onlyDecline: !simChega,
+              onlyDecline: false,
               unseen: escritaPorVer(pedido),
+              chatAlways: noChat,
+              yoloAsks: pedeSempreEmYolo,
             });
+      if (noticeId === "por ler") {
+        yield* anotarAqui(falta.capability, falta.descricao, "blocked", MOTIVO_POR_LER);
+        return bloquear(MOTIVO_POR_LER);
+      }
       yield* anotarAqui(falta.capability, falta.descricao, "asked");
-      const veredito: Avaliacao =
-        noticeId === null
-          ? bloquear(MOTIVO_PEDIR)
-          : {
-              _tag: "Pedir",
-              motivo: cortada
-                ? MOTIVO_CORTADO
-                : porDizer
-                  ? MOTIVO_POR_DIZER
-                  : porVer
-                    ? MOTIVO_GUIAO_POR_VER
-                    : MOTIVO_PEDIR,
-              noticeId,
-            };
-      return veredito;
+      return noticeId === null
+        ? bloquear(MOTIVO_PEDIR)
+        : ({ _tag: "Pedir", motivo: MOTIVO_PEDIR, noticeId } satisfies Avaliacao);
     },
     // What was refused or only asked about brought nothing in: a read counts once let through, or
     // left to whoever else decides it.
@@ -1483,13 +2047,17 @@ const make = Effect.gen(function* () {
         ORDER BY created_at, request_id
       `.pipe(Effect.flatMap(decodeRequests));
       const escondidos = yield* inteiros.escondidos;
+      const naSua = yield* lingua;
       return {
         permissions,
         requests: requests.map((linha) => ({
-          ...paraFora(linha, escondidos),
+          ...paraFora(linha, escondidos, naSua),
           byVoice: aprovaveisPorVoz.has(linha.id),
           ...(simNaoChega.has(linha.id) ? { onlyDecline: true } : {}),
         })),
+        ...(assistantId === undefined
+          ? { chats: yield* todosOsChats(naSua), yolo: yield* lerYolo }
+          : {}),
       };
     },
     (effect) => effect.pipe(NodeSqliteClient.readOnly, semResposta),
@@ -1525,26 +2093,34 @@ const make = Effect.gen(function* () {
         proximo === undefined || porVerNoAviso.has(proximo.id)
           ? undefined
           : (yield* inteiros.escondidos).get(proximo.id);
-      yield* avisos.atualizar(noticeId, ({ hidden: _, incomplete: __, ...aviso }) =>
-        proximo === undefined
-          ? { ...aviso, status }
-          : {
-              ...aviso,
-              status: "open",
-              ...textoDoAviso(proximo.description, hidden),
-              ...(proximo.description.includes("…") || porVerNoAviso.has(proximo.id)
-                ? { incomplete: true }
-                : {}),
-              confirm: comConfirmacao(proximo.capability).confirm,
-              target: { environmentId: proximo.threadEnvironmentId, threadId: proximo.threadId },
-              action: {
-                type: "permission",
-                requestId: proximo.id,
-                assistantId: proximo.assistantId,
-                canAlways: false,
+      const naSua = yield* lingua;
+      yield* avisos.atualizar(
+        noticeId,
+        ({ hidden: _, incomplete: __, chatAlways: ___, everyTime: ____, ...aviso }) =>
+          proximo === undefined
+            ? { ...aviso, status }
+            : {
+                ...aviso,
+                status: "open",
+                ...textoDoAviso(proximo.description, hidden),
+                ...(proximo.description.includes("…") || porVerNoAviso.has(proximo.id)
+                  ? { incomplete: true }
+                  : {}),
+                confirm: comConfirmacao(proximo.capability).confirm,
+                target: { environmentId: proximo.threadEnvironmentId, threadId: proximo.threadId },
+                action: {
+                  type: "permission",
+                  requestId: proximo.id,
+                  assistantId: proximo.assistantId,
+                  canAlways: false,
+                },
+                expiresAt: proximo.expiresAt,
+                ...escolhaNoChat(
+                  noChatDoPedido(proximo),
+                  naSua,
+                  proximo.threadEnvironmentId === null && podeSempre(proximo),
+                ),
               },
-              expiresAt: proximo.expiresAt,
-            },
       );
     },
     (effect, noticeId) =>
@@ -1599,6 +2175,33 @@ const make = Effect.gen(function* () {
       `,
       { discard: true },
     );
+
+  /** The open requests of a chat that all it is allowed now covers are answered with it. */
+  const libertarNoChat = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    ambiente: EnvironmentId | null,
+    by: string,
+    momento: string,
+  ) {
+    const dadas = yield* noChats.de(threadId, ambiente);
+    const abertos = yield* sql`
+      SELECT ${colunasDoPedido} FROM assistant_permission_requests
+      WHERE thread_id = ${threadId} AND thread_environment_id IS ${ambiente}
+        AND state = 'open' AND expires_at > ${momento}
+    `.pipe(Effect.flatMap(decodeRequests));
+    const libertos = abertos.filter((aberto) => {
+      const noChat = noChatDoPedido(aberto);
+      return noChat !== null && !simNaoChega.has(aberto.id) && cobre(dadas, noChat);
+    });
+    for (const { id } of libertos) {
+      yield* sql`
+        UPDATE assistant_permission_requests
+        SET state = 'used', decision = 'always', decided_by = ${by}, decided_at = ${momento}
+        WHERE request_id = ${id}
+      `;
+    }
+    return libertos;
+  });
 
   const decidirNaBase = Effect.fnUntraced(function* (
     input: Parameters<JocaPermissoes["Service"]["decidir"]>[0],
@@ -1661,10 +2264,17 @@ const make = Effect.gen(function* () {
         detail: "This can only be allowed one time.",
       });
     }
+    const noChat = decision === "chat" ? noChatDoPedido(atual) : null;
+    if (decision === "chat" && (noChat === null || !("families" in noChat))) {
+      return yield* new JocaPermissionError({
+        reason: "invalid",
+        detail: (yield* lingua) === "pt" ? "Isto pede-se sempre." : "This is asked for every time.",
+      });
+    }
     const [mudado] = yield* sql`
       UPDATE assistant_permission_requests
       SET state = ${decision === "decline" ? "declined" : decision === "once" ? "approved" : "used"},
-        decision = ${decision === "decline" ? null : decision}, decided_by = ${by},
+        decision = ${decision === "decline" ? null : decision === "once" ? "once" : "always"}, decided_by = ${by},
         decided_at = ${momento},
         expires_at = ${decision === "once" ? expiraEm : atual.expiresAt}
       WHERE request_id = ${requestId} AND state = 'open' AND expires_at > ${momento}
@@ -1677,6 +2287,19 @@ const make = Effect.gen(function* () {
       });
     }
     if (decision === "decline") return { pedido: mudado, libertos: [] };
+    if (noChat !== null && "families" in noChat) {
+      const { threadId, threadEnvironmentId: ambiente } = mudado;
+      yield* guardarContactos(mudado, momento);
+      yield* noChats.guardar({
+        threadId,
+        ambiente,
+        chat: noChat.chat,
+        familias: noChat.families,
+        by,
+        momento,
+      });
+      return { pedido: mudado, libertos: yield* libertarNoChat(threadId, ambiente, by, momento) };
+    }
     // Out loud or from a notice it is for this once: it leaves nothing that stops the next one asking.
     if (input.porVoz === true || input.lidoNoAviso !== undefined) {
       return { pedido: mudado, libertos: [] };
@@ -1755,17 +2378,27 @@ const make = Effect.gen(function* () {
         capability: pedido.capability,
         acao: pedido.description,
         result: estado,
-        ...(decision === "always"
-          ? { detail: pt ? "Para sempre." : "From now on." }
-          : input.porVoz
-            ? { detail: pt ? "Por voz." : "By voice." }
-            : {}),
+        ...(decision === "chat"
+          ? { detail: pt ? "Sempre neste chat." : "Always in this chat." }
+          : decision === "always"
+            ? { detail: pt ? "Para sempre." : "From now on." }
+            : input.porVoz
+              ? { detail: pt ? "Por voz." : "By voice." }
+              : {}),
       });
       const todos = [pedido, ...libertos];
       for (const noticeId of new Set(todos.map((item) => item.noticeId))) {
         if (noticeId !== null) yield* atualizarAviso(noticeId, estado);
       }
-      const respondido = paraFora(pedido, new Map());
+      if (decision === "chat" && pedido.threadEnvironmentId === null) {
+        yield* (
+          regrasDoOutroLado()?.libertar(
+            pedido.threadId,
+            yield* noChats.de(pedido.threadId, null),
+          ) ?? Effect.void
+        );
+      }
+      const respondido = paraFora(pedido, new Map(), yield* lingua);
       yield* inteiros.esquecer(todos.map(({ id }) => id));
       yield* publicar;
       yield* Effect.forEach(
@@ -1778,7 +2411,9 @@ const make = Effect.gen(function* () {
               ? dizerQueRecusou(item.description)
               : decision === "once"
                 ? dizerQueAprovou(item.description)
-                : `[Joca Studio] A pessoa aprovou para sempre: ${item.description} Repete agora a chamada e continua.`,
+                : decision === "chat"
+                  ? dizerQuePermitiuNoChat(item.description)
+                  : `[Joca Studio] A pessoa aprovou para sempre: ${item.description} Repete agora a chamada e continua.`,
           ),
         { discard: true },
       );
@@ -1792,6 +2427,249 @@ const make = Effect.gen(function* () {
         }),
       ),
   );
+
+  const daBase = <A, E>(effect: Effect.Effect<A, E>) =>
+    Effect.mapError(effect, (error) =>
+      eErroDePermissao(error)
+        ? error
+        : new JocaPermissionError({ reason: "io", detail: "Could not read the permissions." }),
+    );
+
+  const permitirNoChat: JocaPermissoes["Service"]["permitirNoChat"] = Effect.fn(
+    "JocaPermissoes.permitirNoChat",
+  )(function* ({ threadId, noChat, by }) {
+    if (!("families" in noChat) || !noChat.families.every(familiaValida)) {
+      return yield* new JocaPermissionError({
+        reason: "invalid",
+        detail: "This is asked for every time.",
+      });
+    }
+    const momento = iso(yield* agora);
+    const libertos = yield* cadeado.withPermits(1)(
+      sql.withTransaction(
+        noChats
+          .guardar({
+            threadId,
+            ambiente: null,
+            chat: noChat.chat,
+            familias: noChat.families,
+            by,
+            momento,
+          })
+          .pipe(Effect.andThen(libertarNoChat(threadId, null, by, momento))),
+      ),
+    );
+    for (const noticeId of new Set(libertos.map((item) => item.noticeId))) {
+      if (noticeId !== null) yield* atualizarAviso(noticeId, "approved");
+    }
+    yield* inteiros.esquecer(libertos.map(({ id }) => id));
+    yield* publicar;
+    for (const { description } of libertos) {
+      yield* avisarFio(threadId, dizerQuePermitiuNoChat(description));
+    }
+    yield* (
+      regrasDoOutroLado()?.libertar(threadId, yield* noChats.de(threadId, null)) ?? Effect.void
+    );
+  }, daBase);
+
+  const cobreNoChat: JocaPermissoes["Service"]["cobreNoChat"] = Effect.fn(
+    "JocaPermissoes.cobreNoChat",
+  )(function* (threadId, noChat) {
+    return cobre(yield* noChats.de(threadId, null), noChat);
+  }, daBase);
+
+  const lerYolo = Effect.gen(function* () {
+    const ligados = yield* yolos.ligados;
+    return { threadIds: ligados.map(({ threadId }) => threadId), known: yield* yolos.visto };
+  });
+
+  /** All that chats run without asking: each one in YOLO mode, and then each «always». */
+  const todosOsChats = Effect.fnUntraced(function* (naSua: Lingua) {
+    const ligados = (yield* yolos.ligados).map(({ threadId, chat, em }): JocaChatPermission => ({
+      id: `${DO_YOLO}${threadId}`,
+      threadId,
+      threadEnvironmentId: null,
+      chat,
+      phrase: fraseDoYolo(naSua),
+      grantedAt: em,
+    }));
+    return [...ligados, ...(yield* noChats.todas(naSua))];
+  });
+
+  /** Those of `abertos` that YOLO mode answers. Whoever repeats the call has it read again. */
+  const responderEmYolo = Effect.fnUntraced(function* (
+    abertos: ReadonlyArray<RequestRow>,
+    by: string,
+    momento: string,
+  ) {
+    const libertos = abertos.filter(
+      ({ id, capability, target, yoloAsks }) =>
+        !simNaoChega.has(id) &&
+        !trancada(capability) &&
+        !PEDE_EM_YOLO.test(target) &&
+        // One nobody looked into may be a payment.
+        (yoloAsks === null ? capability !== "access" : yoloAsks === 0),
+    );
+    if (libertos.length === 0) return libertos;
+    const ids = libertos.map(({ id }) => id);
+    yield* sql`
+      UPDATE assistant_permission_requests
+      SET state = 'used', decision = 'always', decided_by = ${by}, decided_at = ${momento}
+      WHERE state = 'open' AND request_id IN ${sql.in(ids)}
+    `;
+    for (const noticeId of new Set(libertos.map((item) => item.noticeId))) {
+      if (noticeId !== null) yield* atualizarAviso(noticeId, "approved");
+    }
+    yield* inteiros.esquecer(ids);
+    return libertos;
+  });
+
+  /** The requests that wait where the assistant lives. A machine from before keeps them open. */
+  const libertarNaCasa = Effect.fnUntraced(function* () {
+    const naCasa = new Map(
+      (yield* esperas.todas).map((uma) => [`${uma.casa}\n${uma.threadId}`, uma] as const),
+    );
+    for (const { casa, threadId } of naCasa.values()) {
+      if (!(yield* yolos.em(threadId))) continue;
+      const autoridade = yield* assistentes.autoridadeDoFio(threadId);
+      if (autoridade.tipo === "nenhuma" || autoridade.assistantId === null) continue;
+      yield* perguntarACasa(casa, {
+        op: "release",
+        assistantId: autoridade.assistantId,
+        threadId,
+      }).pipe(Effect.ignore);
+    }
+  });
+
+  const definirYolo: JocaPermissoes["Service"]["definirYolo"] = Effect.fn(
+    "JocaPermissoes.definirYolo",
+  )(function* ({ threadId, on, by }) {
+    if (on && isRuntimeModeAbove("full-access", settings.managedPolicy?.limits?.maxRuntimeMode)) {
+      return yield* new JocaPermissionError({
+        reason: "forbidden",
+        detail: `${settings.managedPolicy?.organization} limits what chats may do without asking.`,
+      });
+    }
+    const momento = iso(yield* agora);
+    const mudada = yield* yolos.mudar({ threadId, ligar: on, by, momento });
+    if (mudada === undefined) {
+      return yield* new JocaPermissionError({
+        reason: "not-found",
+        detail: `Chat ${threadId} does not exist.`,
+      });
+    }
+    if (mudada.mudou) {
+      const pt = (yield* lingua) === "pt";
+      yield* anotar({
+        origem: { type: "owner" },
+        assistantId: null,
+        threadId,
+        capability: null,
+        acao: on
+          ? `${pt ? "Ligar o modo YOLO em" : "Turn YOLO mode on in"} «${mudada.titulo}»`
+          : `${pt ? "Desligar o modo YOLO em" : "Turn YOLO mode off in"} «${mudada.titulo}»`,
+        result: "ok",
+      });
+      // Its bots and subagents are in it too, so every chat that waits is looked at.
+      if (on && (yield* suspensoEm) === null) {
+        const abertos = yield* sql`
+          SELECT ${colunasDoPedido} FROM assistant_permission_requests
+          WHERE thread_environment_id IS NULL AND state = 'open' AND expires_at > ${momento}
+        `.pipe(Effect.flatMap(decodeRequests));
+        const nele = yield* Effect.filter(abertos, (aberto) => yolos.em(aberto.threadId));
+        const libertos = yield* cadeado.withPermits(1)(responderEmYolo(nele, by, momento));
+        for (const { threadId: doPedido, description } of libertos) {
+          yield* avisarFio(doPedido, dizerQueLigouYolo(description));
+        }
+        yield* regrasDoOutroLado()?.libertarEmYolo ?? Effect.void;
+        yield* PubSub.publish(yoloLigado, undefined);
+        yield* libertarNaCasa().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not answer what waits on another machine", { cause }),
+          ),
+          Effect.forkIn(scope),
+        );
+      }
+      yield* publicar;
+    }
+    return yield* lerYolo;
+  }, daBase);
+
+  const descreverOrdem: JocaPermissoes["Service"]["descreverOrdem"] = (ordem) =>
+    yolos.ordens.descrever(ordem).pipe(semResposta);
+
+  const responderOrdem: JocaPermissoes["Service"]["responderOrdem"] = Effect.fn(
+    "JocaPermissoes.responderOrdem",
+  )(function* (ordem, confirmada) {
+    yield* yolos.ordens.responder(ordem, confirmada, iso(yield* agora));
+    // What a provider already shows in that chat is looked at again.
+    if (confirmada) yield* PubSub.publish(yoloLigado, undefined);
+  }, daBase);
+
+  const retirarNoChat: JocaPermissoes["Service"]["retirarNoChat"] = Effect.fn(
+    "JocaPermissoes.retirarNoChat",
+  )(function* (id) {
+    const naSua = yield* lingua;
+    if (id.startsWith(DO_YOLO)) {
+      const threadId = ThreadId.make(id.slice(DO_YOLO.length));
+      yield* definirYolo({ threadId, on: false, by: "owner" });
+      return yield* todosOsChats(naSua);
+    }
+    const retirada = yield* noChats.retirar(id);
+    if (retirada !== undefined) {
+      yield* anotar({
+        origem: { type: "owner" },
+        assistantId: null,
+        threadId: retirada.threadId,
+        capability: null,
+        acao: `${naSua === "pt" ? "Volta a pedir" : "Asks again"}: ${frasesDe([retirada], naSua)}`,
+        result: "ok",
+      });
+      yield* publicar;
+    }
+    return yield* todosOsChats(naSua);
+  }, daBase);
+
+  const noChatDaChamada: JocaPermissoes["Service"]["noChatDaChamada"] = Effect.fn(
+    "JocaPermissoes.noChatDaChamada",
+  )(function* (pedido, visto) {
+    const { dados, home, pasta, pastas, projeto, titulo } = yield* lerContexto(
+      pedido.threadId,
+      null,
+    );
+    const onde = {
+      nomesPorRef: visto?.nomes,
+      pagina: visto?.pagina,
+      pastas,
+      projeto,
+      estrito: undefined,
+      dados,
+      relogio,
+    };
+    const lida = classificar(pedido, onde);
+    const faltas = lida.tipo === "precisa" ? lida.de.filter(({ livre }) => livre !== true) : [];
+    return faltas.length === 0 || escritaPorVer(pedido) || !cabeAChamada(pedido)
+      ? { everyTime: true as const }
+      : familiasDe(
+          faltas,
+          {
+            pedido,
+            pasta: pasta ?? home,
+            casa: dados.casa,
+            pagina: visto?.pagina,
+            semPerigo: (target) =>
+              semRisco(
+                target,
+                pedido,
+                onde,
+                (uma) =>
+                  uma.livre === true || soOEssencial(uma, (alvo) => alvo.startsWith("programs:")),
+                true,
+              ),
+          },
+          titulo,
+        );
+  }, daBase);
 
   const decidirPorVoz: JocaPermissoes["Service"]["decidirPorVoz"] = Effect.fn(
     "JocaPermissoes.decidirPorVoz",
@@ -2141,6 +3019,7 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.flatMap(decodeRequestsDecididos)),
     );
     yield* inteiros.esquecer([]);
+    yield* noChats.limpar;
     if (linhas.length === 0) return;
     const semDecisao = linhas.filter(({ decidedAt }) => decidedAt === null);
     for (const pedido of linhas) {
@@ -2238,6 +3117,12 @@ const make = Effect.gen(function* () {
           suspended: parado,
           minimalApprovals: yield* poucasAprovacoes,
           permissions: (yield* permissoesDe(assistantId)).filter(valeLonge),
+          ...(pergunta.threadId === undefined
+            ? {}
+            : { chat: yield* noChats.de(pergunta.threadId, environmentId) }),
+          ...(pergunta.launcherThreadId === undefined
+            ? {}
+            : { yolo: yield* yolos.em(pergunta.launcherThreadId) }),
           known: yield* Effect.forEach(pergunta.contacts, ({ channel, hashes }) =>
             conhecidos(assistantId, channel, hashes),
           ),
@@ -2253,6 +3138,36 @@ const make = Effect.gen(function* () {
         if (spent) yield* publicar;
         return { op: "spend", spent } as const;
       }
+      if (pergunta.op === "release") {
+        if (parado) return { op: "release" } as const;
+        const abertos = yield* sql`
+          SELECT ${colunasDoPedido} FROM assistant_permission_requests
+          WHERE thread_id = ${pergunta.threadId} AND thread_environment_id = ${environmentId}
+            AND assistant_id = ${assistantId} AND state = 'open' AND expires_at > ${momento}
+        `.pipe(Effect.flatMap(decodeRequests));
+        // That machine answers for what runs on it, and asks «answers» for these next.
+        const libertos = yield* cadeado.withPermits(1)(
+          responderEmYolo(abertos, environmentId, momento),
+        );
+        const naSua = yield* lingua;
+        for (const { capability, description } of libertos) {
+          yield* anotar({
+            origem: {
+              type: "chat",
+              threadId: pergunta.threadId,
+              title: limparSegredos(maquina).slice(0, MAX_MAQUINA),
+            },
+            assistantId,
+            threadId: pergunta.threadId,
+            capability,
+            acao: description,
+            result: "ok",
+            detail: correuEmYolo(naSua),
+          });
+        }
+        if (libertos.length > 0) yield* publicar;
+        return { op: "release" } as const;
+      }
       if (parado) return { op: "ask", request: null } as const;
       const naSua = yield* lingua;
       // With no «…», which would say that part of the request is not shown.
@@ -2265,6 +3180,7 @@ const make = Effect.gen(function* () {
         ambiente: environmentId,
         ferramenta: pergunta.tool,
         chave: pergunta.callKey,
+        chaveNasRegras: null,
         assistantId,
         nome: assistente.name,
         rotina: pergunta.routine,
@@ -2280,6 +3196,11 @@ const make = Effect.gen(function* () {
             : { ...pergunta.whole, text: comMaquina(pergunta.whole.text) },
         simChega: !pergunta.onlyDecline,
         escritaPorVer: pergunta.unseen,
+        noChat:
+          pergunta.chatAlways === undefined
+            ? undefined
+            : (noChatDoPedido({ ...pergunta, noChat: pergunta.chatAlways }) ?? undefined),
+        pedeEmYolo: pergunta.yoloAsks,
         // Never less than what is asked for: the other machine only adds to it.
         confirmar: pergunta.confirm || comConfirmacao(pergunta.capability).confirm === true,
         porVoz: false,
@@ -2359,10 +3280,22 @@ const make = Effect.gen(function* () {
     deLonge,
     verRespostas,
     avaliar,
+    gastarSim,
     ler,
     mudancas,
     decidir,
     decidirPorVoz,
+    permitirNoChat,
+    cobreNoChat,
+    definirYolo,
+    emYolo: yolos.em,
+    modoYolo: yolos.modo,
+    descreverOrdem,
+    responderOrdem,
+    passaEmYolo,
+    yoloLigado: Stream.fromPubSub(yoloLigado),
+    retirarNoChat,
+    noChatDaChamada,
     definir,
     suspender,
     suspensoEm,

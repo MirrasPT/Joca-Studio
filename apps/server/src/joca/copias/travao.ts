@@ -102,6 +102,7 @@ const TAMBEM: ReadonlySet<string> = new Set([
   WS_METHODS.jocaSkillGoBack,
   WS_METHODS.jocaRulesUpdate,
   WS_METHODS.jocaPermissionSet,
+  WS_METHODS.jocaChatPermissionRemove,
   WS_METHODS.jocaBudgetSet,
   WS_METHODS.jocaTranslatorSet,
   WS_METHODS.jocaCorrectionForget,

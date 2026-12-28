@@ -4112,6 +4112,13 @@ export const OrchestrationV2Command = Schema.Union([
     text: Schema.String,
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
+    /** The agent whose words these are, stamped by the server. Absent when a person edits. */
+    editedByAgent: Schema.optional(
+      Schema.Struct({
+        senderThreadId: Schema.optional(ThreadId),
+        linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+      }),
+    ),
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),

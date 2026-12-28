@@ -20,6 +20,7 @@ import {
   type BotaoDoAviso,
   botoesDoCartao,
   DECISOES_DO_BOTAO,
+  notaDoChat,
   botaoPedeConfirmacao,
   idDaNotificacao,
   pedidoDoAviso,
@@ -44,6 +45,7 @@ import { AppFechada } from "./AppFechada";
 import { SeccaoCofre } from "../cofre/SeccaoCofre";
 import { SeccaoPagamentos } from "../cofre/SeccaoPagamentos";
 import { useAssistentes } from "../rotinas/assistentes";
+import { ChatNote } from "../permissoes/NotaDoChat";
 import { useWholeRequest } from "../permissoes/inteiro";
 import { ShowWhole } from "../permissoes/MostrarTudo";
 import { rotuloDoBotao } from "./botoes";
@@ -496,6 +498,7 @@ function Cartao(props: {
         </Text>
       ) : null}
       {notice.status === "open" ? <ShowWhole reading={leitura} disabled={props.ocupado} /> : null}
+      <ChatNote note={notaDoChat(notice, botoes)} />
       {aConfirmar !== null ? (
         <Text accessibilityRole="alert" className="text-xs font-t3-medium text-foreground">
           {gt`This pays, buys or deletes for real. Confirm?`}

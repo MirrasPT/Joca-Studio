@@ -12,6 +12,8 @@ import { JocaProatividadeRow } from "../assistente/DefinicaoProatividade";
 import { JocaRotinasRow } from "../assistente/avisos/DefinicaoRotinas";
 import { JocaRegrasRow } from "../assistente/regras/DefinicaoRegras";
 import { JocaComputadorRows } from "../computador/DefinicaoComputador";
+import { JocaTrustedPushesRow } from "../github/TrustedPushesRow";
+import { JocaChatPermissionsRow } from "../permissoes/ChatsPermitidos";
 import { JocaPoucasAprovacoesRow } from "../permissoes/DefinicaoDeAprovacoes";
 
 export function PaginaJocaJanela() {
@@ -108,6 +110,8 @@ export function PaginaJocaRegras() {
         title={gt`Rules`}
       >
         <JocaPoucasAprovacoesRow />
+        <JocaChatPermissionsRow />
+        <JocaTrustedPushesRow />
         <JocaRegrasRow />
       </SettingsSection>
     </SettingsPageContainer>

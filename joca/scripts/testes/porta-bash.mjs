@@ -71,6 +71,11 @@ echo a && && ls
 { ls; }
 if ls; then ls; fi
 x=1 ls
+TZ=$(ls) date
+TZ=a ls
+TZ=../x date
+TZ=a TZ=b date
+TZ=a date b
 x+=1 ls
 ls x=1 --a=~/b a=~ b:~/c
 ls ~ ~/ ~x ~+ ~- ~1 a~ "~" '~/x'
@@ -123,7 +128,9 @@ curl -s https://exemplo.pt/a.json | jq '.[0]'
 ls ~/Documentos 2>&1 | tail -3
 echo a >> notas.md
 rm -rf dist
-date +%Y-%m-%d`
+date +%Y-%m-%d
+TZ=Europe/Lisbon date '+%H:%M'
+TZ=UTC date && ls`
   .trim()
   .split("\n");
 

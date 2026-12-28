@@ -1,6 +1,7 @@
 import * as NodeOS from "node:os";
 
 import type { OndeCorre } from "./ler.ts";
+import { pacotesEscolhidos } from "./pacotes.ts";
 import { abrePasta } from "./pasta.ts";
 
 /** Reads or writes a file, or the screen: a `command` in its arguments is never run. */
@@ -13,7 +14,11 @@ const CAMPO = /^(?:command|commands|cmd|commandline|shellcommand|script|scripts|
 const MAX_NIVEL = 5;
 
 /** Where every command of this server runs from, besides its folder. */
-export const nestaMaquina = () => ({ casa: NodeOS.homedir(), existe: abrePasta });
+export const nestaMaquina = () => ({
+  casa: NodeOS.homedir(),
+  existe: abrePasta,
+  pacotes: pacotesEscolhidos,
+});
 
 const textosDe = (valor: unknown, nivel: number, dentro: boolean): ReadonlyArray<string> => {
   if (typeof valor === "string") return dentro ? [valor] : [];

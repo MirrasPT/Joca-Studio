@@ -5,6 +5,10 @@ import { dizerBrowser, naLingua } from "./cartao.ts";
 it("says the app's own sentences in English and leaves names and commands alone", () => {
   for (const [texto, esperado] of [
     [
+      "Pedido por um programa em segundo plano, não pelo chat, na pasta «/x». O «sim» serve para a próxima tentativa dele.",
+      "Asked by a program in the background, not by the chat, in the folder «/x». Your yes is for its next attempt.",
+    ],
+    [
       "Enviar para o branch principal «main» de «dono/nome» (versão 9a986ed)",
       "Push to the main branch «main» of «dono/nome» (version 9a986ed)",
     ],

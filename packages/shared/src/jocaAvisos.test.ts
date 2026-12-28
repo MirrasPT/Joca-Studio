@@ -12,6 +12,7 @@ import {
   dadosParaTelemovel,
   criarToque,
   INTERVALO_ENTRE_TOQUES_MS,
+  notaDoChat,
   NO_AVISO_DO_SISTEMA,
   NO_AVISO_DO_TELEMOVEL,
   pedeConfirmacao,
@@ -49,6 +50,7 @@ describe("botoesDoAviso", () => {
     [{ type: "permission", canAlways: false }, ["once", "no"]],
     [{ type: "missed" }, ["run", "skip"]],
     [{ type: "vaultWait" }, ["stopWaiting"]],
+    [{ ...regra("send"), order: true }, ["confirmOrder", "refuseOrder"]],
     [{ type: "payment", paymentId: "p" }, []],
     [{ type: "approver", enrollmentId: "e" }, []],
     [undefined, []],
@@ -58,19 +60,14 @@ describe("botoesDoAviso", () => {
 
   // G1: one tap never pays, buys or deletes. The card still offers it, behind a confirm step.
   it.each([
-    ["pay", { action: regra("pay") }, ["decline"], "approve"],
-    ["buy", { action: regra("buy") }, ["decline"], "approve"],
-    ["delete", { action: regra("delete") }, ["decline"], "approve"],
-    ["a routine to delete", { action: proposta("delete") }, [], "approve"],
-    ["a permission to pay", { action: { type: "permission" }, confirm: true }, ["no"], "once"],
-    [
-      "a command that deletes",
-      { action: { type: "approval" }, confirm: true },
-      ["decline"],
-      "approve",
-    ],
-  ])("offers no yes on the notification to %s", (_, over, botoes, sim) => {
-    expect(noSistema(over)).toEqual(botoes);
+    ["pay", { action: regra("pay") }, "approve"],
+    ["buy", { action: regra("buy") }, "approve"],
+    ["delete", { action: regra("delete") }, "approve"],
+    ["a routine to delete", { action: proposta("delete") }, "approve"],
+    ["a permission to pay", { action: { type: "permission" }, confirm: true }, "once"],
+    ["a command that deletes", { action: { type: "approval" }, confirm: true }, "approve"],
+  ])("leaves the answer to the app, not the notification, for %s", (_, over, sim) => {
+    expect(noSistema(over)).toEqual([]);
     expect(pedeConfirmacao(aviso(over))).toBe(true);
     expect(botoesDoCartao(aviso(over))[0]).toBe(sim);
   });
@@ -85,18 +82,17 @@ describe("botoesDoAviso", () => {
     expect(botaoPedeConfirmacao("once", aviso({ action: { type: "permission" } }))).toBe(false);
   });
 
-  it("only declines when the notification cannot show the whole request", () => {
+  it("has no button when the notification cannot show the whole request", () => {
     const comprido = { action: { type: "approval" }, body: "x".repeat(201) };
-    expect(noSistema(comprido)).toEqual(["decline"]);
-    // An app from before the named buttons would draw a yes beside the no.
+    expect(noSistema(comprido)).toEqual([]);
     const demais = aviso({ action: { type: "approval" }, body: "x".repeat(401) });
-    expect(dadosParaTelemovel(demais, "casa")).toMatchObject({ botoes: "decline", decidable: "0" });
+    expect(dadosParaTelemovel(demais, "casa")).toMatchObject({ botoes: "", decidable: "0" });
     expect(botoesDoAviso(aviso(comprido), NO_AVISO_DO_TELEMOVEL)).toEqual(["approve", "decline"]);
-    expect(noSistema({ action: { type: "approval" }, body: "a\nb\nc\nd\ne" })).toEqual(["decline"]);
+    expect(noSistema({ action: { type: "approval" }, body: "a\nb\nc\nd\ne" })).toEqual([]);
     // A mark that turns the text around: the system draws it, a card of the app says its name.
     const virado = { action: { type: "approval" }, body: "npm publish \u202Etxt.x" };
-    expect(noSistema(virado)).toEqual(["decline"]);
-    expect(botoesDoAviso(aviso(virado), NO_AVISO_DO_TELEMOVEL)).toEqual(["decline"]);
+    expect(noSistema(virado)).toEqual([]);
+    expect(botoesDoAviso(aviso(virado), NO_AVISO_DO_TELEMOVEL)).toEqual([]);
     expect(botoesDoCartao(aviso(virado))).toEqual(["approve", "decline"]);
     // The card shows it all.
     expect(botoesDoCartao(aviso(comprido))).toEqual(["approve", "decline"]);
@@ -104,9 +100,9 @@ describe("botoesDoAviso", () => {
 
   it("never offers a yes to what is hidden or cut, but where all of it was shown", () => {
     const cortado = (action: unknown) => aviso({ action, incomplete: true });
-    // The provider's own card in the chat has all of it.
+    // The card in the chat has all of it.
     expect(botoesDoCartao(cortado({ type: "approval" }))).toEqual([]);
-    expect(botoesDoCartao(cortado({ type: "permission", canAlways: true }))).toEqual(["no"]);
+    expect(botoesDoCartao(cortado({ type: "permission", canAlways: true }))).toEqual([]);
     expect(botoesDoCartao(cortado(regra("publish")))).toEqual(["decline"]);
     for (const hidden of ["masked", "cut"]) {
       const action = { ...regra("publish"), requestId: "r" };
@@ -114,8 +110,26 @@ describe("botoesDoAviso", () => {
       expect(pedidoPorMostrar(tapado)).toBe("r");
       expect(botoesDoCartao(tapado)).toEqual(["decline"]);
       expect(botoesDoCartao(tapado, true)).toEqual(["approve", "decline"]);
-      expect(botoesDoAviso(tapado, NO_AVISO_DO_TELEMOVEL)).toEqual(["decline"]);
+      expect(botoesDoAviso(tapado, NO_AVISO_DO_TELEMOVEL)).toEqual([]);
     }
+  });
+
+  it("offers «always in this chat» on the card that says what it covers, never outside the app", () => {
+    for (const [action, botoes] of [
+      [regra("send"), ["approve", "chat", "decline"]],
+      [{ type: "permission", canAlways: false }, ["once", "chat", "no"]],
+    ] as const) {
+      const coberto = aviso({ action, chatAlways: "Correr testes" });
+      expect(botoesDoCartao(coberto)).toEqual(botoes);
+      expect(notaDoChat(coberto, botoesDoCartao(coberto))).toEqual({ phrase: "Correr testes" });
+      expect(botoesDoAviso(coberto, NO_AVISO_DO_TELEMOVEL)).not.toContain("chat");
+    }
+    const sempre = aviso({ action: regra("publish"), everyTime: true });
+    expect(botoesDoCartao(sempre)).toEqual(["approve", "decline"]);
+    expect(notaDoChat(sempre, botoesDoCartao(sempre))).toBe("everyTime");
+    // From a server of before it: only once, and nothing said.
+    const antigo = aviso({ action: regra("publish") });
+    expect(notaDoChat(antigo, botoesDoCartao(antigo))).toBeNull();
   });
 
   it("offers nothing where the answer is given in the chat", () => {
@@ -232,7 +246,7 @@ describe("a request its card would cut", () => {
     body,
   });
 
-  it("is only declined", () => {
-    expect(botoesDoCartao(cortado, true)).toEqual(["no"]);
+  it("is answered in the chat", () => {
+    expect(botoesDoCartao(cortado, true)).toEqual([]);
   });
 });

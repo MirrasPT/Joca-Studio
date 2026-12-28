@@ -48,6 +48,8 @@ const requests = {
     target: "email",
     effect: "ask",
   },
+  [WS_METHODS.jocaChatPermissionRemove]: { id: "g" },
+  [WS_METHODS.jocaChatYoloSet]: { threadId: ThreadId.make("t"), on: true },
   [WS_METHODS.jocaAssistantsSuspend]: { suspended: true },
   [WS_METHODS.jocaBotPromote]: { threadId: ThreadId.make("t"), requestId: "r" },
   [WS_METHODS.jocaRoutineMissedDecide]: {

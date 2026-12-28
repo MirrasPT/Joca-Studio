@@ -8,6 +8,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
   JocaGithubAccountInput,
+  JocaGithubTrustInput,
   JocaPersonEntries,
   ProjectId,
 } from "@t3tools/contracts";
@@ -32,6 +33,11 @@ export const readGithubProject = (environmentId: EnvironmentId, projectId: Proje
 export const saveMainBranches = (environmentId: EnvironmentId, entries: JocaPersonEntries) =>
   correrEm(environmentId, putCommand, { entries });
 export const useGithubMachines = () => useAtomValue(machinesAtom);
+
+export const changeTrustedPush = (environmentId: EnvironmentId, input: JocaGithubTrustInput) =>
+  correrEm(environmentId, commands.trust, input, JOCA_GITHUB_TIMEOUT_MS);
+export const useCanChangeTrustedPushes = (environmentId: EnvironmentId) =>
+  useAtomValue(commands.trust.permissionAtom(environmentId));
 
 export const useCanChangeGithubAccount = (environmentId: EnvironmentId) =>
   useAtomValue(commands.account.permissionAtom(environmentId));

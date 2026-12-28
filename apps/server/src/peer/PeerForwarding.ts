@@ -10,6 +10,7 @@ import {
   OrchestratorMcpThreadWaitResult,
   type PeerLinkError,
   RuntimeMode,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -26,6 +27,7 @@ import {
   prepararLancamentoRemoto,
   soQuemEConduzidoAbreChats,
 } from "../joca/bots/JocaBots.ts";
+import { JocaBotsRemotos } from "../joca/bots/remotos.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -217,6 +219,18 @@ const make = Effect.gen(function* () {
             Effect.provideService(ThreadManagement.ThreadManagementService, threads),
           )
         : undefined;
+    // The chat there may act for this assistant here from now on, and this is how it is believed.
+    const remotos = yield* Effect.serviceOption(JocaBotsRemotos);
+    const deCa = scope.assistant?.environmentId == null ? scope.assistant?.id : undefined;
+    const falouCom = (threadId: unknown) =>
+      Option.isNone(remotos) || deCa == null || typeof threadId !== "string"
+        ? Effect.void
+        : remotos.value.falouCom({
+            environmentId,
+            threadId: threadId as ThreadId,
+            assistantId: deCa,
+          });
+    if (toolName === "t3_thread_send") yield* falouCom(args.threadId);
     return yield* peers
       .call({
         environmentId,
@@ -237,6 +251,11 @@ const make = Effect.gen(function* () {
         success: success as Schema.Decoder<A>,
       })
       .pipe(
+        Effect.tap((resultado) =>
+          toolName === "t3_thread_launch"
+            ? falouCom((resultado as { readonly threadId?: unknown }).threadId)
+            : Effect.void,
+        ),
         Effect.tapError((error) =>
           senderBotLevel === undefined
             ? Effect.void

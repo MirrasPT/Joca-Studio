@@ -36,7 +36,9 @@ object JocaAvisos {
     "skip" to R.string.joca_avisos_nao_correr,
     "stop" to R.string.joca_avisos_parar,
     "keep" to R.string.joca_avisos_continuar,
-    "stopWaiting" to R.string.joca_avisos_parar_espera
+    "stopWaiting" to R.string.joca_avisos_parar_espera,
+    "confirmOrder" to R.string.joca_avisos_confirmar_ordem,
+    "refuseOrder" to R.string.joca_avisos_recusar_ordem
   )
 
   fun configure(context: Context, scheme: String) {

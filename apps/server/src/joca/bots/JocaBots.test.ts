@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import { FetchHttpClient } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import type * as Tool from "effect/ai/Tool";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
@@ -70,6 +71,7 @@ import { JocaAssistentes } from "../assistentes/JocaAssistentes.ts";
 import { JocaChefe, layer as layerJocaChefe } from "../assistente/chefe/JocaChefe.ts";
 import * as JocaAvisos from "../assistente/rotinas/avisos/JocaAvisos.ts";
 import { QuemAbreOChat } from "../assistentes/quemAbre.ts";
+import { comAssistenteConfirmado } from "../assistentes/remetente.ts";
 import { retomar } from "../copias/retomar.ts";
 import { pararTudoDeTeste } from "../copias/parar.testkit.ts";
 import { botsVivos } from "./consulta.ts";
@@ -2005,3 +2007,61 @@ it.effect("a bot opens no chats with create_threads, nor on another machine", ()
     }
   }).pipe(Effect.provide(PeerForwarding.layer.pipe(Layer.provideMerge(layer))));
 });
+
+it.effect(
+  "a chat of another machine speaks for the assistant here that opened it or wrote to it",
+  () => {
+    const aberto = ThreadId.make("thread:aberto-no-mac");
+    const { layer } = comMac(() => ({ threadId: aberto }));
+    return Effect.gen(function* () {
+      yield* criar(pai);
+      yield* turno(pai, 1, { status: "running" });
+      const aqui = EnvironmentId.make("environment-aqui");
+      const a = AssistantId.make("assistant-a");
+      const daA = quem(pai, { assistant: { id: a, environmentId: null, role: "main" } });
+      const servico = yield* remotos.JocaBotsRemotos;
+      const acreditado = (threadId: ThreadId, id = a, maquina = mac) =>
+        comAssistenteConfirmado(
+          {
+            environmentId: aqui,
+            client: {
+              linked: true,
+              senderThread: { environmentId: maquina, threadId, title: "" },
+              senderAssistant: { id, environmentId: aqui },
+            },
+          } as McpInvocationContext.McpInvocationScope,
+          Option.some({ donoDoFio: () => Effect.succeed({ tipo: "nenhuma" }) }),
+          Option.some(servico),
+        ).pipe(Effect.map(({ client }) => client?.senderThread?.assistant?.id === id));
+      const fora = yield* PeerForwarding.PeerForwarding;
+      const chamar = (scope: never, ferramenta: Tool.Any, args: object) =>
+        Effect.exit(
+          (
+            fora.call as (
+              ...tudo: ReadonlyArray<unknown>
+            ) => Effect.Effect<void, OrchestratorMcpFailure>
+          )(scope, ferramenta, mac, args),
+        );
+      const escrever = (scope: never, threadId: ThreadId) =>
+        chamar(scope, OrchestratorToolkit.tools.t3_thread_send, { threadId, message: "Olá" });
+
+      const contactado = ThreadId.make("thread:contactado");
+      expect(yield* acreditado(contactado)).toBe(false);
+      // The person's own chat wrote to it: that gives it no assistant to speak for.
+      yield* escrever(quem(pai), contactado);
+      expect(yield* acreditado(contactado)).toBe(false);
+      yield* escrever(daA, contactado);
+      expect(yield* acreditado(contactado)).toBe(true);
+      expect(yield* acreditado(contactado, AssistantId.make("assistant-b"))).toBe(false);
+      expect(yield* acreditado(contactado, a, EnvironmentId.make("environment-outra"))).toBe(false);
+
+      expect(yield* acreditado(aberto)).toBe(false);
+      yield* chamar(daA, ProjectToolkit.tools.t3_thread_launch, {
+        projectId,
+        title: "Chat",
+        as: "chat",
+      });
+      expect(yield* acreditado(aberto)).toBe(true);
+    }).pipe(Effect.provide(PeerForwarding.layer.pipe(Layer.provideMerge(layer))));
+  },
+);

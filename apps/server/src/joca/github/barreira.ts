@@ -28,7 +28,8 @@ const SEM_RESPOSTA =
   "Não consegui ver a regra do GitHub deste projeto, por isso este envio não corre. Diz isto à pessoa.";
 
 /** Runs in the agent's process tree, under whatever Node this server has. No answer is a no. */
-const GANCHO = `import http from "node:http";
+const GANCHO = `import { execFileSync } from "node:child_process";
+import http from "node:http";
 import path from "node:path";
 const nao = (motivo) => { process.stderr.write("[Joca Studio] " + motivo + "\\n"); process.exit(1); };
 const [endereco, chave] = (process.env.${VARIAVEL} ?? "").split("|");
@@ -40,8 +41,15 @@ const refs = texto.split("\\n").filter(Boolean).map((linha) => {
   return { de, versao, para, antes };
 });
 if (refs.length > 0) {
-  const onde = path.join(process.cwd(), process.env.GIT_PREFIX ?? "");
-  const corpo = JSON.stringify({ chave, pasta: process.cwd(), onde, remoto: process.argv[2] ?? "", url: process.argv[3] ?? "", refs });
+  const { env } = process;
+  const onde = path.join(process.cwd(), env.GIT_PREFIX ?? "");
+  const dir = env.GIT_DIR ? path.resolve(env.GIT_DIR) : "";
+  let ssh = env.GIT_SSH_COMMAND || "";
+  if (!ssh) try { ssh = execFileSync("git", ["config", "--get", "core.sshCommand"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).toString().trim(); } catch {}
+  ssh ||= env.GIT_SSH || "";
+  // Claude gives this one to its hooks, never to its commands.
+  const gancho = Boolean(env.CLAUDE_PROJECT_DIR);
+  const corpo = JSON.stringify({ chave, pasta: process.cwd(), onde, dir, remoto: process.argv[2] ?? "", url: process.argv[3] ?? "", ssh, gancho, refs });
   const pedido = http.request(endereco, { method: "POST", agent: new http.Agent(), timeout: 60000, headers: { "content-type": "application/json" } }, async (resposta) => {
     let lido = "";
     for await (const parte of resposta) lido += parte;
@@ -60,8 +68,11 @@ const Pergunta = Schema.Struct({
   chave: Schema.String,
   pasta: Schema.String,
   onde: Schema.String,
+  dir: Schema.String,
   remoto: Schema.String,
   url: Schema.String,
+  ssh: Schema.String,
+  gancho: Schema.Boolean,
   refs: Schema.Array(
     Schema.Struct({
       de: Schema.String,

@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import { regraDoGithub } from "../../../github/regraRegisto.ts";
 import * as JocaPermissoes from "../../../permissoes/JocaPermissoes.ts";
 import * as Politica from "../../../permissoes/politicaLayer.ts";
+import { FERRAMENTAS_DE_TERMINAL } from "./classificar.ts";
 import {
   type AcaoParaODono,
   JocaRegras,
@@ -50,6 +51,13 @@ const layerDasRegras = Layer.effectDiscard(
       decidir: (pedido) =>
         runPromise(
           regras.decidir(pedido).pipe(
+            Effect.tap(({ _tag }) =>
+              _tag === "Permitir" &&
+              pedido.chamada !== undefined &&
+              FERRAMENTAS_DE_TERMINAL.has(pedido.ferramenta)
+                ? (regraDoGithub()?.comandoComecou(pedido.threadId, pedido.chamada) ?? Effect.void)
+                : Effect.void,
+            ),
             Effect.catchCause((cause) =>
               Effect.logWarning("JOCA's rules failed; blocking the call", {
                 ferramenta: pedido.ferramenta,
@@ -64,9 +72,7 @@ const layerDasRegras = Layer.effectDiscard(
         runPromise(
           Effect.andThen(
             permissoes.comandoAcabou(chamada, continua),
-            (threadId === null
-              ? undefined
-              : regraDoGithub()?.comandoAcabou(threadId, chamada, continua)) ?? Effect.void,
+            regraDoGithub()?.comandoAcabou(threadId, chamada, continua) ?? Effect.void,
           ),
         ).catch(() => undefined),
       subagenteParou: (chamada) =>

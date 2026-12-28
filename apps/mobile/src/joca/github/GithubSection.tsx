@@ -41,6 +41,8 @@ import {
   useCanSaveGithubSettings,
   useGithubMachines,
 } from "./rpc";
+import { ChatPermissionsSection } from "../permissoes/ChatsPermitidos";
+import { TrustedPushesSection } from "./TrustedPushesSection";
 
 export function GithubSection(props: {
   readonly environmentId: EnvironmentId;
@@ -265,6 +267,8 @@ export function GithubSection(props: {
           })}
         </ListSection>
       )}
+      <ChatPermissionsSection environmentId={environmentId} />
+      <TrustedPushesSection environmentId={environmentId} />
       {editing === null ? null : (
         <MainBranchesSheet
           project={editing}

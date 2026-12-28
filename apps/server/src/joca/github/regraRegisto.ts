@@ -26,12 +26,20 @@ export interface Envio {
   readonly pasta: string;
   /** The folder the command ran in, inside `pasta`. */
   readonly onde: string;
+  /** Where the repository is, when it is not the one of `pasta`; "" when it is. */
+  readonly dir: string;
   readonly remoto: string;
   readonly url: string;
+  /** The command Git connects with, when it is not its own `ssh`; "" when it is. */
+  readonly ssh: string;
+  /** A hook of the agent's started it, not one of its commands. */
+  readonly gancho: boolean;
   readonly refs: ReadonlyArray<{
     /** The commit it sends; zeros when it deletes. */
     readonly versao: string;
     readonly para: string;
+    /** The commit that is there now; zeros when there is none. */
+    readonly antes: string;
   }>;
 }
 /** The push a pull request makes before it opens. */
@@ -72,12 +80,14 @@ export interface RegraDoGithub {
     pedido: Pick<PedidoAoTravao, "threadId" | "chamada">,
     passes: ReadonlyArray<PasseDeEnvio> | undefined,
   ) => Effect.Effect<void>;
+  /** A command of this chat runs from now until `comandoAcabou`. */
+  readonly comandoComecou: (threadId: ThreadId, chamada: string) => Effect.Effect<void>;
   /**
    * What that command did not use is gone. `continua`: it goes on in the background. No
-   * `chamada`: some command of a provider that does not name them.
+   * `chamada`: some command of a provider that does not name them. No chat: one that went on there.
    */
   readonly comandoAcabou: (
-    threadId: ThreadId,
+    threadId: ThreadId | null,
     chamada: string | undefined,
     continua: boolean,
   ) => Effect.Effect<void>;
