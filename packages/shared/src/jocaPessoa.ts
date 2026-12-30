@@ -3,6 +3,7 @@
  * free of order: whoever meets whom first, all end with the same choice.
  */
 import {
+  decodeJocaPersonText,
   JOCA_PERSON_VALUE_MAX,
   JOCA_TERMS_MAX,
   JocaPersonEntry,
@@ -15,6 +16,7 @@ import {
   type JocaTranslatorTerm,
   SPEECH_DICTIONARY_MAX,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 type ItemVersions = NonNullable<JocaPersonEntry["items"]>;
@@ -161,9 +163,14 @@ function keptVersions(versions: ReadonlyMap<string, ItemVersion>): ItemVersions 
 export function nextJocaPersonEntry(
   key: string,
   current: JocaPersonEntry | undefined,
-  value: unknown,
+  chosenValue: unknown,
   updatedAt: string,
 ): JocaPersonEntry {
+  // As it is read back (trimmed, no unknown fields): a list held any other way is not joined.
+  const value = Option.getOrElse(
+    decodeJocaPersonText(key, jocaPersonValueText(chosenValue)),
+    () => chosenValue,
+  );
   const revision = (current?.revision ?? 0) + 1;
   const next = {
     value: storedValue(key, value),

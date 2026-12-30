@@ -19,7 +19,37 @@ vi.mock(import("../state/server"), async (original) => {
 // The thread list needs live environments; the shortcut lives in the shell around it.
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
 import { AppSidebarLayout } from "./AppSidebarLayout";
+
+it("keeps the notifications bell on screen, clear of the title, with the sidebar closed", async () => {
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <AppSidebarLayout>
+      <header className={`w-full ${COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS}`}>
+        <span data-testid="title">Title</span>
+      </header>
+    </AppSidebarLayout>,
+  );
+  const bell = screen.getByRole("button", { name: /^Notifications/ });
+  const toggle = screen.getByRole("button", { name: "Toggle main sidebar" });
+  // The thread list, with the bell of the open sidebar, is not in this test.
+  expect(bell.elements()).toHaveLength(0);
+  await userEvent.click(toggle);
+  await vi.waitFor(() => expect(bell.elements()).toHaveLength(1));
+  await vi.waitFor(() => {
+    const { left, right } = bell.element().getBoundingClientRect();
+    expect(left).toBeGreaterThanOrEqual(toggle.element().getBoundingClientRect().right);
+    expect(screen.getByTestId("title").element().getBoundingClientRect().left).toBeGreaterThan(
+      right,
+    );
+  });
+  await userEvent.click(bell);
+  await expect.element(screen.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(toggle);
+  await vi.waitFor(() => expect(bell.elements()).toHaveLength(0));
+});
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {

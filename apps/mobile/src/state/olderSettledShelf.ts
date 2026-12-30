@@ -15,6 +15,8 @@ import { useEffect, useMemo, useState } from "react";
 import { appAtomRegistry } from "./atom-registry";
 import { olderSettledThreads, threadFamilies } from "./threads";
 
+/** With no Settled shelf there is no Retry button, so a failed page is asked for again. */
+const RETRY_MS = 15_000;
 const NO_PAGES: ReadonlyMap<EnvironmentId, number> = new Map();
 
 /**
@@ -66,6 +68,17 @@ export function useOlderSettledShelf(input: {
   const pagesOf = (environmentId: EnvironmentId) => shelf.get(environmentId)?.pages;
   const frontier = settledShelfFrontier([...shelf.values()]);
   const loaded = shelfScopes.filter(({ pages }) => pages > 0);
+  const failed = loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "failed");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer reads a failed page again, since no button does
+  useEffect(() => {
+    if (!failed || CONCLUIR_A_VISTA) return;
+    const timer = setInterval(() => {
+      for (const { scope, pages } of JSON.parse(shelfKey) as typeof shelfScopes) {
+        if (pages > 0) olderSettledThreads.retryPages(appAtomRegistry, scope, pages);
+      }
+    }, RETRY_MS);
+    return () => clearInterval(timer);
+  }, [failed, shelfKey]);
   return {
     environments: shelf,
     visibleCount: expanded ? visibleCount : 0,
@@ -76,7 +89,7 @@ export function useOlderSettledShelf(input: {
     unloadedCount: (threads: ReadonlyArray<EnvironmentThreadShell>) =>
       CONCLUIR_A_VISTA ? unloadedOlderSettledCount({ olderSettled: olderOf, scopes, threads }) : 0,
     loading: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "pending"),
-    failed: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "failed"),
+    failed,
     retry: () => {
       for (const { scope, pages } of loaded) {
         olderSettledThreads.retryPages(appAtomRegistry, scope, pages);

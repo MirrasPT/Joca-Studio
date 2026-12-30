@@ -85,6 +85,8 @@ export const texts: JocaTexts = {
     "Was working": "Estava a trabalhar",
     Free: "Livre",
     "Something is waiting for you": "Há algo à tua espera",
+    "Chats and assistants": "Chats e assistentes",
+    "No chats yet.": "Ainda não há chats.",
     Routines: "Rotinas",
     "Show routine chats": "Mostrar os chats das rotinas",
     "What it does": "O que faz",

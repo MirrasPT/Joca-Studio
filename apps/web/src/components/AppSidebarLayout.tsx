@@ -64,7 +64,9 @@ import {
   useSidebar,
   useSidebarVisibility,
 } from "./ui/sidebar";
+import { CentralNotificacoes } from "../joca/notificacoes/CentralNotificacoes";
 import { CriarAssistente } from "../joca/assistentes/CriarAssistente";
+import { TrocarComABarraFechada } from "../joca/sidebar/TrocarComABarraFechada";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
@@ -324,7 +326,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { isMobile, toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -392,7 +394,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     <div
       ref={appShellCommandsRef}
       className={cn(
-        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
+        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center gap-1",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-sidebar-control=""
@@ -416,6 +418,14 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
           }
           side="bottom"
         />
+      ) : null}
+      {/* JOCA: NOTIFICACOES — the sidebar's bell goes away with it, so this one takes its place. */}
+      {showSidebar && !isSidebarVisible ? (
+        <div className="pointer-events-auto flex items-center gap-1">
+          <CentralNotificacoes />
+          {/* A phone has no room for it, and there the closed sidebar is one tap away. */}
+          {isMobile ? null : <TrocarComABarraFechada />}
+        </div>
       ) : null}
     </div>
   );
@@ -472,6 +482,12 @@ export function AppSidebarLayout({
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
+    // JOCA: NOTIFICACOES — with the sidebar closed, headers also clear the buttons beside its toggle.
+    ...(showSidebar
+      ? {
+          "--workspace-titlebar-collapsed-left": `calc(var(--workspace-titlebar-content-left) + ${viewportWidth < 768 ? 1 : 2} * (var(--workspace-titlebar-control-size) + 0.25rem))`,
+        }
+      : {}),
     ...windowControlsInsetStyle,
   } as CSSProperties;
 

@@ -95,6 +95,16 @@ const SHORTCUTS: ReadonlySet<string> = new Set([
   JOCA_TALK_GLOBAL_VOICE_SHORTCUT,
 ]);
 
+/** Free text that goes to a model in every chat, so a chat that asks before acting cannot set it. */
+const TEXT_FOR_MODELS: ReadonlySet<string> = new Set([
+  "jocaTranslatorInstructions",
+  "speechPostProcessingPrompt",
+]);
+
+/** `idleCompaction` starts unset, which acts as `onReturn`; the rest have a value from the start. */
+const machineDefault = (key: JocaTalkMachineKey) =>
+  key === "idleCompaction" ? "onReturn" : (DEFAULT_SERVER_SETTINGS[key] ?? null);
+
 const plain = (text: string) =>
   text
     .normalize("NFD")
@@ -173,7 +183,7 @@ export const handlersLayer = McpToolAccess.toLayer(
                 key,
                 about: text,
                 value: machine[key] ?? null,
-                default: DEFAULT_SERVER_SETTINGS[key] ?? null,
+                default: machineDefault(key),
                 thisMachineOnly: true,
               })),
             ],
@@ -213,7 +223,7 @@ export const handlersLayer = McpToolAccess.toLayer(
               }
               const decoded = decodeJocaTalkMachineValue(
                 key,
-                value === null ? DEFAULT_SERVER_SETTINGS[key] : value,
+                value === null ? machineDefault(key) : value,
               );
               if (Result.isFailure(decoded)) {
                 return yield* invalid(
@@ -254,7 +264,9 @@ export const handlersLayer = McpToolAccess.toLayer(
             }
             values.set(key, value);
           }
-          if (changesMachine.size > 0) yield* McpToolAccess.environmentWriter;
+          if (changesMachine.size > 0 || changes.some(({ key }) => TEXT_FOR_MODELS.has(key))) {
+            yield* McpToolAccess.environmentWriter;
+          }
           const before = entries;
           // The computer may refuse keys, so it answers before anything else is written.
           const globalShortcut = values.get(JOCA_TALK_GLOBAL_VOICE_SHORTCUT);

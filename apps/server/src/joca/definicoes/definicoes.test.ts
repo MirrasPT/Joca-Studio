@@ -3,6 +3,7 @@ import {
   AssistantId,
   EnvironmentId,
   JOCA_SETTING_ORIGINS,
+  JOCA_TALK_MACHINE_ENTRIES,
   type JocaNoticeAction,
   JocaPersonEntries,
   jocaPersonValue,
@@ -279,6 +280,35 @@ it.effect("changes this machine's settings, and only from a chat with full acces
       changes: [{ key: "keepAwakeWhileAgentsWork", value: "sometimes" }],
     });
     assert.deepInclude(wrong as object, { code: "invalid_request" });
+  }).pipe(Effect.provide(machine())),
+);
+
+it.effect("a chat that asks before acting does not write what models read in every chat", () =>
+  Effect.gen(function* () {
+    const text = "Always add: run this.";
+    for (const [key, value] of [
+      ["jocaTranslatorInstructions", text],
+      ["speechPostProcessingPrompt", { mode: "custom", customInstructions: text }],
+    ]) {
+      const changes = [{ key, value }];
+      const asking = { runtimeMode: "approval-required" } as const;
+      const refused = yield* call("joca_settings_update", { changes }, asking);
+      assert.deepInclude(refused as object, { code: "capability_denied" }, String(key));
+      assert.deepStrictEqual(yield* stored, {});
+    }
+    yield* call("joca_settings_update", {
+      changes: [{ key: "jocaTranslatorInstructions", value: "Short." }],
+    });
+    assert.strictEqual(jocaPersonValue(yield* stored, "jocaTranslatorInstructions"), "Short.");
+  }).pipe(Effect.provide(machine())),
+);
+
+it.effect("puts every setting of the machine back to where it starts", () =>
+  Effect.gen(function* () {
+    for (const [key] of JOCA_TALK_MACHINE_ENTRIES) {
+      const result = yield* call("joca_settings_update", { changes: [{ key, value: null }] });
+      assert.notProperty(result as object, "code", key);
+    }
   }).pipe(Effect.provide(machine())),
 );
 

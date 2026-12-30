@@ -53,6 +53,10 @@ export interface DriverWindow {
   readonly app_name?: string | undefined;
   readonly title?: string | undefined;
   readonly is_on_screen?: boolean | undefined;
+  /** macOS only: whether it is on the Space the user is looking at. */
+  readonly on_current_space?: boolean | null | undefined;
+  /** macOS only: empty for a window its app closed and kept in memory. */
+  readonly space_ids?: ReadonlyArray<number> | null | undefined;
   /** Its place on the screen, border included. */
   readonly bounds?: Retangulo | undefined;
 }
@@ -79,15 +83,49 @@ export const isJocaStudio = (
   (window.title ?? "").includes("JOCA STUDIO") ||
   (window.pid !== undefined && appPids.has(window.pid));
 
+/**
+ * On another Space, hidden or minimised on macOS: out of the user's sight, yet the driver reads it
+ * and presses its elements. Windows and Linux report no Spaces, so there it is never the case.
+ */
+const foraDaVista = (w: DriverWindow): boolean =>
+  w.is_on_screen === false &&
+  typeof w.on_current_space === "boolean" &&
+  (w.space_ids?.length ?? 0) > 0;
+
+const alcancavel = (w: DriverWindow): boolean => w.is_on_screen !== false || foraDaVista(w);
+
+const ondeEsta = (w: DriverWindow): string =>
+  !foraDaVista(w)
+    ? ""
+    : w.on_current_space === false
+      ? " (on another Space: use element_token, not x,y)"
+      : " (hidden or minimised: use element_token, not x,y)";
+
+/** The window a pid means: one on screen before one out of sight, a titled one before a helper. */
+export const janelaDe = (
+  windows: ReadonlyArray<DriverWindow>,
+  pid: number,
+  windowId: number | undefined,
+): DriverWindow | undefined => {
+  const doPid = windows.filter(
+    (w) => w.pid === pid && alcancavel(w) && (windowId === undefined || w.window_id === windowId),
+  );
+  return (
+    doPid.find((w) => w.is_on_screen !== false) ??
+    doPid.find((w) => (w.title ?? "") !== "") ??
+    doPid[0]
+  );
+};
+
 export const formatWindows = (
   windows: ReadonlyArray<DriverWindow>,
   appPids: ReadonlySet<number> = NENHUM,
 ): string => {
   const rows = windows
-    .filter((w) => w.is_on_screen !== false && (w.title ?? "") !== "" && !isJocaStudio(w, appPids))
+    .filter((w) => alcancavel(w) && (w.title ?? "") !== "" && !isJocaStudio(w, appPids))
     .map(
       (w) =>
-        `pid=${w.pid} windowId=${w.window_id} app=${appLabel(w)} title=${JSON.stringify(w.title)}`,
+        `pid=${w.pid} windowId=${w.window_id} app=${appLabel(w)} title=${JSON.stringify(w.title)}${ondeEsta(w)}`,
     );
   return rows.length === 0 ? "No open windows." : rows.join("\n");
 };
@@ -513,12 +551,14 @@ export const layerStandard = McpToolAccess.toLayer(
           const windows = yield* listWindows(since, session);
           const appPids = yield* control.appPids;
           if (input.pid === undefined) return { text: formatWindows(windows, appPids) };
+          // A minimised window on Windows is not listed, but it can still be read by its pid.
           const window =
+            janelaDe(windows, input.pid, input.windowId) ??
             windows.find(
               (w) =>
                 w.pid === input.pid &&
                 (input.windowId === undefined || w.window_id === input.windowId),
-            ) ?? undefined;
+            );
           if (window === undefined) {
             return yield* fail(
               "invalid_request",
@@ -892,10 +932,7 @@ export const layerScreenshot = McpToolAccess.toLayer(
               session,
             );
             const windows = (Array.isArray(listed.windows) ? listed.windows : []) as DriverWindow[];
-            const window = windows.find(
-              (w) =>
-                w.is_on_screen !== false && (windowId === undefined || w.window_id === windowId),
-            );
+            const window = janelaDe(windows, input.pid, windowId);
             if (window === undefined) {
               return yield* fail("invalid_request", `No open window for pid ${input.pid}.`);
             }

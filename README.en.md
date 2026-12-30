@@ -86,15 +86,15 @@ They belong to an assistant. A **routine** repeats; an **alarm** rings once.
 
 ### Controlling your computer
 
-An agent can use programs on your computer, behind other windows or with you on the same screen. Each program asks for permission the first time, and there is a **Stop** button with a shortcut (Ctrl+Alt+Shift+Esc). It uses Cua Driver, a separate program the app installs.
+An agent can use programs on your computer, behind other windows or with you on the same screen. Outside **Full access**, each program asks for permission the first time. Password managers are always closed to agents, and there is a **Stop** button with a shortcut (Ctrl+Alt+Shift+Esc). It uses Cua Driver, a separate program the app installs.
 
 ### The assistants' computer
 
-A separate Linux computer, inside your machine, where each assistant has its own screen and browser. You can watch the screens, take over the mouse and keyboard, and hand them back. Assistants only see the folders you share, and buying, deleting, sending and publishing need your "yes".
+A separate Linux computer, inside your machine, where each assistant has its own screen and browser. You can watch the screens, take over the mouse and keyboard, and hand them back. Assistants only see the folders you share.
 
 ### Permissions
 
-An assistant starts with no permissions and asks for them as it needs them. You answer in the chat: **Just this once**, **From now on** or no. "From now on" applies to that assistant only, and you can take it back whenever you like. A **Stop everything** button halts your assistants, their bots and all routines (your own chats keep going), and there is a list of what each one did on its own.
+Each chat's mode alone decides whether an agent asks you: **Supervised**, **Auto-accept edits**, **Auto** or **Full access**. It applies to assistants, bots and routines too. **In "Full access" they work without asking, including to publish and delete.** Assistants and routines start in "Full access"; change the mode in the picker if you want to be consulted. A **Stop everything** button halts your assistants, their bots and all routines (your own chats keep going), and there is a list of what each one did on its own.
 
 Permissions have limits you should read about in [Security and privacy](#security-and-privacy).
 
@@ -240,18 +240,17 @@ Audio recorded on the phone is transcribed by one of your machines.
 
 ### What the app does to protect you
 
-- An assistant and its bots ask permission before sending, publishing, deleting, paying or using new access. Deleting in temporary folders doesn't ask.
+- In **Supervised**, the agent asks you before running commands and changing files.
+- The vault always asks, in every mode: to fill in a saved password and to pay with a saved card.
 - Text that comes from outside (an email, a page, a file) can inform, but it grants no permission.
-- Payments always ask, purchase by purchase, and approval requires Windows Hello or Touch ID.
+- Paying with a card from the vault is approved purchase by purchase, and requires Windows Hello or Touch ID.
 - A login is only filled in on the site it belongs to.
 
 ### Limits you should know
 
-- Permissions apply to assistants and to their bots and routines. A **regular chat** follows the permission mode you choose in it.
-- With Claude, a terminal command the app doesn't recognise goes through without asking, for example a script of yours that publishes from inside.
-- With Codex and Gemini, the app only stops what they themselves ask about.
-- Commenting on or closing issues and pull requests in your own repositories does not ask. In other people's, it does.
-- Pushing a working branch to a private repository of yours does not ask. Pushing to a public one always asks, because anyone can see what goes there.
+- In **Full access**, nothing stops a command that deletes files or pushes code to a public repository. Only the vault still asks.
+- In the other modes, the agent's own program (Claude, Codex, Gemini) decides what it asks about, and each has its own rules.
+- Routines do what their instructions say. Write in them what they must not do.
 
 No agent is infallible. Don't give it access to what you can't afford to lose.
 

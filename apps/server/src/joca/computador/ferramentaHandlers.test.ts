@@ -28,7 +28,7 @@ import { PERMISSIONS_PENDING } from "./CuaDriver.ts";
 import { ComputerStandardToolkit } from "./ferramenta.ts";
 import * as ComputerHandlers from "./ferramentaHandlers.ts";
 import { aoAlcance, noLugar, porOrdem } from "./molduras.ts";
-import { appLabel, formatWindows, isJocaStudio, treeText } from "./ferramentaHandlers.ts";
+import { appLabel, formatWindows, isJocaStudio, janelaDe, treeText } from "./ferramentaHandlers.ts";
 import { refusal, refusedInMode, SEM_GESTORES, stepTargets } from "./passos.ts";
 import { criarPosicoes } from "./posicoes.ts";
 import { eSoUmNome, mesmoAlvo, pedeSempre } from "./programas.ts";
@@ -812,6 +812,39 @@ describe("computer use", () => {
       { pid: 3, window_id: 30, app_name: "explorer.exe", title: "" },
     ]);
     expect(text).toBe('pid=2 windowId=20 app=explorer title="Downloads"');
+  });
+
+  describe("a macOS window out of the user's sight", () => {
+    const slicer = { pid: 7, app_name: "AnycubicSlicerNext", is_on_screen: false };
+    const noutroEspaco = {
+      ...slicer,
+      window_id: 70,
+      title: "exemplo",
+      on_current_space: false,
+      space_ids: [4],
+    };
+    const escondida = { ...noutroEspaco, window_id: 71, on_current_space: true, space_ids: [1] };
+    /** Closed by its app and kept in memory: in no Space. */
+    const fechada = { ...noutroEspaco, window_id: 72, title: "Preferences", space_ids: [] };
+    /** Windows and Linux say nothing about Spaces. */
+    const minimizada = { ...slicer, window_id: 73, title: "Notas" };
+
+    it("is listed with where it is and how to act on it", () => {
+      expect(formatWindows([noutroEspaco, escondida, fechada, minimizada]).split("\n")).toEqual([
+        'pid=7 windowId=70 app=AnycubicSlicerNext title="exemplo" (on another Space: use element_token, not x,y)',
+        'pid=7 windowId=71 app=AnycubicSlicerNext title="exemplo" (hidden or minimised: use element_token, not x,y)',
+      ]);
+    });
+
+    it("is found by its pid, after any window on screen", () => {
+      const ajudante = { ...noutroEspaco, window_id: 74, title: "" };
+      const aVista = { ...slicer, window_id: 75, title: "Alerta", is_on_screen: true };
+      expect(janelaDe([ajudante, noutroEspaco], 7, undefined)?.window_id).toBe(70);
+      expect(janelaDe([noutroEspaco, aVista], 7, undefined)?.window_id).toBe(75);
+      expect(janelaDe([noutroEspaco, aVista], 7, 70)?.window_id).toBe(70);
+      expect(janelaDe([fechada, minimizada], 7, undefined)).toBeUndefined();
+      expect(janelaDe([noutroEspaco], 8, undefined)).toBeUndefined();
+    });
   });
 
   const known = {

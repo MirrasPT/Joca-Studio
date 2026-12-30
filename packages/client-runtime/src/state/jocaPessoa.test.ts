@@ -483,3 +483,22 @@ describe("planPersonSync", () => {
     });
   });
 });
+
+describe("a list written with stray spaces", () => {
+  it("still joins with the one another machine changed meanwhile", () => {
+    const key = "jocaTranslatorTerms";
+    const here = nextJocaPersonEntry(key, undefined, [{ said: "bolinha ", term: "badge" }], now);
+    const there = nextJocaPersonEntry(
+      key,
+      undefined,
+      [{ said: "gaveta", term: "drawer", note: "extra" }],
+      "2026-12-22T11:01:00.000Z",
+    );
+    const said = (
+      jocaPersonValue({ [key]: joinJocaPersonEntry(key, here, there) }, key) as Array<{
+        said: string;
+      }>
+    ).map((term) => term.said);
+    expect(said.sort()).toEqual(["bolinha", "gaveta"]);
+  });
+});

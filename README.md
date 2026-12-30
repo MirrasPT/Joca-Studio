@@ -86,15 +86,15 @@ Pertencem a um assistente. Uma **rotina** repete-se; um **alarme** toca uma vez.
 
 ### Controlo do teu computador
 
-Um agente pode usar programas do teu computador, por trás das janelas ou contigo no mesmo ecrã. Cada programa pede autorização na primeira vez, e há um botão **Parar** com um atalho (Ctrl+Alt+Shift+Esc). Usa o Cua Driver, um programa à parte que a app instala.
+Um agente pode usar programas do teu computador, por trás das janelas ou contigo no mesmo ecrã. Fora do **Acesso total**, cada programa pede autorização na primeira vez. Os gestores de palavras-passe ficam sempre fechados aos agentes, e há um botão **Parar** com um atalho (Ctrl+Alt+Shift+Esc). Usa o Cua Driver, um programa à parte que a app instala.
 
 ### Computador dos assistentes
 
-Um computador Linux à parte, dentro da tua máquina, onde cada assistente tem o seu ecrã e o seu browser. Podes ver os ecrãs, assumir o rato e o teclado e devolvê-los. Os assistentes só veem as pastas que partilhares, e comprar, apagar, enviar e publicar pedem o teu «sim».
+Um computador Linux à parte, dentro da tua máquina, onde cada assistente tem o seu ecrã e o seu browser. Podes ver os ecrãs, assumir o rato e o teclado e devolvê-los. Os assistentes só veem as pastas que partilhares.
 
 ### Permissões
 
-Um assistente começa sem autorizações e pede-as à medida que precisa. Respondes no chat: **Só desta vez**, **Para sempre** ou não. O «Para sempre» vale só para esse assistente, e podes retirá-lo quando quiseres. Há um botão **Travar tudo** que trava os assistentes, os bots deles e as rotinas (os teus chats continuam), e uma lista do que cada um fez sozinho.
+Quem decide se um agente te pergunta é o modo de cada chat, e mais nada: **Supervisionado**, **Aceitar edições automaticamente**, **Automático** ou **Acesso total**. Vale também para os assistentes, os bots e as rotinas. **Em «Acesso total» trabalham sem perguntar, também para publicar e apagar.** Os assistentes e as rotinas começam em «Acesso total»; muda o modo no seletor se queres ser consultado. Há um botão **Travar tudo** que trava os assistentes, os bots deles e as rotinas (os teus chats continuam), e uma lista do que cada um fez sozinho.
 
 As permissões têm limites que convém leres em [Segurança e privacidade](#segurança-e-privacidade).
 
@@ -240,18 +240,17 @@ Quem transcreve o áudio do telemóvel é uma das tuas máquinas.
 
 ### O que a app faz para te proteger
 
-- Um assistente e os seus bots pedem autorização antes de enviar, publicar, apagar, pagar ou usar um acesso novo. Apagar em pastas temporárias não pede.
+- Em **Supervisionado**, o agente pergunta-te antes de correr comandos e de mudar ficheiros.
+- O cofre pergunta sempre, em qualquer modo: para preencher uma palavra-passe guardada e para pagar com um cartão guardado.
 - O texto que vem de fora (um email, uma página, um ficheiro) pode informar, mas não dá autorizações.
-- Os pagamentos pedem sempre, compra a compra, e a aprovação exige Windows Hello ou Touch ID.
+- Pagar com um cartão do cofre aprova-se compra a compra, e exige Windows Hello ou Touch ID.
 - Um login só é preenchido no site a que pertence.
 
 ### Limites que deves conhecer
 
-- As permissões aplicam-se aos assistentes, aos bots e às rotinas deles. Um **chat normal** segue o modo de permissões que escolheres nele.
-- No Claude, um comando de terminal que a app não reconheça passa sem pedir, por exemplo um script teu que publica por dentro.
-- Com o Codex e o Gemini, a app só trava o que eles próprios perguntam.
-- Comentar ou fechar issues e pull requests nos teus repositórios não pede autorização. Nos dos outros, pede.
-- Enviar um ramo de trabalho para um repositório privado teu não pede autorização. Para um repositório público pede sempre, porque o que lá chega fica à vista de todos.
+- Em **Acesso total**, nada trava um comando que apague ficheiros ou envie código para um repositório público. Só o cofre continua a perguntar.
+- Nos outros modos, quem decide o que pergunta é o programa do agente (Claude, Codex, Gemini), e cada um tem as suas regras.
+- As rotinas fazem o que as instruções delas dizem. Escreve nelas o que não podem fazer.
 
 Nenhum agente é infalível. Não lhe dês acesso ao que não podes perder.
 

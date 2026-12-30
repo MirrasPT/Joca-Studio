@@ -110,7 +110,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
-      {/* JOCA: NOTIFICACOES — the bell sits at the header's end, always on screen with the sidebar. */}
+      {/* JOCA: NOTIFICACOES — the bell sits at the header's end; `SidebarControl` shows it when closed. */}
       <div className="relative z-10 flex shrink-0 items-center">
         <CentralNotificacoes />
       </div>
