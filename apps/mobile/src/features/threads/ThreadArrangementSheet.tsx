@@ -1,3 +1,4 @@
+import { CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -490,7 +491,11 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                           name: "pinned" | "active" | "settled";
                           label: string;
                         }>((section) => {
-                          if (section === item.section) return [];
+                          if (
+                            section === item.section ||
+                            (section === "settled" && !CONCLUIR_A_VISTA)
+                          )
+                            return [];
                           const label = threadDragAction(item.section, section, m);
                           if (!label) return [];
                           if (section === "settled" || (section === "active" && activeAutoSorted))

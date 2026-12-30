@@ -90,6 +90,7 @@ import {
   selectLocalMoments,
   supplementMissedFastChanges,
   trimScreenTimeline,
+  type ScreenVisualChange,
   type SelectedScreenMoment,
 } from "./sinais.ts";
 import { makeScreenStore, type UpsertScreenRecording } from "./store.ts";
@@ -329,8 +330,9 @@ export async function runScreenRecordingPipeline(input: {
   let originalText: string | undefined;
   let fallbackReason: string | null = null;
   let moments: ReadonlyArray<SelectedScreenMoment> = [];
+  let screenChanges: ReadonlyArray<ScreenVisualChange> = [];
   if (canReadVideo) {
-    const screenChanges = await detectVisualChanges(
+    screenChanges = await detectVisualChanges(
       sharpVideoPath,
       width,
       height,
@@ -417,6 +419,7 @@ export async function runScreenRecordingPipeline(input: {
     signal,
     words,
     selectedMoments,
+    screenChanges,
     framesDir: NodePath.join(input.workDir, "frames"),
     ...(input.onFrameSaved ? { onFrameSaved: input.onFrameSaved } : {}),
   });

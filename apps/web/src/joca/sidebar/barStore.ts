@@ -130,30 +130,6 @@ export function useSeparadorDaBarra(): SeparadorDaBarra {
   return useSyncExternalStore(subscribe, lerSeparador);
 }
 
-export type GrupoDasRotinas = "fechado" | "aberto" | "escondido";
-
-const GRUPO_ROTINAS_KEY = "joca.barra.grupoRotinas";
-let grupoDasRotinas: GrupoDasRotinas | null = null;
-
-function lerGrupoDasRotinas(): GrupoDasRotinas {
-  if (grupoDasRotinas === null) {
-    const guardado = lerGuardado(GRUPO_ROTINAS_KEY);
-    grupoDasRotinas = guardado === "aberto" || guardado === "escondido" ? guardado : "fechado";
-  }
-  return grupoDasRotinas;
-}
-
-/** Closed until opened. Hidden for good only from the sidebar's options, which bring it back. */
-export function mudarGrupoDasRotinas(estado: GrupoDasRotinas) {
-  grupoDasRotinas = estado;
-  guardar(GRUPO_ROTINAS_KEY, estado);
-  emit();
-}
-
-export function useGrupoDasRotinas(): GrupoDasRotinas {
-  return useSyncExternalStore(subscribe, lerGrupoDasRotinas);
-}
-
 function lerGuardado(key: string): string | null {
   try {
     return globalThis.localStorage?.getItem(key) ?? null;

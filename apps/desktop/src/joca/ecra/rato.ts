@@ -21,6 +21,8 @@ import type { WindowsForegroundApi } from "../../electron/WindowsForeground.ts";
 const SAMPLE_INTERVAL_MS = 40; // 25 Hz
 // The click on Stop, Send or Pause belongs to recording, not to what is being shown.
 const CONTROL_CLICK_MS = 800;
+/** A press that travels further than this is a drag, such as selecting text. */
+const DRAG_PX = 8;
 const VK_LBUTTON = 0x01;
 const VK_RBUTTON = 0x02;
 
@@ -97,6 +99,11 @@ export function startScreenMouseTracker(input: {
   let winApi: Awaited<NonNullable<typeof input.windows>> | null = null;
   let prevLeftDown = false;
   let prevRightDown = false;
+  let pressed: {
+    readonly click: JocaScreenMouseClick;
+    readonly at: { readonly x: number; readonly y: number };
+    dragged: boolean;
+  } | null = null;
   let lastAppName = input.initialAppName ?? "";
   let lastWindowTitle = input.initialWindowTitle ?? "";
 
@@ -141,7 +148,7 @@ export function startScreenMouseTracker(input: {
         input.outputWidth,
         input.outputHeight,
       );
-    return { inside, projected };
+    return { point: pt, inside, projected };
   };
 
   const elementOf = (fg: ReturnType<typeof readForegroundInfo>) =>
@@ -159,11 +166,22 @@ export function startScreenMouseTracker(input: {
     save(() => input.onClick?.(click));
   };
 
+  /** The button is up, or nobody is watching it any more. A drag then says when it ended. */
+  const letGo = () => {
+    const drag = pressed?.dragged ? pressed.click : null;
+    pressed = null;
+    const index = drag ? clicks.indexOf(drag) : -1;
+    if (index < 0) return;
+    const ended = { ...clicks[index]!, upMs: clock.now() };
+    clicks[index] = ended;
+    save(() => input.onClick?.(ended));
+  };
+
   let tickCount = 0;
   const timer = setInterval(() => {
     if (ended || !clock.isStarted() || clock.isPaused()) return;
     const tMs = clock.now();
-    const { inside, projected } = locate();
+    const { point, inside, projected } = locate();
 
     const leftDown = winApi ? winApi.isKeyDown(VK_LBUTTON) : false;
     const rightDown = winApi ? winApi.isKeyDown(VK_RBUTTON) : false;
@@ -189,14 +207,21 @@ export function startScreenMouseTracker(input: {
       save(() => input.onSample?.(sample));
     }
 
+    if (pressed) {
+      pressed.dragged ||= Math.hypot(point.x - pressed.at.x, point.y - pressed.at.y) > DRAG_PX;
+      if (!leftDown) letGo();
+    }
+
     if ((leftEdge || rightEdge) && inside) {
-      addClick({
+      const click: JocaScreenMouseClick = {
         tMs,
         x: projected?.x ?? 0,
         y: projected?.y ?? 0,
         button: leftEdge ? "left" : "right",
         ...(element ? { element } : {}),
-      });
+      };
+      addClick(click);
+      if (leftEdge) pressed = { click, at: point, dragged: false };
     }
   }, SAMPLE_INTERVAL_MS);
 
@@ -216,11 +241,17 @@ export function startScreenMouseTracker(input: {
     end() {
       if (ended) return;
       ended = true;
-      if (!clock.isPaused()) dropControlClick();
+      if (!clock.isPaused()) {
+        dropControlClick();
+        letGo();
+      }
       clock.pause();
     },
     pause() {
-      if (!clock.isPaused()) dropControlClick();
+      if (!clock.isPaused()) {
+        dropControlClick();
+        letGo();
+      }
       return clock.pause();
     },
     resume() {

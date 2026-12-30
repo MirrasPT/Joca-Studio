@@ -75,6 +75,27 @@ const DAEMON_DOWN = /daemon is not running/i;
 const SESSION_ENDED = /"code":\s*"session_ended"/;
 /** macOS: the daemon answers every call this way until Accessibility and Screen Recording are on. */
 export const PERMISSIONS_PENDING = /^permissions_pending\b/m;
+/**
+ * What to try next from behind, in front of a refusal of the driver (v0.73.0): its own advice goes
+ * straight to the mouse of the user, and `cua-driver call` leaves its explanation out.
+ */
+const conselho = (tool: string, text: string): string => {
+  if (tool === "set_value" && /"code":\s*"option_not_found"/.test(text)) {
+    return "Nothing was changed: the driver took this field for a closed list. If text can be typed in it, like the file name in a file window, use type_text with the same element_token; it adds to the text already there, so read the field first. If it is a list, use one of its options exactly. ";
+  }
+  if (!/"code":\s*"background_unavailable"/.test(text)) return "";
+  if (/"event_kind":\s*"mouse_scroll"/.test(text)) {
+    // A browser window refuses before it looks at the element.
+    const porElemento = !/"target_class":\s*"(?:Chrome_WidgetWin_|CefBrowser)/.test(text);
+    return `Nothing was scrolled: this window ignores the wheel from behind. Without the user's mouse: ${
+      porElemento ? "scroll with the element_token of the list or panel instead of x,y, or " : ""
+    }find the item with computer_observe and a query, and act on its element_token. `;
+  }
+  if (/"event_kind":\s*"key_combo"/.test(text)) {
+    return "Nothing was pressed: this window ignores key combinations from behind. Without the user's mouse: click the button that does the same by element_token, or use press_key if one key without modifiers does it. ";
+  }
+  return "";
+};
 const decodeJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
@@ -301,7 +322,7 @@ const make = Effect.gen(function* () {
     const text = result.stdout.trim();
     if (result.code !== 0 || !text.startsWith("{")) {
       const message = (text || result.stderr.trim()).slice(0, 1500) || "no message";
-      return yield* failure("invalid_request", `${tool} failed: ${message}`);
+      return yield* failure("invalid_request", `${tool} failed: ${conselho(tool, text)}${message}`);
     }
     const parsed = yield* decodeJson(text).pipe(
       Effect.mapError(() =>

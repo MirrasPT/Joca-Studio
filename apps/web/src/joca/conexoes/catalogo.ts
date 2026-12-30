@@ -31,6 +31,8 @@ export interface ServidorDoCatalogo {
   /** Null for Google, which is reached through the gws accounts rather than an MCP server. */
   readonly destino:
     | { readonly url: string }
+    /** Self-hosted: the owner types their installation's address and `caminho` is added to it. */
+    | { readonly caminho: string; readonly nuvem: string }
     | { readonly comando: string; readonly args: ReadonlyArray<string> }
     | null;
   readonly entrada: EntradaNoServidor;
@@ -67,6 +69,24 @@ export const CATALOGO: ReadonlyArray<ServidorDoCatalogo> = [
     destino: url("https://api.picsart.com/gen-ai/mcp"),
     entrada: CONTA,
     docs: "https://picsart.com/gen-ai-mcp/",
+  },
+  {
+    // Checked 2026-12-29: public OAuth metadata with self-registration, no key needed.
+    id: "meta-ads",
+    nome: "Meta (Facebook, Instagram)",
+    descricao: msg("See and manage your Facebook and Instagram ads."),
+    destino: url("https://mcp.facebook.com/ads"),
+    entrada: CONTA,
+    docs: "https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started",
+  },
+  {
+    // Checked 2026-12-29: the cloud and self-hosted installations use the same path and sign-in.
+    id: "trypost",
+    nome: "TryPost",
+    descricao: msg("Write, schedule and track your social media posts."),
+    destino: { caminho: "/mcp/trypost", nuvem: "https://app.trypost.it" },
+    entrada: CONTA,
+    docs: "https://docs.trypost.it/knowledge-base/settings/mcp",
   },
   {
     id: "notion",
@@ -211,16 +231,53 @@ export const CATALOGO: ReadonlyArray<ServidorDoCatalogo> = [
   },
 ];
 
-/** The server as `mcpServers` keeps it; a key goes in as a secret, never in settings.json. */
+const nesteComputador = (hostname: string) =>
+  hostname === "localhost" ||
+  hostname.endsWith(".localhost") ||
+  hostname === "[::1]" ||
+  /^127(\.\d+){3}$/.test(hostname);
+
+/**
+ * The MCP address of an installation, from its own address or the full one. Null when it isn't
+ * `https` (plain `http` only on this computer) or carries a sign-in, a query or a fragment.
+ */
+export function enderecoDaInstalacao(texto: string, caminho: string): string | null {
+  if (!URL.canParse(texto.trim())) return null;
+  const { protocol, hostname, host, username, password, search, hash, pathname } = new URL(
+    texto.trim(),
+  );
+  if (protocol !== "https:" && !(protocol === "http:" && nesteComputador(hostname))) return null;
+  if (username !== "" || password !== "" || search !== "" || hash !== "") return null;
+  const base = pathname.replace(/\/+$/, "");
+  const raiz = base.toLowerCase().endsWith(caminho) ? base.slice(0, -caminho.length) : base;
+  return `${protocol}//${host}${raiz}${caminho}`;
+}
+
+/**
+ * The server as `mcpServers` keeps it, with the key or the installation's address the owner typed.
+ * A key goes in as a secret, never in settings.json. Null when the address can't be used.
+ */
 export function configDoCatalogo(
   servidor: ServidorDoCatalogo,
-  chave: string | null,
+  escrito: string | null,
 ): McpServerConfig | null {
   const { destino, entrada } = servidor;
   if (destino === null) return null;
+  if ("caminho" in destino) {
+    const endereco = enderecoDaInstalacao(escrito ?? "", destino.caminho);
+    return endereco === null
+      ? null
+      : { enabled: true, transport: { type: "http", url: endereco, headers: [] } };
+  }
   const segredo =
-    entrada.tipo === "chave" && chave !== null && chave.trim() !== ""
-      ? [{ name: entrada.nome, value: `${entrada.prefixo ?? ""}${chave.trim()}`, sensitive: true }]
+    entrada.tipo === "chave" && escrito !== null && escrito.trim() !== ""
+      ? [
+          {
+            name: entrada.nome,
+            value: `${entrada.prefixo ?? ""}${escrito.trim()}`,
+            sensitive: true,
+          },
+        ]
       : [];
   return "url" in destino
     ? { enabled: true, transport: { type: "http", url: destino.url, headers: segredo } }

@@ -43,33 +43,34 @@ describe("buildThreadActionMenuItems", () => {
         isSnoozed: reversed,
       });
       const expected = reversed
-        ? [
-            "unpin",
-            "unsettle",
-            "unsnooze",
-            "rename",
-            "regenerate-title",
-            "auto-settle",
-            "archive",
-            "delete",
-          ]
-        : [
-            "pin",
-            "settle",
-            "snooze",
-            "rename",
-            "regenerate-title",
-            "auto-settle",
-            "archive",
-            "delete",
-          ];
+        ? ["unpin", "unsnooze", "rename", "regenerate-title", "archive", "delete"]
+        : ["pin", "rename", "regenerate-title", "archive", "delete"];
       expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(expected);
-      expect(
-        items.find((item) => item.id === "snooze")?.children?.every((child) => child.disabled) ??
-          true,
-      ).toBe(true);
     },
   );
+
+  // JOCA: Snooze is out of sight; a chat already snoozed can still be woken.
+  it("offers Wake but never Snooze", () => {
+    for (const build of [buildThreadActionMenuItems, buildSidebarThreadMenuItems]) {
+      const lifecycle = (isSnoozed: boolean) =>
+        build({ ...baseState, canTriage: true, isSnoozed, confirmsDelete: true })
+          .map((item) => item.id)
+          .filter((id) => id.includes("snooze"));
+      expect(lifecycle(false)).toEqual([]);
+      expect(lifecycle(true)).toEqual(["unsnooze"]);
+    }
+  });
+
+  // JOCA: a chat is open, archived or deleted, so no menu settles it.
+  it("offers Archive and Delete but never Settle", () => {
+    for (const build of [buildThreadActionMenuItems, buildSidebarThreadMenuItems]) {
+      for (const isSettled of [false, true]) {
+        const ids = build({ ...baseState, isSettled, confirmsDelete: true }).map((item) => item.id);
+        expect(ids.filter((id) => id.includes("settle"))).toEqual([]);
+        expect(ids).toEqual(expect.arrayContaining(["archive", "delete"]));
+      }
+    }
+  });
 
   it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({

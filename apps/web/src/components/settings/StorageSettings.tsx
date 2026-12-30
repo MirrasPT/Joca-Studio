@@ -1,3 +1,4 @@
+import { CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import type {
   StorageCleanupReport,
   StorageCleanupSettings,
@@ -836,7 +837,9 @@ export function WorktreeCleanupSection() {
               // The keep-when search result lands on this section, not its row.
               targetIds={["storage-worktrees", setting("storage-worktree-keep-when").id]}
             >
-              {connectedEnvironments.length > 0 &&
+              {/* JOCA: stays only where the rule is on, so it can be turned off. */}
+              {(CONCLUIR_A_VISTA || settings.worktreeSettledAfterDays !== null) &&
+                connectedEnvironments.length > 0 &&
                 connectedEnvironments.every(
                   (environment) =>
                     environment.serverConfig?.environment.capabilities.settledWorktreeCleanup ===

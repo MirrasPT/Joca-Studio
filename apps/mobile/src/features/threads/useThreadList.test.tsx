@@ -35,15 +35,20 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
   const environmentId = EnvironmentId.make("environment-1");
   const otherEnvironmentId = EnvironmentId.make("environment-2");
   const threads = Array.from({ length: 1200 }, (_, index) =>
-    presentThreadShell(
-      index % 2 === 0 ? environmentId : otherEnvironmentId,
-      makeRawThreadShell({
-        id: ThreadId.make(`thread-${index}`),
-        title: `Thread ${index}`,
-        settledOverride: index < 150 ? "active" : "settled",
-        settledAt: index < 150 ? null : DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
-      }),
-    ),
+    // JOCA: presented rows never say settled, so the shelf this test pages is set on the row.
+    ({
+      ...presentThreadShell(
+        index % 2 === 0 ? environmentId : otherEnvironmentId,
+        makeRawThreadShell({
+          id: ThreadId.make(`thread-${index}`),
+          title: `Thread ${index}`,
+          settledOverride: index < 150 ? "active" : "settled",
+          settledAt: index < 150 ? null : DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+        }),
+      ),
+      settledOverride: index < 150 ? ("active" as const) : ("settled" as const),
+      settledAt: index < 150 ? null : "2026-01-01T00:00:00.000Z",
+    }),
   );
   const environmentIds = new Set([environmentId, otherEnvironmentId]);
   const input: Parameters<typeof useThreadList>[0] = {
@@ -226,7 +231,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     );
   });
   const loading = seen.at(-1)!;
-  expect(loading.layout.settledCount).toBe(1100);
+  expect(loading.layout.settledCount).toBe(1050);
   expect(loading.layout.listedSettledThreads).toHaveLength(0);
   expect(loading.layout.items).toHaveLength(150);
   expect(loading.olderSettledShelf.isListed(threads[150]!)).toBe(false);
@@ -248,7 +253,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     );
   });
   const loaded = seen.at(-1)!;
-  expect(loaded.layout.settledCount).toBe(1100);
+  expect(loaded.layout.settledCount).toBe(1050);
   expect(loaded.layout.items).toHaveLength(160);
   expect(loaded.olderSettledShelf.isListed(threads[150]!)).toBe(true);
   expect(loaded.items).not.toBe(loading.items);

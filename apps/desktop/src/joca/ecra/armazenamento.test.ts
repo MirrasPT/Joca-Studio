@@ -129,4 +129,19 @@ describe("ScreenDraftStore crash recovery and bounded-memory streaming", () => {
     expect(store.listRecoverable().map((d) => d.sessionId)).not.toContain("scr_retry_draft");
     expect(NodeFS.existsSync(store.sessionDir("scr_retry_draft"))).toBe(false);
   });
+
+  it("recovers a drag once, with the time it was let go", () => {
+    const store = new ScreenDraftStore(makeTempDir());
+    store.startDraft({
+      sessionId: "scr_drag",
+      threadId: null,
+      width: 1280,
+      height: 720,
+      mimeType: "video/webm",
+    });
+    const press = { tMs: 1000, x: 10, y: 10, button: "left" as const };
+    store.appendTimelineEntry("scr_drag", { kind: "click", data: press });
+    store.appendTimelineEntry("scr_drag", { kind: "click", data: { ...press, upMs: 4000 } });
+    expect(store.recoverTimeline("scr_drag")?.clicks).toEqual([{ ...press, upMs: 4000 }]);
+  });
 });

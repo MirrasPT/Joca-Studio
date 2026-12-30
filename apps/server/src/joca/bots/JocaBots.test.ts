@@ -77,7 +77,7 @@ import { pararTudoDeTeste } from "../copias/parar.testkit.ts";
 import { botsVivos } from "./consulta.ts";
 import { largarReserva, origemPara, promover } from "./JocaBots.ts";
 import * as JocaBotsMotor from "./JocaBotsMotor.ts";
-import { handlersLayer, toolkit } from "./mcp.ts";
+import { type EstadosNoPar, handlersLayer, toolkit } from "./mcp.ts";
 import { botsNoutrasMaquinas } from "./noPar.ts";
 import * as remotos from "./remotos.ts";
 import { resultadosRetidos } from "./retidos.ts";
@@ -609,6 +609,72 @@ it.effect("talking to a bot does not wake its chat, but does not lose the work i
   }).pipe(Effect.provide(layerTest)),
 );
 
+// JOCA: C-IDLE — the app's own save answers nobody, however it ends.
+it.effect.each([
+  { status: "completed" },
+  { status: "interrupted" },
+  { status: "failed" },
+  // What a restart in the middle of the save goes on with is the save too.
+  { status: "completed", continued: true },
+] as const)("an automatic save is no news for the bot's launcher: $status/$continued", (test) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    yield* criar(pai);
+    yield* criar(umBot, { bot: semAssistente(pai) });
+    yield* turno(umBot, 1, { pedido: doPai(), resposta: "A loja está pronta." });
+    yield* varrer;
+    yield* turno(umBot, 2, {
+      status: "continued" in test ? "interrupted" : test.status,
+      userMessageId: MessageId.make(`idle-save:${umBot}:1`),
+      resposta: "AUTO-SAVE",
+      pedido: {
+        text: "/save --auto",
+        createdBy: "agent",
+        creationSource: "server",
+        idleCompaction: "beforeCacheExpires",
+      },
+    });
+    if ("continued" in test) {
+      yield* turno(umBot, 3, {
+        status: test.status,
+        restartContinuationOfRunId: RunId.make(`run:${umBot}:2`),
+        pedido: {
+          createdBy: "agent",
+          creationSource: "server",
+          notification: { source: { kind: "system" }, outcome: "updated", summary: "Restarted" },
+        },
+      });
+    }
+    yield* mandar("thread.archive", umBot);
+    yield* varrer;
+    expect(yield* recebidas(pai)).toHaveLength(1);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("work that fails after an automatic save is still told", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    yield* criar(pai);
+    yield* criar(umBot, { bot: semAssistente(pai) });
+    const save = MessageId.make(`idle-save:${umBot}:0`);
+    yield* turno(umBot, 1, { pedido: doPai(), resposta: "A loja está pronta." });
+    yield* turno(umBot, 2, {
+      userMessageId: save,
+      pedido: {
+        createdBy: "agent",
+        creationSource: "server",
+        idleCompaction: "beforeCacheExpires",
+      },
+    });
+    yield* varrer;
+    yield* turno(umBot, 3, { status: "failed", pedido: doPai(), resposta: "" });
+    yield* varrer;
+    const textos = yield* recebidas(pai);
+    expect(textos).toHaveLength(2);
+    expect(textos[1]).toContain("ended: failed");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("hands over every result missed while off, in one message, as they really ended", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
@@ -789,8 +855,9 @@ it.effect(
     return Effect.gen(function* () {
       yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
       yield* criar(pai);
+      yield* turno(pai, 1, { pedido: daRotina });
       yield* criar(umBot, { bot: origem(pai) });
-      yield* turno(umBot, 1, { pedido: doPai() });
+      yield* turno(umBot, 2, { pedido: doPai() });
       yield* varrer;
       expect(yield* recebidas(pai)).toEqual([]);
       expect((yield* avisosDe).map((aviso) => aviso.target?.threadId)).toEqual([umBot]);
@@ -850,8 +917,9 @@ it.effect(
       const { jocaProactivity } = yield* settings.getSettings;
       yield* settings.updateSettings({ jocaProactivity: { ...jocaProactivity, level: "passive" } });
       yield* criar(pai);
+      yield* turno(pai, 1, { pedido: daRotina });
       yield* criar(umBot, { bot: origem(pai) });
-      yield* turno(umBot, 1, { status: "interrupted", paradoPor: "pessoa", pedido: doPai() });
+      yield* turno(umBot, 2, { status: "interrupted", paradoPor: "pessoa", pedido: doPai() });
       yield* varrer;
       const [aviso] = yield* avisosDe;
       expect(aviso).toBeDefined();
@@ -1079,13 +1147,18 @@ it.effect("a launch elsewhere whose reply was lost is found and followed", () =>
   return Effect.gen(function* () {
     yield* criar(pai);
     const servico = yield* remotos.JocaBotsRemotos;
+    const em = DateTime.formatIso(yield* DateTime.now);
     yield* servico.vaiLancar({
       environmentId: mac,
-      em: DateTime.formatIso(yield* DateTime.now),
+      em,
+      launcherThreadId: pai,
+      title: "Relatório",
     });
     yield* TestClock.adjust("11 minutes");
     yield* varrer;
     expect(yield* recebidas(pai)).toEqual([expect.stringContaining("Feito no Mac.")]);
+    // Who asked for it is told by when it was launched, not by when it was found.
+    expect(yield* seguidos).toMatchObject([{ launchedAt: em }]);
     expect(yield* servico.porConfirmar).toEqual([]);
   }).pipe(Effect.provide(layer));
 });
@@ -1674,9 +1747,13 @@ it.effect("a dev server left running keeps neither the result nor a place", () =
 );
 
 /** The machine of `pai`, asking here through `chat` to stop `umBot`. */
-const pararDoMac = (chat: ThreadId) =>
+const perguntarDoMac = (
+  ferramenta: "joca_bot_stop" | "joca_bot_peer",
+  args: object,
+  chat: ThreadId = pai,
+) =>
   Effect.flatMap(toolkit, (ferramentas) =>
-    ferramentas.handle("joca_bot_stop", { threadId: umBot }).pipe(
+    ferramentas.handle(ferramenta, args as never).pipe(
       Stream.unwrap,
       Stream.runCollect,
       Effect.map((partes) => partes.at(-1)?.result),
@@ -1693,6 +1770,7 @@ const pararDoMac = (chat: ThreadId) =>
       },
     } as never),
   );
+const pararDoMac = (chat: ThreadId) => perguntarDoMac("joca_bot_stop", { threadId: umBot }, chat);
 const paragens = Effect.flatMap(
   SqlClient.SqlClient,
   (sql) => sql<{ readonly id: string }>`
@@ -2065,3 +2143,423 @@ it.effect(
     }).pipe(Effect.provide(PeerForwarding.layer.pipe(Layer.provideMerge(layer))));
   },
 );
+
+const PROATIVIDADES = [
+  ["passive", { level: "passive" }],
+  ["not told of what ends", { wakeOnWorkerDone: false, wakeOnWorkerBlocked: false }],
+] as const;
+const daRotina = {
+  createdBy: "agent" as const,
+  scheduledTaskId: ScheduledTaskId.make("manha"),
+};
+const escolher = (proatividade: Partial<typeof JOCA_PROACTIVITY_DEFAULT>) =>
+  Effect.flatMap(ServerSettings.ServerSettingsService, (settings) =>
+    settings.updateSettings({
+      jocaProactivity: { ...JOCA_PROACTIVITY_DEFAULT, ...proatividade },
+    }),
+  );
+const avisados = avisosDe.pipe(
+  Effect.map((avisos) => avisos.map(({ target }) => target?.threadId)),
+);
+
+it.effect.each(PROATIVIDADES)(
+  "%s, what the person asked for still comes back, once, and a routine's is a notice",
+  ([, proatividade]) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+      yield* escolher(proatividade);
+      const rotina = ThreadId.make("thread:rotina");
+      const [falhado, bom, mau] = ["falhado", "bom", "mau"].map((id) =>
+        ThreadId.make(`thread:${id}`),
+      ) as [ThreadId, ThreadId, ThreadId];
+      yield* criar(pai);
+      yield* turno(pai, 1, { pedido: daPessoa });
+      yield* criar(rotina);
+      yield* turno(rotina, 1, { pedido: daRotina });
+      for (const [bot, dono, status] of [
+        [umBot, pai, "completed"],
+        [falhado, pai, "failed"],
+        [bom, rotina, "completed"],
+        [mau, rotina, "failed"],
+      ] as const) {
+        yield* criar(bot, { bot: origem(dono) });
+        yield* turno(bot, 2, { pedido: doPai(dono), status, resposta: `Do ${bot}.` });
+      }
+      yield* varrer;
+      yield* varrer;
+      const textos = yield* recebidas(pai);
+      expect(textos).toHaveLength(1);
+      expect(textos[0]).toContain(`Do ${umBot}.`);
+      expect(textos[0]).toContain("ended: failed");
+      expect(yield* recebidas(rotina)).toEqual([]);
+      expect((yield* avisados).toSorted()).toEqual([bom, mau].toSorted());
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("the hourly limit counts what routines asked for, not the person", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    yield* escolher({ maxProactivePerHour: 1 });
+    const rotina = ThreadId.make("thread:rotina");
+    yield* criar(pai);
+    yield* turno(pai, 1, { pedido: daPessoa });
+    yield* criar(rotina);
+    yield* turno(rotina, 1, { pedido: daRotina });
+    const motor = yield* JocaBotsMotor.make;
+    for (const n of [1, 2]) {
+      for (const dono of [pai, rotina]) {
+        const bot = ThreadId.make(`thread:bot-${n}-de-${dono}`);
+        yield* criar(bot, { bot: origem(dono) });
+        yield* turno(bot, 2, { pedido: doPai(dono) });
+      }
+      yield* motor.varrer();
+    }
+    expect(yield* recebidas(pai)).toHaveLength(2);
+    expect(yield* recebidas(rotina)).toHaveLength(1);
+    expect(resultadosRetidos(rotina)).toMatchObject([{ reason: "hourly-limit" }]);
+    expect(yield* avisosDe).toEqual([]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a result already given as a notice is not sent again to the chat", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    yield* criar(pai);
+    yield* turno(pai, 1, { pedido: daPessoa });
+    yield* criar(umBot, { bot: origem(pai) });
+    yield* turno(umBot, 2, { pedido: doPai() });
+    yield* (yield* JocaAvisos.JocaAvisos).criar({
+      chave: `joca-bot:fim:${umBot}:run:${umBot}:2`,
+      kind: "done",
+      urgent: false,
+      source: { type: "workers" },
+      title: "Acabou",
+      body: "Acabou.",
+      target: { environmentId: null, threadId: umBot },
+    });
+    yield* varrer;
+    expect(yield* recebidas(pai)).toEqual([]);
+    expect(yield* avisosDe).toHaveLength(1);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("who asked first decides, also through a bot, a wake and a message sent halfway", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    yield* escolher({ level: "passive" });
+    // The person's turn, then a routine's, then a wake that goes on with each of them.
+    yield* criar(pai);
+    yield* turno(pai, 1, { pedido: daPessoa });
+    yield* turno(pai, 2, { pedido: daRotina });
+    yield* turno(pai, 3, { pedido: acordar(pai, 1) });
+    yield* turno(pai, 5, { pedido: acordar(pai, 2) });
+    // A routine's turn the person wrote into before the bot was launched.
+    yield* turno(pai, 7, { pedido: daRotina });
+    const sink = yield* EventSink.EventSinkV2;
+    yield* sink.write({
+      events: [
+        messageUpdatedEvent(
+          "a-meio",
+          makeMessage(pai, MessageId.make("a-meio"), DateTime.add(AGORA, { minutes: 7 }), {
+            role: "user",
+            runId: RunId.make(`run:${pai}:7`),
+            createdBy: "user",
+          }),
+        ),
+      ],
+    });
+    // A routine's turn still waiting in the queue launched nothing.
+    yield* turno(pai, 9, { pedido: daPessoa });
+    yield* turno(pai, 10, { pedido: daRotina, status: "queued" });
+    const lancado = Effect.fn("test.lancado")(function* (nome: string, n: number, dono = pai) {
+      const bot = ThreadId.make(`thread:${nome}`);
+      yield* criar(bot, { bot: origem(dono) });
+      yield* turno(bot, n, { pedido: doPai(dono), resposta: `Do ${nome}.` });
+      return bot;
+    });
+    yield* lancado("acordado-pela-pessoa", 4);
+    const daRotinaAcordada = yield* lancado("acordado-pela-rotina", 6);
+    yield* lancado("a-meio", 8);
+    yield* lancado("com-fila", 11);
+    // Under a bot of the routine's and under one of the person's.
+    const netoDaRotina = yield* lancado("neto-da-rotina", 7, daRotinaAcordada);
+    yield* lancado("neto-da-pessoa", 5, ThreadId.make("thread:acordado-pela-pessoa"));
+    yield* varrer;
+    const textos = [
+      ...(yield* recebidas(pai)),
+      ...(yield* recebidas(ThreadId.make("thread:acordado-pela-pessoa"))),
+    ].join("\n");
+    for (const nome of ["a-meio", "com-fila", "neto-da-pessoa"]) {
+      expect(textos).toContain(`Do ${nome}.`);
+    }
+    expect(yield* recebidas(daRotinaAcordada)).toEqual([]);
+    const comAviso = yield* avisados;
+    expect(comAviso).toContain(netoDaRotina);
+    expect(textos).not.toContain("Do acordado-pela-rotina.");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["ahead", 5],
+  ["behind", -5],
+] as const)(
+  "with the other machine's clock %s, each result there follows who asked for it here",
+  ([, horas]) => {
+    const la = (minutos: number) =>
+      DateTime.formatIso(DateTime.add(AGORA, { minutes: minutos, hours: horas }));
+    const resultados = (
+      [
+        [1, 1, "completed"],
+        [2, 31, "completed"],
+        [3, 61, "failed"],
+      ] as const
+    ).map(([n, minutos, outcome]) => ({
+      runId: RunId.make(`run:mac:${n}`),
+      outcome,
+      requestedAt: la(minutos),
+      stoppedByUser: false,
+    }));
+    let chegados = 1;
+    const { layer } = comMac(() => {
+      const results = resultados.slice(0, chegados);
+      const { runId, outcome } = results.at(-1)!;
+      return { bots: [{ ...acabadoNoMac, runId, outcome, results }], now: la(90) };
+    });
+    return Effect.gen(function* () {
+      yield* escolher({ level: "passive" });
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.add(AGORA, { minutes: 1 })));
+      yield* registarNoMac;
+      yield* (yield* remotos.JocaBotsRemotos).mudar((atual) =>
+        atual.map((bot) => ({ ...bot, ofAssistant: true })),
+      );
+      yield* turno(pai, 0, { ordinal: 1, pedido: daPessoa });
+      yield* turno(pai, 30, { ordinal: 2, pedido: daRotina });
+      yield* turno(pai, 60, { ordinal: 3, pedido: daPessoa });
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.add(AGORA, { minutes: 90 })));
+      yield* varrer;
+      expect(yield* recebidas(pai)).toHaveLength(1);
+      expect(yield* avisosDe).toEqual([]);
+      chegados = 2;
+      yield* varrer;
+      expect(yield* recebidas(pai)).toHaveLength(1);
+      expect(yield* avisados).toEqual([noMac]);
+      chegados = 3;
+      yield* varrer;
+      yield* varrer;
+      expect(yield* recebidas(pai)).toEqual([
+        expect.stringContaining("completed"),
+        expect.stringContaining("ended: failed"),
+      ]);
+      expect(yield* avisosDe).toHaveLength(1);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a machine that does not say its time never makes the person's request a routine's",
+  () => {
+    // Its clock is hours behind, which put the second request before the person spoke.
+    const results = [1, 2].map((n) => ({
+      runId: RunId.make(`run:mac:${n}`),
+      outcome: "completed",
+      requestedAt: DateTime.formatIso(DateTime.add(AGORA, { hours: -5, minutes: n })),
+      stoppedByUser: false,
+    }));
+    let chegados = 1;
+    const { layer } = comMac(() => {
+      const dados = results.slice(0, chegados);
+      return { bots: [{ ...acabadoNoMac, runId: dados.at(-1)!.runId, results: dados }] };
+    });
+    return Effect.gen(function* () {
+      yield* escolher({ level: "passive" });
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.add(AGORA, { minutes: 1 })));
+      yield* registarNoMac;
+      yield* (yield* remotos.JocaBotsRemotos).mudar((atual) =>
+        atual.map((bot) => ({ ...bot, ofAssistant: true })),
+      );
+      yield* turno(pai, -600, { ordinal: 1, pedido: daRotina });
+      yield* turno(pai, 0, { ordinal: 2, pedido: daRotina });
+      yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+      yield* varrer;
+      expect(yield* recebidas(pai)).toEqual([]);
+      expect(yield* avisados).toEqual([noMac]);
+      yield* turno(pai, 30, { ordinal: 3, pedido: daPessoa });
+      chegados = 2;
+      yield* varrer;
+      expect(yield* recebidas(pai)).toHaveLength(1);
+      expect(yield* avisosDe).toHaveLength(1);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+/** The server starts the turn a wake opened, `minutos` in. */
+const comecarAcordados = Effect.fn("test.comecarAcordados")(function* (minutos: number) {
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const sink = yield* EventSink.EventSinkV2;
+  const { runs, messages } = yield* threads.getThreadRecords(pai, ["runs", "messages"]);
+  const em = DateTime.add(AGORA, { minutes: minutos });
+  const acordados = messages.flatMap(({ id, notification }) => {
+    const run = runs.find(({ userMessageId }) => userMessageId === id);
+    return notification === undefined || run === undefined || run.status === "completed"
+      ? []
+      : [{ run, origem: notification.sourceRunId }];
+  });
+  yield* sink.write({
+    events: acordados.map(({ run }) =>
+      runEvent(`acordado:${run.id}`, "run.updated", {
+        ...run,
+        status: "completed",
+        startedAt: em,
+        completedAt: em,
+      }),
+    ),
+  });
+  return acordados.map(({ origem }) => origem);
+});
+const lancarBot = Effect.fn("test.lancarBot")(function* (nome: string, n: number) {
+  const bot = ThreadId.make(`thread:${nome}`);
+  yield* criar(bot, { bot: origem(pai) });
+  yield* turno(bot, n, { pedido: doPai(), resposta: `Do ${nome}.` });
+  return bot;
+});
+
+it.effect(
+  "results of two requests keep their own, so what follows is not taken for a routine",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+      yield* escolher({ level: "passive" });
+      yield* criar(pai);
+      yield* turno(pai, 1, { pedido: daPessoa });
+      yield* lancarBot("primeiro", 2);
+      yield* turno(pai, 3, { pedido: daPessoa });
+      yield* lancarBot("segundo", 4);
+      yield* turno(pai, 5, { pedido: daRotina });
+      yield* varrer;
+      expect((yield* comecarAcordados(60)).toSorted()).toEqual([`run:${pai}:1`, `run:${pai}:3`]);
+
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.add(AGORA, { minutes: 70 })));
+      yield* lancarBot("terceiro", 61);
+      yield* varrer;
+      expect((yield* recebidas(pai)).join("\n")).toContain("Do terceiro.");
+      expect(yield* avisosDe).toEqual([]);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a wake that does not say where it comes from counts as the person's", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    yield* escolher({ level: "passive" });
+    yield* criar(pai);
+    yield* turno(pai, 1, { pedido: daRotina });
+    const { sourceRunId: _, ...semOrigem } = acordar(pai, 1).notification;
+    yield* turno(pai, 2, { pedido: { createdBy: "agent", notification: semOrigem } });
+    yield* lancarBot("sem-origem", 3);
+    yield* varrer;
+    expect((yield* recebidas(pai)).join("\n")).toContain("Do sem-origem.");
+    expect(yield* avisosDe).toEqual([]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("what two routines asked for comes in one message, and stays theirs", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    yield* escolher({ maxProactivePerHour: 1 });
+    yield* criar(pai);
+    yield* turno(pai, 1, { pedido: daRotina });
+    yield* lancarBot("da-manha", 2);
+    yield* turno(pai, 3, { pedido: daRotina });
+    yield* lancarBot("da-tarde", 4);
+    const motor = yield* JocaBotsMotor.make;
+    yield* motor.varrer();
+    expect(yield* recebidas(pai)).toHaveLength(1);
+    expect(yield* comecarAcordados(60)).toEqual([`run:${pai}:1`]);
+
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.add(AGORA, { minutes: 70 })));
+    const seguinte = yield* lancarBot("seguinte", 61);
+    yield* motor.varrer();
+    expect(yield* recebidas(pai)).toHaveLength(1);
+    expect(resultadosRetidos(pai)).toMatchObject([{ threadId: seguinte, reason: "hourly-limit" }]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a linked machine is told what time it is here and when each thing was asked", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    const noMeuMac = {
+      createdBy: "agent" as const,
+      linkedSender: { environmentId: mac, threadId: pai, label: "Mac", title: "" },
+    };
+    yield* criar(umBot, {
+      bot: { ...origem(pai), launcher: { environmentId: mac, threadId: pai } },
+    });
+    yield* turno(umBot, 1, { pedido: noMeuMac, resposta: "Lancei." });
+    yield* turno(umBot, 2, { status: "running", pedido: acordar(umBot, 1) });
+    yield* aMeio(umBot, 2, noMeuMac);
+    yield* turno(umBot, 2, { pedido: acordar(umBot, 1), resposta: "Respondo às duas." });
+    const resposta = yield* perguntarDoMac("joca_bot_peer", { threadIds: [umBot] });
+    expect(resposta).toMatchObject({
+      now: DateTime.formatIso(DEPOIS),
+      bots: [{ state: "ended", results: [{ requests: [expect.any(String), expect.any(String)] }] }],
+    });
+    const { requestedAt, requests } = (resposta as typeof EstadosNoPar.Type).bots[0]!.results![0]!;
+    expect(requests![0]).toBe(requestedAt);
+    expect(requests![1]! > requests![0]!).toBe(true);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["its time is before the calendar", { now: "-271821-04-20T00:00:00.000Z" }],
+  ["its time is decades old", { now: "1970-01-01T00:00:00.000Z" }],
+  // Its clock is behind, so the last day there is falls outside the calendar here.
+  [
+    "a request is past the end of the calendar",
+    { now: DateTime.formatIso(AGORA), requests: ["+275760-09-13T00:00:00.000Z"] },
+  ],
+  ["it lists no request", { requests: [] }],
+] as const)("when %s, the person's results from there still reach the chat", ([, errado]) => {
+  const outro = ThreadId.make("thread:outro-no-mac");
+  const em = DateTime.formatIso(DateTime.add(AGORA, { minutes: 30 }));
+  const { now = DateTime.formatIso(DEPOIS), requests = [em] } = errado as {
+    readonly now?: string;
+    readonly requests?: ReadonlyArray<string>;
+  };
+  const { layer } = comMac(() => ({
+    now,
+    bots: [noMac, outro].map((threadId, i) => {
+      const runId = RunId.make(`run:mac:${i}`);
+      const resultado = {
+        runId,
+        outcome: "completed",
+        requestedAt: em,
+        requests: i === 0 ? requests : [em],
+        stoppedByUser: false,
+      };
+      return { ...acabadoNoMac, threadId, runId, text: `Do ${threadId}.`, results: [resultado] };
+    }),
+  }));
+  return Effect.gen(function* () {
+    yield* escolher({ level: "passive" });
+    yield* registarNoMac;
+    const servico = yield* remotos.JocaBotsRemotos;
+    yield* servico.registar({
+      environmentId: mac,
+      threadId: outro,
+      launcherThreadId: pai,
+      title: "Outro",
+      ofAssistant: true,
+    });
+    // Neither is on its first result: the launch no longer says who asked.
+    yield* servico.mudar((atual) =>
+      atual.map((bot) => ({ ...bot, ofAssistant: true, lastRunId: RunId.make("run:antes") })),
+    );
+    yield* turno(pai, 20, { ordinal: 1, pedido: daPessoa });
+    yield* turno(pai, 40, { ordinal: 2, pedido: daRotina });
+    yield* TestClock.setTime(DateTime.toEpochMillis(DEPOIS));
+    yield* varrer;
+    const textos = (yield* recebidas(pai)).join("\n");
+    expect(textos).toContain(`Do ${noMac}.`);
+    expect(textos).toContain(`Do ${outro}.`);
+    expect(yield* avisosDe).toEqual([]);
+  }).pipe(Effect.provide(layer));
+});

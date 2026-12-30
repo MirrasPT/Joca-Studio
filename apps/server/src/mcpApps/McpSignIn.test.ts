@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
   EventId,
   MessageId,
@@ -26,6 +27,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
@@ -36,6 +38,7 @@ import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAda
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSignIn from "./McpSignIn.ts";
@@ -231,9 +234,14 @@ const withHarness = <A, E>(
     readonly noReconnect?: boolean;
     /** Another thread still works on the shared provider session. */
     readonly othersWorking?: boolean;
+    /** The agent's session closed while idle, as it does minutes after its last message. */
+    readonly sessionClosed?: boolean;
   },
   body: (input: {
     readonly service: McpSignIn.McpSignIn["Service"];
+    readonly mcpSessions: McpProviderSessions.McpProviderSessions["Service"];
+    readonly threads: ThreadManagementService.ThreadManagementService["Service"];
+    readonly closeSession: Effect.Effect<void>;
     readonly calls: {
       readonly t3Completed: Array<string>;
       readonly native: Array<string>;
@@ -333,10 +341,11 @@ const withHarness = <A, E>(
       ),
     ),
   );
+  const layerSessions = McpProviderSessions.layer;
   const layerSignIn = Layer.fresh(McpSignIn.layer).pipe(
     Layer.provide(
       Layer.mergeAll(
-        McpProviderSessions.layer,
+        layerSessions,
         layerNotices,
         layerGateway,
         layerOAuth,
@@ -345,7 +354,7 @@ const withHarness = <A, E>(
       ),
     ),
   );
-  const layerAll = Layer.mergeAll(layerCore, layerGateway, layerSignIn);
+  const layerAll = Layer.mergeAll(layerCore, layerGateway, layerSessions, layerSignIn);
   return Effect.gen(function* () {
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const gateway = yield* McpGateway.McpGateway;
@@ -393,8 +402,12 @@ const withHarness = <A, E>(
         ),
       });
     }
+    const closeSession = providerSessions.close(providerSessionId).pipe(Effect.orDie);
+    if (options.sessionClosed) yield* closeSession;
     const service = yield* McpSignIn.McpSignIn;
-    return yield* body({ service, calls });
+    const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    return yield* body({ service, mcpSessions, threads, closeSession, calls });
   }).pipe(Effect.provide(layerAll));
 };
 
@@ -430,6 +443,61 @@ it.effect("keeps the agent's own sign-in when Labs is off or T3 can't sign the s
           assert.deepStrictEqual(calls.t3Completed, []);
           assert.strictEqual(calls.released(), 0);
         }),
+      );
+    }
+  }),
+);
+
+it.effect("reopens the agent's session to sign in after it closed while idle", () =>
+  withHarness({ enabled: false, sessionClosed: true }, ({ service, closeSession, calls }) =>
+    Effect.gen(function* () {
+      const started = yield* service.start(input);
+      assert.strictEqual(started.authorizationUrl, "https://agent.example/authorize");
+      // Longer than an idle session stays open: approving in the browser takes a while.
+      yield* TestClock.adjust("5 minutes");
+      yield* service.complete({ ...input, callbackUrl });
+      assert.deepStrictEqual(calls.native, ["start", "complete"]);
+
+      // The approval lives in the process that started it, so one that closed starts over.
+      yield* service.start(input);
+      yield* closeSession;
+      const expired = yield* Effect.flip(service.complete({ ...input, callbackUrl }));
+      assert.strictEqual(
+        expired.detail,
+        "The sign-in to logs expired. Close this window and sign in again.",
+      );
+    }),
+  ),
+);
+
+it.effect("a thread that is archived or deleted leaves no MCP failure and no sign-in", () =>
+  Effect.gen(function* () {
+    for (const type of ["thread.archive", "thread.delete"] as const) {
+      yield* withHarness(
+        { enabled: false, sessionClosed: true },
+        ({ service, mcpSessions, threads, calls }) =>
+          Effect.gen(function* () {
+            yield* mcpSessions.reportStartup(threadId, claude, "logs", {
+              canDisable: true,
+              signIn: { threadId, providerThreadId },
+            });
+            assert.strictEqual((yield* mcpSessions.startupFailures).length, 1);
+            yield* threads.dispatch({
+              type,
+              commandId: CommandId.make(`command:${type}`),
+              threadId,
+            });
+            yield* mcpSessions.startupFailureChanges.pipe(
+              Stream.filter((failures) => failures.length === 0),
+              Stream.runHead,
+            );
+            const gone = yield* Effect.flip(service.start(input));
+            assert.strictEqual(
+              gone.detail,
+              "This thread was archived or deleted. Start a new thread with this agent, send a message, then sign in to logs there.",
+            );
+            assert.deepStrictEqual(calls.native, []);
+          }),
       );
     }
   }),

@@ -42,7 +42,7 @@ export function JocaProatividadeRow() {
   return (
     <SettingsRow
       title={gt`When it may talk to you`}
-      description={gt`What makes the assistant write without being asked, and how often.`}
+      description={gt`What makes the assistant write without being asked, and how often. What you ask its bots for always comes back to the chat.`}
     >
       <DaMaquina environmentId={environmentId} />
     </SettingsRow>
@@ -73,7 +73,7 @@ export function OpcoesDeProatividade(props: {
   const niveis: Record<Nivel, { readonly nome: string; readonly explicacao: string }> = {
     passive: {
       nome: gt`Passive`,
-      explicacao: gt`Only answers what you ask. Never comes to you on its own.`,
+      explicacao: gt`Answers what you ask and brings back what its bots did for you. Never comes to you on its own.`,
     },
     balanced: {
       nome: gt`Balanced`,
@@ -144,7 +144,7 @@ export function OpcoesDeProatividade(props: {
         ))}
         {passivo ? (
           <p className="text-muted-foreground text-xs">
-            {gt`In passive mode it does not come to you; notices still arrive.`}
+            {gt`What you asked its bots for always comes back to the chat. In passive mode, the rest only arrives as notices.`}
           </p>
         ) : null}
       </div>

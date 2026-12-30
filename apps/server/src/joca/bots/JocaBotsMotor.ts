@@ -101,6 +101,14 @@ const TENTATIVAS = 3;
 
 type Motivo = JocaBotsHeld["bots"][number]["reason"];
 
+type Janela = readonly [de: string, ate: string];
+
+/** What to add to a time of a linked machine to have it by the clock here: no less, no more. */
+interface Relogio {
+  readonly deMs: number;
+  readonly ateMs: number;
+}
+
 interface Resultado {
   readonly launcherThreadId: ThreadId;
   readonly ofAssistant: boolean;
@@ -111,8 +119,8 @@ interface Resultado {
   readonly runId: RunId;
   readonly outcome: Desfecho;
   readonly pedidaEm: string;
-  /** When its launcher asked for what it answers, by the clock here. Empty: another machine's said it. */
-  readonly pedidasAqui: ReadonlyArray<string>;
+  /** When its launcher asked for each thing it answers, by the clock here: at some point in each. */
+  readonly pedidasAqui: ReadonlyArray<Janela>;
   readonly paradoPelaPessoa: boolean;
   /** The bot became a chat, so this is the last thing its launcher gets from it. */
   readonly promovido: boolean;
@@ -146,7 +154,7 @@ const marcasDosPedidos = ({
   pedidasAqui,
 }: Pick<Resultado, "environmentId" | "threadId" | "pedidaEm" | "pedidasAqui">) =>
   // Another machine names only the oldest request; the times here are not its own.
-  (environmentId === null ? pedidasAqui : [pedidaEm]).map(
+  (environmentId === null ? pedidasAqui.map(([em]) => em) : [pedidaEm]).map(
     (em) => `pedida:${environmentId ?? ""}:${threadId}@${em}@`,
   );
 
@@ -364,15 +372,23 @@ export const make = Effect.gen(function* () {
     }),
   );
 
+  /** An assistant's bot that only a routine asked for something: the person is not waiting for it. */
+  const daRotina = Effect.fnUntraced(function* (resultado: Resultado) {
+    if (!resultado.ofAssistant) return false;
+    for (const janela of resultado.pedidasAqui) {
+      if (!(yield* pedidoDeRotina(sql, resultado.launcherThreadId, janela))) return false;
+    }
+    return true;
+  });
+
   /**
-   * The person's proactivity setting is about being woken by an assistant, so it holds back only an
-   * assistant's bots. The hourly limit and the quiet hours are for work nobody asked for.
+   * For what a routine asked for. The proactivity setting, the quiet hours and the hourly limit are
+   * about work nobody is waiting for: what the person asked for always goes back to its chat.
    */
   const comoEntregar = Effect.fn("JocaBotsMotor.comoEntregar")(function* (
     resultado: Resultado,
     agora: DateTime.Utc,
   ) {
-    if (!resultado.ofAssistant) return "chat";
     const atual = yield* settings.getSettings.pipe(Effect.option);
     const proatividade =
       (yield* proatividadeDoFio(assistentes, resultado.launcherThreadId)) ??
@@ -383,9 +399,6 @@ export const make = Effect.gen(function* () {
       !(correuBem ? proatividade.wakeOnWorkerDone : proatividade.wakeOnWorkerBlocked)
     ) {
       return "aviso";
-    }
-    if (!(yield* pedidoDeRotina(sql, resultado.launcherThreadId, resultado.pedidaEm))) {
-      return "chat";
     }
     if (
       Option.isSome(atual) &&
@@ -488,7 +501,7 @@ export const make = Effect.gen(function* () {
       if (yield* avisarSemEntrega(resultado, porque)) lembrar(chaveDe(resultado));
     });
     const enviar: Array<Resultado> = [];
-    let contam = false;
+    const contam = new Set<Resultado>();
     const agora = yield* DateTime.now;
     const agoraMs = DateTime.toEpochMillis(agora);
     if (porEntregar.length > 0 && (yield* ilegivel(launcherThreadId))) {
@@ -524,42 +537,48 @@ export const make = Effect.gen(function* () {
           yield* semEntrega(resultado, `O chat que o lançou continua em ${mudanca.label}.`);
         } else if (mudanca?.state === "departing") reter(resultado, "chat-moving");
         else {
-          const modo = yield* comoEntregar(resultado, agora);
+          const rotina = yield* daRotina(resultado);
+          const modo = rotina ? yield* comoEntregar(resultado, agora) : "chat";
           if (modo === "aviso") {
             if (yield* avisar(`fim:${chaveDe(resultado)}`, avisosDoFim(resultado))) {
               lembrar(chaveDe(resultado));
             }
-          } else if (modo === "chat") enviar.push(resultado);
-          else reter(resultado, modo);
+          } else if (modo === "chat") {
+            enviar.push(resultado);
+            if (rotina) contam.add(resultado);
+          } else reter(resultado, modo);
         }
       }
-      if (enviar.length > 0 && enviar[0]!.ofAssistant) {
-        contam = yield* pedidoDeRotina(sql, launcherThreadId, enviar[0]!.pedidaEm);
-      }
     }
-    // The run that launched each one, so the wake goes on with that request. A bot answers each of
-    // its requests on its own, so two requests never share a message to it.
+    // The run that launched each one, so the wake goes on with that request: two requests never
+    // share a message. In a chat, what routines asked for goes together, so it counts once for the
+    // hourly limit, and any of those runs says whose it is.
     const { runs } =
       enviar.length === 0
         ? { runs: [] }
         : yield* threads.getThreadRecords(launcherThreadId, ["runs"]);
     const lancadoPor = ({ pedidasAqui }: Resultado) => {
-      const quem = new Set(pedidasAqui.map((pedida) => execucaoEm(runs, pedida)));
+      const quem = new Set(pedidasAqui.flat().map((pedida) => execucaoEm(runs, pedida)));
       return quem.size === 1 ? [...quem][0] : undefined;
     };
     const shellDoLancador = yield* threads.getThreadShell(launcherThreadId);
-    const grupos =
-      shellDoLancador !== null && eChatDoBot(shellDoLancador)
-        ? [...Map.groupBy(enviar, lancadoPor).values()]
-        : [enviar];
+    const paraUmBot = shellDoLancador !== null && eChatDoBot(shellDoLancador);
+    const grupos = [
+      ...Map.groupBy(enviar, (resultado) =>
+        !paraUmBot && contam.has(resultado) ? "rotina" : lancadoPor(resultado),
+      ).values(),
+    ];
     const partes = grupos.flatMap((grupo) =>
       Array.from({ length: Math.ceil(grupo.length / POR_MENSAGEM) }, (_, i) =>
         grupo.slice(i * POR_MENSAGEM, (i + 1) * POR_MENSAGEM),
       ),
     );
     for (const parte of partes) {
-      const origens = new Set(parte.map(lancadoPor));
-      const [sourceRunId] = origens.size === 1 ? origens : [];
+      const sourceRunId =
+        lancadoPor(parte[0]!) ??
+        (parte.every((resultado) => contam.has(resultado))
+          ? execucaoEm(runs, parte[0]!.pedidasAqui[0]![0])
+          : undefined);
       const chaves = parte.map(chaveDe);
       const tentativas = (yield* entregasDe(`|${chaves[0]!}|`, launcherThreadId)).length;
       if (tentativas >= TENTATIVAS) {
@@ -615,7 +634,7 @@ export const make = Effect.gen(function* () {
           Effect.andThen(
             Effect.sync(() => {
               for (const chave of chaves) lembrar(chave);
-              if (!contam) return;
+              if (!parte.some((resultado) => contam.has(resultado))) return;
               entregasDaRotina.set(launcherThreadId, [
                 ...(entregasDaRotina.get(launcherThreadId) ?? []),
                 agoraMs,
@@ -740,7 +759,10 @@ export const make = Effect.gen(function* () {
         runId: resultado.runId,
         outcome: resultado.outcome,
         pedidaEm: DateTime.formatIso(resultado.pedidas[0]),
-        pedidasAqui: resultado.pedidas.map(DateTime.formatIso),
+        pedidasAqui: resultado.pedidas.map((pedida) => {
+          const em = DateTime.formatIso(pedida);
+          return [em, em];
+        }),
         paradoPelaPessoa: resultado.paradoPelaPessoa,
         promovido: bot.promotedAt !== null,
         ligado: i === resultados.length - 1 ? ligado : [],
@@ -825,20 +847,42 @@ export const make = Effect.gen(function* () {
     maquina: string,
     bot: BotRemoto,
     estado: EstadoNoPar,
+    agora: DateTime.Utc,
+    relogio: Relogio | null,
   ): ReadonlyArray<Resultado> => {
     const { projectId } = estado;
     if (projectId === undefined) return [];
+    const lancado = bot.launchedAt ?? bot.changedAt;
+    const porAquele = (em: string): Janela => {
+      const ms = Date.parse(em);
+      // Any time since its launch, when that machine does not say what time it has.
+      const [de, ate] =
+        relogio === null
+          ? [Option.none(), Option.none()]
+          : [DateTime.make(ms + relogio.deMs), DateTime.make(ms + relogio.ateMs)];
+      // Nor when it gives one that cannot be: outside the calendar, or still to come.
+      return Option.isNone(de) || Option.isNone(ate) || DateTime.isGreaterThan(de.value, agora)
+        ? [lancado, DateTime.formatIso(agora)]
+        : [DateTime.formatIso(de.value), DateTime.formatIso(ate.value)];
+    };
     const title = estado.title === "" ? bot.title : estado.title;
     const lista =
       estado.results ??
       (estado.runId === undefined || estado.outcome === undefined
         ? []
         : [{ runId: estado.runId, outcome: estado.outcome }]);
-    return lista.map(({ runId, outcome, ...resto }): Resultado => {
-      const { requestedAt = bot.launchedAt ?? bot.changedAt, stoppedByUser = false } = resto as {
+    return lista.map(({ runId, outcome, ...resto }, i): Resultado => {
+      const {
+        requestedAt = lancado,
+        requests = [],
+        stoppedByUser = false,
+      } = resto as {
         readonly requestedAt?: string;
+        readonly requests?: ReadonlyArray<string>;
         readonly stoppedByUser?: boolean;
       };
+      // The launch is the one request whose time is known here.
+      const doLancamento = bot.lastRunId === undefined && i === 0;
       return {
         launcherThreadId: bot.launcherThreadId,
         ofAssistant: bot.ofAssistant,
@@ -848,7 +892,12 @@ export const make = Effect.gen(function* () {
         runId,
         outcome,
         pedidaEm: requestedAt,
-        pedidasAqui: bot.lastRunId === undefined ? [bot.launchedAt ?? bot.changedAt] : [],
+        pedidasAqui: [
+          ...(doLancamento ? [[lancado, lancado] as const] : []),
+          ...(doLancamento && relogio === null
+            ? []
+            : (requests.length === 0 ? [requestedAt] : requests).map(porAquele)),
+        ],
         paradoPelaPessoa: stoppedByUser,
         promovido: estado.promoted === true,
         ligado: runId === estado.runId ? (estado.leftRunning ?? []) : [],
@@ -1008,7 +1057,18 @@ export const make = Effect.gen(function* () {
     for (const { threadId, launcherThreadId, title, ofAssistant } of launched) {
       if (seguidos.some((bot) => mesmoBot(bot, { environmentId, threadId }))) continue;
       if ((yield* threads.getThreadShell(launcherThreadId)) === null) continue;
-      yield* remotos.registar({ environmentId, threadId, launcherThreadId, title, ofAssistant });
+      // Found long after: what it was asked for is told by when it was launched.
+      const pedido = pedidos.find(
+        (item) => item.launcherThreadId === launcherThreadId && item.title === title,
+      );
+      yield* remotos.registar({
+        environmentId,
+        threadId,
+        launcherThreadId,
+        title,
+        ofAssistant,
+        ...(pedido === undefined ? {} : { launchedAt: pedido.em }),
+      });
     }
     yield* remotos.confirmados(pedidos[0]!);
   });
@@ -1091,12 +1151,18 @@ export const make = Effect.gen(function* () {
     }
     for (let i = 0; i < dela.length; i += PEER_LOTE) {
       const lote = dela.slice(i, i + PEER_LOTE);
-      const { bots } = yield* lerNoPar(cliente, aqui, lote);
+      const antes = DateTime.toEpochMillis(yield* DateTime.now);
+      const { bots, now } = yield* lerNoPar(cliente, aqui, lote);
+      const agora = yield* DateTime.now;
+      const la = now === undefined ? Number.NaN : Date.parse(now);
+      const relogio = Number.isNaN(la)
+        ? null
+        : { deMs: antes - la, ateMs: DateTime.toEpochMillis(agora) - la };
       const lidos = lote.flatMap((bot) => {
         const estado = bots.find((item) => item.threadId === bot.threadId);
         return estado === undefined
           ? []
-          : [{ bot, estado, resultados: resultadosDoRemoto(label, bot, estado) }];
+          : [{ bot, estado, resultados: resultadosDoRemoto(label, bot, estado, agora, relogio) }];
       });
       yield* entregarTodos(lidos.flatMap(({ resultados }) => resultados));
       for (const { bot, estado, resultados } of lidos) {

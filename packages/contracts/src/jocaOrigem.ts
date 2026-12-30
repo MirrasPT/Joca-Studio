@@ -8,6 +8,7 @@ import { AssistantId, EnvironmentId, ProjectId, TrimmedNonEmptyString } from "./
 import { JocaCloseAction, JocaQuietException, JocaQuietHours } from "./jocaAvisos.ts";
 import { JocaMonthlyBudget } from "./jocaGasto.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
+import { JOCA_TRANSLATOR_INSTRUCTIONS_MAX, JocaTranslatorTerms } from "./jocaTradutorTermos.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 /** Who owns the value: the person, this device, the machine, a project, a chat or an assistant. */
@@ -66,6 +67,15 @@ export const JOCA_SETTING_ORIGINS = {
     Schema.Literals(["new", "all", "none"]),
     "new",
   ),
+  jocaTranslatorDetail: origin("tradutor", "person", Schema.Literals(["short", "long"]), "short"),
+  /** How the person wants requests put, in their own words. */
+  jocaTranslatorInstructions: origin(
+    "tradutor",
+    "person",
+    Schema.String.check(Schema.isMaxLength(JOCA_TRANSLATOR_INSTRUCTIONS_MAX)),
+    "",
+  ),
+  jocaTranslatorTerms: origin("tradutor", "person", JocaTranslatorTerms, []),
   jocaVoiceScreenshots: origin(
     "ecra",
     "device",

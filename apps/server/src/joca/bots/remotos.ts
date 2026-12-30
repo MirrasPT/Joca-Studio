@@ -217,7 +217,7 @@ const make = Effect.gen(function* () {
     function* (bot) {
       const changedAt = DateTime.formatIso(yield* DateTime.now);
       yield* mudar((atual) => [
-        { ...bot, changedAt, launchedAt: changedAt, working: true },
+        { ...bot, changedAt, launchedAt: bot.launchedAt ?? changedAt, working: true },
         ...atual.filter((outro) => !mesmoBot(outro, bot)),
       ]);
       yield* respondido(bot);

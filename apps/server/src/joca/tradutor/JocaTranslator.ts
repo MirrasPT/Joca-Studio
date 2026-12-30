@@ -18,6 +18,7 @@ import {
   type ThreadId,
   jocaPersonSettings,
   jocaPersonValue,
+  jocaTermKey as termKey,
   SPEECH_WORDS_SENT_MAX,
   type SpeechCustomWords,
 } from "@t3tools/contracts";
@@ -51,7 +52,7 @@ import { daPessoa } from "../assistentes/deQuemFala.ts";
 import * as Assistants from "../assistentes/JocaAssistentes.ts";
 import { paradaPeloTeto, TarefaDeTexto } from "../gasto/tarefa.ts";
 import * as Gate from "./gate.ts";
-import { interpret, protect, termKey, translationPrompt } from "./translation.ts";
+import { interpret, protect, termsIn, translationPrompt } from "./translation.ts";
 
 interface JocaRequest {
   readonly jobId: string;
@@ -339,6 +340,7 @@ const make = Effect.gen(function* () {
             Effect.orElseSucceed(() => undefined),
           )
         : undefined;
+      const own = termsIn(original, person.jocaTranslatorTerms);
       const prompt = translationPrompt({
         text: safe.input,
         literals: safe.values,
@@ -348,6 +350,9 @@ const make = Effect.gen(function* () {
         corrections: learnt.flatMap(({ said_key, said, correction }) =>
           normalized.includes(said_key) ? [[said, correction] as const] : [],
         ),
+        terms: own,
+        instructions: person.jocaTranslatorInstructions.trim(),
+        detail: person.jocaTranslatorDetail,
         context: {
           recent,
           visible: visible.instructionsSuffix || undefined,
@@ -386,6 +391,7 @@ const make = Effect.gen(function* () {
         raw: generated.transcription,
         cleanup: cleanup ? (text) => applySpeechAliases(text, dictionary) : null,
         explanations: person.jocaTranslatorExplanations,
+        terms: own,
         known: new Set([...terms, ...dictionary].map(({ term }) => termKey(term))),
       });
       // Without a dictation there is nothing else to deliver, so the person has to be told.

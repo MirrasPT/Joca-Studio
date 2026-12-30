@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
+  DEFAULT_SERVER_SETTINGS,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -484,5 +485,18 @@ describe("worktreeUsedByOtherThread", () => {
     expect(used([childOf(settling)])).toBe(false);
     const archivedParent = sibling("archived-parent", { archivedAt: at(-1) });
     expect(used([childOf(archivedParent.id)], [archivedParent])).toBe(false);
+  });
+});
+
+// JOCA: only the owner takes a chat out of the open ones, by archiving or deleting it.
+describe("autoSettlementConfigured", () => {
+  it("never settles chats on its own, whatever the stored settings say", () => {
+    expect(
+      ThreadSettlementService.autoSettlementConfigured({
+        ...DEFAULT_SERVER_SETTINGS,
+        sidebarAutoSettleOnMerge: true,
+        sidebarAutoSettleAfterDays: 3,
+      }),
+    ).toBe(false);
   });
 });

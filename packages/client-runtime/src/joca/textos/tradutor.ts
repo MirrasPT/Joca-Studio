@@ -16,8 +16,26 @@ export const texts: JocaTexts = {
     "Choose a point to correct it.": "Toca numa linha para a corrigir.",
     "Suggestion only": "Sugestão",
     "Send correction": "Enviar correção",
-    "Couldn’t send the correction. Try again.":
-      "Não foi possível enviar a correção. Tenta outra vez.",
+    "Couldn’t save it. Try again.": "Não foi possível guardar. Tenta outra vez.",
+    "Save to my terms": "Guardar nos meus termos",
+    Short: "Curtas",
+    "Longer, with an example": "Mais completas, com um exemplo",
+    "Length of explanations": "Tamanho das explicações",
+    "Your instructions": "As tuas instruções",
+    "How you want requests written and explained.":
+      "Como queres que os pedidos sejam escritos e explicados.",
+    "For example: explain it as you would to a designer, and avoid server jargon.":
+      "Por exemplo: explica como a um designer e evita termos de servidores.",
+    "Your terms": "Os teus termos",
+    "What you call things and their technical name. Your chats and assistants can add and improve them too.":
+      "O nome que dás às coisas e o termo técnico. Os teus chats e assistentes também os podem acrescentar e melhorar.",
+    "How I say it": "Como eu digo",
+    "Technical term": "Termo técnico",
+    "Explanation (optional)": "Explicação (opcional)",
+    "Add term": "Adicionar termo",
+    "Save term": "Guardar termo",
+    Edit: "Editar",
+    Save: "Guardar",
     Undo: "Desfazer",
     Close: "Fechar",
     Automatic: "Automático",
@@ -55,6 +73,8 @@ export const texts: JocaTexts = {
   },
   padroes: {
     "Fast model ({0})": "Modelo rápido ({0})",
+    "Edit the term {0}": "Editar o termo {0}",
+    "Delete the term {0}": "Apagar o termo {0}",
     "Delete the correction for {0}": "Apagar a correção de {0}",
     "I understood {0} things": "Percebi {0} coisas",
     "Assistant {0}": "Assistente {0}",

@@ -138,11 +138,11 @@ export const texts: JocaTexts = {
     "The one it reads its answers with.": "A voz com que lê as respostas.",
     "The one its chat works with.": "O modelo com que o chat dele trabalha.",
     "When it may talk to you": "Quando pode falar contigo",
-    "What makes the assistant write without being asked, and how often.":
-      "O que leva o assistente a escrever sem lhe pedires, e com que frequência.",
+    "What makes the assistant write without being asked, and how often. What you ask its bots for always comes back to the chat.":
+      "O que leva o assistente a escrever sem lhe pedires, e com que frequência. O que pedires aos bots dele volta sempre ao chat.",
     "Same as the others": "Igual aos outros",
-    "In passive mode it does not come to you; notices still arrive.":
-      "No modo passivo, não vem ter contigo; os avisos continuam a chegar.",
+    "What you asked its bots for always comes back to the chat. In passive mode, the rest only arrives as notices.":
+      "O que pediste aos bots dele volta sempre ao chat. No modo passivo, o resto só chega como aviso.",
     "Delete this assistant": "Apagar este assistente",
     "Its bots and routines stop. Its folder is kept, and you see where.":
       "Os bots e as rotinas dele param. A pasta fica guardada, e vês onde.",

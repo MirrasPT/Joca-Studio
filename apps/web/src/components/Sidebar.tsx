@@ -26,17 +26,14 @@ import { ListaDeAssistentes } from "../joca/assistentes/ListaDeAssistentes";
 import { JocaRestoreHoldBanner } from "../joca/permissoes/Suspender";
 import { JocaUnreadableChats } from "../joca/inicio/UnreadableChats";
 import { SeparadoresDaBarra } from "../joca/assistentes/SeparadoresDaBarra";
-import { estadoDoChat } from "../joca/navegacao/navegacao.logic";
 import { useChatsDasRotinas } from "../joca/rotinas/chats";
 import {
   algumChatAEspera,
   arrumarChats,
   foraDosAssistentes,
-  mostraGrupoDasRotinas,
   projetosComChats,
   useDosAssistentes,
 } from "../joca/sidebar/foraDosChats";
-import { CabecalhoDasRotinas, LINHA_DAS_ROTINAS } from "../joca/sidebar/GrupoDasRotinas";
 // JOCA: BARRA-CHATS
 import {
   dropJocaThread,
@@ -55,15 +52,13 @@ import { jocaChaveDoChat } from "@t3tools/client-runtime/state/joca-pastas";
 import { JocaSidebarHost } from "../joca/sidebar/SidebarHost";
 import { useSeparadorDaRota } from "../joca/sidebar/useSeparadorDaRota";
 // JOCA: ordenacao-sidebar
-import { JocaSidebarSortMenu, MenuDasRotinas } from "../joca/sidebar/SortMenu";
+import { JocaSidebarSortMenu } from "../joca/sidebar/SortMenu";
 // JOCA: A7.3
 import {
   armJocaQuickDelete,
   openJocaCreateProject,
   openJocaEditProject,
-  useGrupoDasRotinas,
   useSeparadorDaBarra,
-  type GrupoDasRotinas,
 } from "../joca/sidebar/barStore";
 // JOCA: A7.1
 import { JOCA_HEADER_LABELS, useLooseChat } from "../joca/sidebar/useLooseChat";
@@ -94,6 +89,8 @@ import {
 import { SortableContext } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
+  ADIAR_A_VISTA,
+  CONCLUIR_A_VISTA,
   canSnooze,
   effectiveSnoozed,
   threadWokeAt,
@@ -608,9 +605,8 @@ function useSidebarThreads(input: {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly threads: readonly EnvironmentThreadShell[];
-  // The routines' chats, listed in their own group; `grupoDasRotinas` says how it shows.
+  // The routines' chats, which have no rows: the footer's icon lists them and a search finds them.
   readonly rotinas: readonly EnvironmentThreadShell[];
-  readonly grupoDasRotinas: GrupoDasRotinas;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
@@ -765,17 +761,11 @@ function useSidebarThreads(input: {
             canShowLess: showAll && hidden.length > 0,
           };
         });
-  // Settled and snoozed ones too: a routine's chats are together whatever their state.
+  // Settled and snoozed ones too: a search finds a routine's chat whatever its state.
   const rotinas =
     input.rotinas.length === 0
       ? EMPTY_THREADS
       : filterVisibleThreadListThreads(input.rotinas, { scopedProjectKeys, delegatedUnderParent });
-  const rotinasAbertas =
-    input.grupoDasRotinas === "aberto"
-      ? rotinas
-      : input.grupoDasRotinas === "fechado"
-        ? routeThreadOnly(rotinas, routeRowThreadKey)
-        : EMPTY_THREADS;
   const orderedThreads = [
     ...pinnedThreads,
     ...(projectFolders === null
@@ -784,7 +774,6 @@ function useSidebarThreads(input: {
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
-    ...rotinasAbertas,
   ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
@@ -801,8 +790,6 @@ function useSidebarThreads(input: {
     ...partition,
     workingShelfEnabled,
     threads,
-    rotinas,
-    rotinasAbertas,
     searchableThreads:
       optimisticDrop === null
         ? rotinas.length === 0
@@ -1400,7 +1387,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const threadsAndRoutines =
     chatsDasRotinas.length === 0 ? threads : [...threads, ...chatsDasRotinas];
-  const grupoDasRotinas = useGrupoDasRotinas();
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1437,7 +1423,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : null
       : dosAssistentes.permanentes.includes(routeRowThreadKey)
         ? "assistentes"
-        : threadsAndRoutines.some((thread) => threadShellKey(thread) === routeRowThreadKey)
+        : threads.some((thread) => threadShellKey(thread) === routeRowThreadKey)
           ? "chats"
           : null,
   );
@@ -1456,7 +1442,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // An unsent draft's key names no thread, so it never scans the list.
     findThread: (key) =>
       key === routeRowThreadKey
-        ? threadsAndRoutines.find((candidate) => threadShellKey(candidate) === key)
+        ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
@@ -1684,8 +1670,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfExpanded,
     toggleWorkingShelf,
     projectFolders,
-    rotinas,
-    rotinasAbertas,
     // JOCA: BARRA-CHATS
     jocaArrasto,
     toggleProjectFolder,
@@ -1708,7 +1692,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     optimisticDrop,
     threads: listedThreads,
     rotinas: chatsDasRotinas,
-    grupoDasRotinas,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
@@ -2707,14 +2690,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
-  const rotinasAEspera = rotinas.filter((thread) => estadoDoChat(thread) === "espera").length;
-  const mostraRotinas = mostraGrupoDasRotinas(grupoDasRotinas, rotinas.length, rotinasAEspera);
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
-    !mostraRotinas &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
@@ -2949,7 +2929,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeSection: source,
       activePinned: thread.pinnedAt != null,
       activeSettled: thread.settledOverride === "settled",
-      supportsSettlement: serverConfigs.has(thread.environmentId),
+      supportsSettlement: CONCLUIR_A_VISTA && serverConfigs.has(thread.environmentId),
       target,
       pinnedOrder: pinnedKeys,
       pinnedKeysById,
@@ -3285,11 +3265,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const settlingThreads = selectedThreads.filter(
         (thread) => thread.settledOverride !== "settled",
       );
-      const canSnoozeSelection = selectedThreads.every(
-        (thread) =>
-          serverConfigs.has(thread.environmentId) &&
-          canSnooze(thread, { now: selectionNow.toISOString() }),
+      const archivableThreads = selectedThreads.filter((thread) =>
+        threadRuntimeCanArchive(thread.runtime),
       );
+      const canSnoozeSelection =
+        ADIAR_A_VISTA &&
+        selectedThreads.every(
+          (thread) =>
+            serverConfigs.has(thread.environmentId) &&
+            canSnooze(thread, { now: selectionNow.toISOString() }),
+        );
       const titleRegenerationThreads = selectedThreads.filter((thread) =>
         serverConfigs.has(thread.environmentId),
       );
@@ -3358,11 +3343,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     },
                   ]
                 : []),
-              {
-                id: "settle",
-                label: gt`Settle (${{ count: settlingThreads.length }})`,
-                disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
-              },
+              ...(CONCLUIR_A_VISTA
+                ? [
+                    {
+                      id: "settle",
+                      label: gt`Settle (${{ count: settlingThreads.length }})`,
+                      disabled:
+                        settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
+                    },
+                  ]
+                : []),
               ...(markUnreadThreads.length > 0
                 ? [
                     {
@@ -3395,6 +3385,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 : []),
             ],
             [
+              // JOCA: takes the place of Settle for a selection.
+              ...(CONCLUIR_A_VISTA
+                ? []
+                : [
+                    {
+                      id: "archive",
+                      label: gt`Archive (${{ count: archivableThreads.length }})`,
+                      disabled:
+                        archivableThreads.length === 0 || !canOperateThreads(archivableThreads),
+                    },
+                  ]),
               {
                 id: "delete",
                 label: gt`Delete (${{ count }})`,
@@ -3420,7 +3421,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   );
                   return current && current.settledOverride !== "settled" ? [current] : [];
                 })
-              : selectedThreads;
+              : clicked.value === "archive"
+                ? archivableThreads
+                : selectedThreads;
       if (clicked.value === "settle" && actionTargets.length === 0) return;
       if (
         clicked.value !== "mark-unread" &&
@@ -3481,6 +3484,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           messages,
         );
         if (toast) toastManager.add(toast);
+        return;
+      }
+      if (clicked.value === "archive") {
+        clearSelection();
+        for (const thread of actionTargets) {
+          const result = await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: gt`Failed to archive thread`,
+                description:
+                  thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+                  gt`An error occurred.`,
+              }),
+            );
+            return;
+          }
+        }
         return;
       }
       if (clicked.value === "settle") {
@@ -4045,9 +4067,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           >
             <SeparadoresDaBarra
               aberto={separador}
-              chatsAEspera={
-                !showChats && algumChatAEspera(threadsAndRoutines, delegatedUnderParent)
-              }
+              chatsAEspera={!showChats && algumChatAEspera(threads, delegatedUnderParent)}
             />
             {showChats ? (
               <SidebarThreadHeader
@@ -4079,13 +4099,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 // JOCA: A7.4
                 onNewProject={projectFolders !== null ? openJocaCreateProject : undefined}
                 // JOCA: ordenacao-sidebar
-                jocaSortMenu={
-                  projectFolders !== null ? (
-                    <JocaSidebarSortMenu />
-                  ) : chatsDasRotinas.length > 0 ? (
-                    <MenuDasRotinas />
-                  ) : undefined
-                }
+                jocaSortMenu={projectFolders !== null ? <JocaSidebarSortMenu /> : undefined}
                 // JOCA: A7.1
                 onNewThread={projectFolders !== null ? looseChat.start : handleNewThreadClick}
                 // JOCA: A7.1
@@ -4330,8 +4344,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             // JOCA: A7.2
                             inFolder: parentRow !== undefined || projectFolders !== null,
                             shelved: !isCard,
-                            // JOCA: the Routines group stays compact however rows are arranged.
-                            arranged: rowLayoutArranged && parentRow !== LINHA_DAS_ROTINAS,
+                            arranged: rowLayoutArranged,
                             twoLineFolderRows: folderRowsMultiline,
                             delegated: thread.delegatedFrom != null,
                           });
@@ -4379,7 +4392,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 ? "unsettle"
                                 : "settle"
                           }
-                          settlementSupported={serverConfigs.has(thread.environmentId)}
+                          settlementSupported={
+                            CONCLUIR_A_VISTA && serverConfigs.has(thread.environmentId)
+                          }
                           snoozeSupported={serverConfigs.has(thread.environmentId)}
                           pinningSupported={serverConfigs.has(thread.environmentId)}
                           multiplePullRequestsSupported={serverConfigs.has(thread.environmentId)}
@@ -4761,19 +4776,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           break;
-                      }
-                    }
-                    if (mostraRotinas) {
-                      items.push(
-                        <CabecalhoDasRotinas
-                          key="rotinas-header"
-                          aberto={grupoDasRotinas === "aberto"}
-                          total={rotinas.length}
-                          aEspera={rotinasAEspera}
-                        />,
-                      );
-                      for (const thread of rotinasAbertas) {
-                        items.push(renderThreadRow(thread, "active", LINHA_DAS_ROTINAS));
                       }
                     }
                     return items;

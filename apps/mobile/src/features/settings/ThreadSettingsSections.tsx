@@ -1,3 +1,4 @@
+import { CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 import { T, useGT, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
@@ -258,54 +259,58 @@ export function AutoSettleSettingsRows(props: {
           />
         </SettingsSection>
       ) : null}
-      <SettingsSection title={gt`Auto-settle`}>
-        <SettingsSwitchRow
-          icon="arrow.triangle.branch"
-          label={gt`Auto-settle merged threads`}
-          value={referenceSettings.sidebarAutoSettleOnMerge}
-          disabled={disabledFor("sidebarAutoSettleOnMerge")}
-          onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
-        />
-        <SettingsSwitchRow
-          icon="clock"
-          label={gt`Auto-settle inactive threads`}
-          value={afterDays !== null}
-          disabled={disabledFor("sidebarAutoSettleAfterDays")}
-          onValueChange={(value) =>
-            writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
-          }
-        />
-        {afterDays !== null ? (
-          <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
-            <View className="w-[22px] android:w-6" />
-            <Text className="flex-1 text-foreground text-lg android:text-base">
-              <T>Inactive days</T>
-            </Text>
-            <AutoSettleDaysField
-              value={afterDays}
+      {CONCLUIR_A_VISTA ? (
+        <>
+          <SettingsSection title={gt`Auto-settle`}>
+            <SettingsSwitchRow
+              icon="arrow.triangle.branch"
+              label={gt`Auto-settle merged threads`}
+              value={referenceSettings.sidebarAutoSettleOnMerge}
+              disabled={disabledFor("sidebarAutoSettleOnMerge")}
+              onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
+            />
+            <SettingsSwitchRow
+              icon="clock"
+              label={gt`Auto-settle inactive threads`}
+              value={afterDays !== null}
               disabled={disabledFor("sidebarAutoSettleAfterDays")}
-              onValueChange={(value) => writeToAll({ sidebarAutoSettleAfterDays: value })}
+              onValueChange={(value) =>
+                writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
+              }
             />
-          </View>
-        ) : null}
-      </SettingsSection>
-      {!props.pending && mismatches.length > 0 ? (
-        <SettingsSection title={gt`Across environments`}>
-          <View className="gap-3 p-4">
-            <Text className="text-base text-foreground">
-              <T>Auto-settle defaults differ</T>
-            </Text>
-            <Text className="text-sm text-foreground-muted">
-              {mismatches.map((mismatch) => mismatch.label).join(", ")}
-            </Text>
-            <Button
-              label={gt`Apply auto-settle defaults`}
-              tone="secondary"
-              disabled={disabledFor("sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays")}
-              onPress={() => writeToAll(autoSettlePatch)}
-            />
-          </View>
-        </SettingsSection>
+            {afterDays !== null ? (
+              <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
+                <View className="w-[22px] android:w-6" />
+                <Text className="flex-1 text-foreground text-lg android:text-base">
+                  <T>Inactive days</T>
+                </Text>
+                <AutoSettleDaysField
+                  value={afterDays}
+                  disabled={disabledFor("sidebarAutoSettleAfterDays")}
+                  onValueChange={(value) => writeToAll({ sidebarAutoSettleAfterDays: value })}
+                />
+              </View>
+            ) : null}
+          </SettingsSection>
+          {!props.pending && mismatches.length > 0 ? (
+            <SettingsSection title={gt`Across environments`}>
+              <View className="gap-3 p-4">
+                <Text className="text-base text-foreground">
+                  <T>Auto-settle defaults differ</T>
+                </Text>
+                <Text className="text-sm text-foreground-muted">
+                  {mismatches.map((mismatch) => mismatch.label).join(", ")}
+                </Text>
+                <Button
+                  label={gt`Apply auto-settle defaults`}
+                  tone="secondary"
+                  disabled={disabledFor("sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays")}
+                  onPress={() => writeToAll(autoSettlePatch)}
+                />
+              </View>
+            </SettingsSection>
+          ) : null}
+        </>
       ) : null}
     </View>
   );

@@ -1,6 +1,6 @@
 // JOCA: LICENCAS
 // Definições → Acerca de → Legal: a atribuição do T3 Code (licença MIT) e a porta para o texto completo,
-// que fica no topo da página de licenças de código aberto.
+// que está na lista de avisos da página de licenças de código aberto.
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale } from "gt-react";
 

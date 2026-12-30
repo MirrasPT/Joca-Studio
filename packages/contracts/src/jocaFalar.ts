@@ -6,11 +6,14 @@ import * as Schema from "effect/Schema";
 
 import { JOCA_SETTING_ORIGINS } from "./jocaOrigem.ts";
 import type { JocaPersonKey } from "./jocaPreferencias.ts";
+import { ServerSettingsPatch, type ServerSettings } from "./settings.ts";
 
 const JOCA_TALK_SETTINGS = {
   appearanceContrast: "Contrast of the interface colors",
   browserSearchEngine: "Search engine of the built-in browser",
   chatWidth: "Width of the chat column",
+  confirmThreadArchive: "Ask before archiving a chat",
+  confirmThreadUnpin: "Ask before unpinning a chat",
   composerRichTextEnabled: "Show formatting while writing a message",
   diffColorScheme: "Colors for added and removed lines",
   diffFilesCollapsed: "Start with the files of a diff folded",
@@ -45,15 +48,71 @@ const JOCA_TALK_SETTINGS = {
   usageLimitsShowUsed: "Usage limits as used instead of left",
   wordWrap: "Wrap long lines of code",
   jocaMobileTranscriber: "Machine that transcribes audio from the phone",
+  jocaFastModel:
+    'Fast model for small background tasks, as { "instanceId": "claudeAgent", "model": "..." }; null picks one',
   jocaCleanupEnabled: "Clean dictated text",
   jocaCleanupModel: "Model that cleans dictated text",
   jocaTranslatorMode: "When requests are translated",
   jocaTranslatorModel: "Model that translates requests",
   jocaTranslatorExplanations: "Which terms the translator explains",
+  jocaTranslatorDetail: "How long the translator's explanations are",
+  jocaTranslatorInstructions:
+    "How the translator should put requests and explain them, in free text",
+  jocaTranslatorTerms:
+    'The user\'s own vocabulary for the translator, as [{ "said": "the little dot", "term": "badge", "meaning": "optional, in plain words" }]',
   jocaQuietHours: 'Hours with no sound or pop-up, as { "start": "23:00", "end": "08:00" }',
   jocaMutedProjects: "Projects that do not notify",
   jocaMutedAssistants: "Assistants that do not notify",
 } as const satisfies Partial<Record<JocaPersonKey, string>>;
+
+/**
+ * The same, for what belongs to one machine. What stays out, and changes only in Settings: access,
+ * accounts and keys, what an agent may use, what deletes data or sends it out, and spending limits.
+ */
+const JOCA_TALK_MACHINE_SETTINGS = {
+  autoResumeLimitedThreads: "Resume chats stopped by a usage limit once it resets",
+  autoUpdateProviders: "Update the agents' programs by themselves",
+  backgroundCompactionEnabled: "Summarize long chats in the background",
+  branchNameInstructions: "Instructions for naming branches",
+  branchNamePrefix: "Prefix of new branches",
+  branchNamingMode: "How new branches are named",
+  continueThreadsAfterServerUpdate: "Go on with running chats after the app updates",
+  defaultAutoPull: "Keep projects up to date with their repository",
+  defaultModelSelection:
+    'Model of new chats, as { "instanceId": "claudeAgent", "model": "..." } from orchestrator_capabilities; null uses the last one',
+  fallbackModelSelection: "Model that takes over when the chosen one reaches its limit",
+  fastWorktreeCheckout: "Faster creation of separate work folders",
+  idleCompaction: "When chats left idle are summarized",
+  jocaDefaultProjectsDir: "Folder where new projects are created; null is where the others are",
+  jocaMemoryReviewEvery: "Review memory every how many messages; 0 is never",
+  jocaProactivity: "When assistants act by themselves, and how often",
+  jocaPronuncias: "How the voice says names and words",
+  keepAwakeWhileAgentsWork: "Keep the computer awake while agents work",
+  promptSuggestionsEnabled: "Suggest the next message",
+  pullRequestMergeMethod: "How pull requests are merged",
+  removeAgentCreditsOnMerge: "Take the agents' signature out when merging",
+  responseStreamingMode: "How an answer appears while it is written",
+  reviewGuideInstructions: "Instructions for review guides",
+  reviewGuideModelSelection: "Model that writes review guides",
+  reviewGuidesEnabled: "Write guides for reviewing pull requests",
+  sourceControlWriterModelSelection: "Model that writes commits and pull requests",
+  textGenerationModelSelection: "Model that writes titles and other short texts",
+  threadGroupsEnabled: "Group chats in the sidebar",
+  threadTitleInstructions: "Instructions for chat titles",
+  workflowsEnabled: "Offer workflows",
+  worktreeSubmodules: "Submodules in separate work folders",
+} as const satisfies Partial<Record<keyof ServerSettingsPatch & keyof ServerSettings, string>>;
+export type JocaTalkMachineKey = keyof typeof JOCA_TALK_MACHINE_SETTINGS;
+
+export const JOCA_TALK_MACHINE_ENTRIES = Object.entries(
+  JOCA_TALK_MACHINE_SETTINGS,
+) as ReadonlyArray<readonly [key: JocaTalkMachineKey, about: string]>;
+export const isJocaTalkMachineKey = (key: string): key is JocaTalkMachineKey =>
+  Object.hasOwn(JOCA_TALK_MACHINE_SETTINGS, key);
+
+const decodeMachinePatch = Schema.decodeUnknownResult(ServerSettingsPatch);
+export const decodeJocaTalkMachineValue = (key: JocaTalkMachineKey, value: unknown) =>
+  decodeMachinePatch({ [key]: value });
 
 /**
  * The pieces already in the app. The catalog test asks for a key here once its area registers it;
@@ -73,9 +132,12 @@ export const JOCA_BUILT_ORIGIN_KEYS: ReadonlyArray<keyof typeof JOCA_SETTING_ORI
   "jocaScreenMarkShortcut",
   "jocaScreenPreparation",
   "jocaScreenRecordShortcut",
+  "jocaTranslatorDetail",
   "jocaTranslatorExplanations",
+  "jocaTranslatorInstructions",
   "jocaTranslatorMode",
   "jocaTranslatorModel",
+  "jocaTranslatorTerms",
 ];
 
 const isBuilt = (key: string) =>
@@ -104,6 +166,8 @@ const JocaTalkSetting = Schema.Struct({
   about: Schema.String,
   value: Schema.Unknown,
   default: Schema.Unknown,
+  /** The setting is of this machine; without it, the choice follows the person to all of them. */
+  thisMachineOnly: Schema.optionalKey(Schema.Boolean),
   /** Why the value cannot be known now. */
   problem: Schema.optionalKey(Schema.String),
 });
@@ -114,10 +178,14 @@ export const JocaSettingsReadInput = Schema.Struct({
 export const JocaSettingsReadResult = Schema.Struct({ settings: Schema.Array(JocaTalkSetting) });
 
 export const JocaSettingsUpdateInput = Schema.Struct({
-  changes: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(20),
-  ),
+  changes: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      value: Schema.optionalKey(Schema.Unknown),
+      add: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+      remove: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
 });
 export const JocaSettingsUpdateResult = Schema.Struct({
   changed: Schema.Array(

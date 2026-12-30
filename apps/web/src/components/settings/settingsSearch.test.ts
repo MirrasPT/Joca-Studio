@@ -156,6 +156,32 @@ describe("searchSettings", () => {
     ).toEqual(["network-access", "connections-environment"]);
   });
 
+  // JOCA: the Snooze times are out of Settings, so a search must not lead to them.
+  it("does not find the Snooze options", () => {
+    const available = filterAvailableSettingsSearchItems({
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: true,
+      hasThreadAutoSettlement: true,
+    }).map((item) => item.id);
+    expect(available).not.toContain("snooze-options");
+    expect(available).toContain("snooze-limited-threads");
+  });
+
+  // JOCA: chats no longer settle, so a search must not lead to those settings or that shortcut.
+  it("does not find anything about settling chats", () => {
+    const available = filterAvailableSettingsSearchItems({
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: true,
+      hasThreadAutoSettlement: true,
+    }).map((item) => item.id);
+    expect(available.filter((id) => id.includes("settle"))).toEqual([]);
+    expect(available).not.toContain("keep-threads-with-pull-requests");
+  });
+
   it("hides settings whose controls are unavailable", () => {
     const available = filterAvailableSettingsSearchItems({
       hasEnvironment: false,

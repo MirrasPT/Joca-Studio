@@ -527,7 +527,7 @@ function PaginaDoAssistente(props: {
         />
         <SettingsRow
           title={gt`When it may talk to you`}
-          description={gt`What makes the assistant write without being asked, and how often.`}
+          description={gt`What makes the assistant write without being asked, and how often. What you ask its bots for always comes back to the chat.`}
           control={
             escolhido.proactivity === null ? null : (
               <Button

@@ -164,15 +164,11 @@ interface ProjetoComPasta {
 
 type ChatCandidato = Pick<
   EnvironmentThreadShell,
-  | "environmentId"
-  | "id"
-  | "projectId"
-  | "createdAt"
-  | "archivedAt"
-  | "deletedAt"
-  | "settledOverride"
-  | "lineage"
->;
+  "environmentId" | "id" | "projectId" | "createdAt" | "archivedAt" | "deletedAt" | "lineage"
+> & {
+  /** The stored state, as the server picks the same chat; the row itself never says settled. */
+  readonly source: Pick<EnvironmentThreadShell["source"], "settledOverride">;
+};
 
 /** O projeto do ambiente cuja pasta é a do JOCA; sem ambiente ou sem pasta não há JOCA. */
 export function projetoDoJoca<T extends ProjetoComPasta>(
@@ -208,7 +204,7 @@ export function escolherChatDoJoca<T extends ChatCandidato>(
       thread.projectId !== projeto.id ||
       thread.deletedAt !== null ||
       thread.archivedAt !== null ||
-      thread.settledOverride === "settled" ||
+      thread.source.settledOverride === "settled" ||
       !isListedThreadLineage(thread.lineage)
     ) {
       continue;

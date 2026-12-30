@@ -17,8 +17,11 @@ import type {
 } from "@t3tools/contracts";
 import { formatScreenTimestamp, splitWordsIntoSentences } from "@t3tools/shared/jocaEcraClock";
 import {
+  afterDrag,
   lookupCursorAndElement,
+  sharpFrameMs,
   snapTimestampToMouse,
+  type ScreenVisualChange,
   type SelectedScreenMoment,
 } from "./sinais.ts";
 import type { ScreenTexts } from "./textos.ts";
@@ -46,6 +49,7 @@ export interface BuildUnifiedScreenMessageInput {
   readonly signal?: AbortSignal | undefined;
   readonly words: ReadonlyArray<JocaScreenTranscriptWord>;
   readonly selectedMoments: ReadonlyArray<SelectedScreenMoment>;
+  readonly screenChanges: ReadonlyArray<ScreenVisualChange>;
   readonly framesDir: string;
   readonly onFrameSaved?: (
     momentId: string,
@@ -84,20 +88,39 @@ export async function buildUnifiedScreenMessage(
           ]
         : [];
 
-  const sortedMoments = [...input.selectedMoments].sort((a, b) => a.timestampMs - b.timestampMs);
+  const inVideo = (ms: number) => Math.max(0, Math.min(input.durationMs || ms, Math.round(ms)));
+  const timed = input.selectedMoments
+    .map((item) => {
+      let tsMs = inVideo(item.timestampMs);
+      if (input.via === "gemini" || input.via === "antigravity") {
+        tsMs = snapTimestampToMouse(input.timeline, tsMs);
+      }
+      // What the person marked stays at the instant they chose.
+      if (!item.motivos.includes("marca")) tsMs = inVideo(afterDrag(input.timeline, tsMs));
+      return { item, tsMs };
+    })
+    .sort((a, b) => a.tsMs - b.tsMs);
+  // Moments of one selection end up at the same instant: one picture says them all.
+  const moments: typeof timed = [];
+  for (const next of timed) {
+    const previous = moments.at(-1);
+    if (previous?.tsMs !== next.tsMs) {
+      moments.push(next);
+      continue;
+    }
+    const said = [...new Set([previous.item.descricao, next.item.descricao])];
+    previous.item = {
+      ...previous.item,
+      motivos: [...new Set([...previous.item.motivos, ...next.item.motivos])],
+      descricao: said.join(" "),
+    };
+  }
   const momentosOut: Array<JocaScreenMoment> = [];
 
-  for (let idx = 0; idx < sortedMoments.length; idx += 1) {
-    const item = sortedMoments[idx]!;
+  for (let idx = 0; idx < moments.length; idx += 1) {
+    const { item, tsMs } = moments[idx]!;
     const num = String(momentosOut.length + 1).padStart(2, "0");
     const momId = `mom_${num}`;
-    let tsMs = Math.max(
-      0,
-      Math.min(input.durationMs || item.timestampMs, Math.round(item.timestampMs)),
-    );
-    if (input.via === "gemini" || input.via === "antigravity") {
-      tsMs = snapTimestampToMouse(input.timeline, tsMs);
-    }
     const tsLabel = formatScreenTimestamp(tsMs);
 
     const looked = lookupCursorAndElement(input.timeline, tsMs);
@@ -110,7 +133,16 @@ export async function buildUnifiedScreenMessage(
       videoPath: input.picturesFrom,
       width: input.width,
       height: input.height,
-      timestampMs: tsMs,
+      // The picture may come a little later, sharper. The moment keeps its own time.
+      timestampMs: sharpFrameMs(
+        tsMs,
+        input.screenChanges,
+        input.timeline,
+        Math.min(
+          (moments[idx + 1]?.tsMs ?? Number.POSITIVE_INFINITY) - 100,
+          (input.durationMs || Number.POSITIVE_INFINITY) - 100,
+        ),
+      ),
       cursor,
       bounds,
       fullOutPath: fullPath,

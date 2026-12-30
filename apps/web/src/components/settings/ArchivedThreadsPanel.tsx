@@ -1,3 +1,4 @@
+import { CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import { foldSearchText } from "@t3tools/shared/path";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ContextMenuSource } from "@t3tools/contracts";
@@ -468,11 +469,13 @@ export function ArchivedThreadsPanel() {
                 title={gt`Archive a thread`}
                 description={gt`From its menu in the sidebar.`}
               />
-              <PageEmptyTile
-                icon={<CheckCheckIcon />}
-                title={gt`Settled threads`}
-                description={gt`Cleared from Settled.`}
-              />
+              {CONCLUIR_A_VISTA ? (
+                <PageEmptyTile
+                  icon={<CheckCheckIcon />}
+                  title={gt`Settled threads`}
+                  description={gt`Cleared from Settled.`}
+                />
+              ) : null}
             </PageEmptyTiles>
           </PageEmptyState>
         </SettingsSection>

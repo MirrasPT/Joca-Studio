@@ -94,7 +94,7 @@ export function JocaStopEverything(props: { readonly environmentId: EnvironmentI
         {gt`Stop everything`}
       </Button>
       <p className="min-w-0 flex-1 text-muted-foreground text-xs">
-        {gt`Stops every assistant, bot and routine at once.`}
+        {gt`Stops your assistants, their bots and all routines. Your own chats keep going.`}
       </p>
     </div>
   );

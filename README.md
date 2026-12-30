@@ -94,7 +94,7 @@ Um computador Linux à parte, dentro da tua máquina, onde cada assistente tem o
 
 ### Permissões
 
-Um assistente começa sem autorizações e pede-as à medida que precisa. Respondes no chat: **Só desta vez**, **Para sempre** ou não. O «Para sempre» vale só para esse assistente, e podes retirá-lo quando quiseres. Há um botão **Travar tudo** que trava assistentes, bots e rotinas, e uma lista do que cada um fez sozinho.
+Um assistente começa sem autorizações e pede-as à medida que precisa. Respondes no chat: **Só desta vez**, **Para sempre** ou não. O «Para sempre» vale só para esse assistente, e podes retirá-lo quando quiseres. Há um botão **Travar tudo** que trava os assistentes, os bots deles e as rotinas (os teus chats continuam), e uma lista do que cada um fez sozinho.
 
 As permissões têm limites que convém leres em [Segurança e privacidade](#segurança-e-privacidade).
 

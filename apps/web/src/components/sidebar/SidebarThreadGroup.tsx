@@ -6,6 +6,8 @@ import {
   threadGroups,
 } from "@t3tools/client-runtime/state/thread-groups";
 import {
+  ADIAR_A_VISTA,
+  CONCLUIR_A_VISTA,
   canSnooze,
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
@@ -533,16 +535,18 @@ export function SidebarThreadGroup(props: {
               {section === "pinned" ? <T>Unpin group</T> : <T>Pin group</T>}
             </MenuItem>
           ) : null}
-          <MenuItem disabled={!props.canSettle} onClick={props.onSettle}>
-            {settled ? <Undo2Icon /> : <CircleCheckIcon />}
-            {settled ? <T>Reopen group</T> : <T>Settle group</T>}
-          </MenuItem>
+          {CONCLUIR_A_VISTA ? (
+            <MenuItem disabled={!props.canSettle} onClick={props.onSettle}>
+              {settled ? <Undo2Icon /> : <CircleCheckIcon />}
+              {settled ? <T>Reopen group</T> : <T>Settle group</T>}
+            </MenuItem>
+          ) : null}
           {snoozed ? (
             <MenuItem disabled={!props.canSettle} onClick={props.onWake}>
               <AlarmClockOffIcon />
               <T>Wake group</T>
             </MenuItem>
-          ) : (
+          ) : ADIAR_A_VISTA ? (
             <MenuSub>
               <MenuSubTrigger
                 disabled={
@@ -582,7 +586,7 @@ export function SidebarThreadGroup(props: {
                 </MenuItem>
               </MenuSubPopup>
             </MenuSub>
-          )}
+          ) : null}
           <MenuSeparator />
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("rename")}>
             <PencilIcon />

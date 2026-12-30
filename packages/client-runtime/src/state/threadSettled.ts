@@ -133,6 +133,20 @@ function failureEdgeAt(shell: ThreadSnoozeShell): string | null | undefined {
   return runtime.updatedAt ?? null;
 }
 
+/**
+ * JOCA: Snooze is not offered in the menus, rows, swipes or settings of either app (owner, 2026-12-30).
+ * Waking a chat and the snooze until a usage limit resets stay.
+ */
+export const ADIAR_A_VISTA: boolean = false;
+
+/**
+ * JOCA: a chat is open, archived or deleted, and nothing else (owner, 2026-12-30). With this off
+ * both apps read a settled chat as an open one (`presentThreadShell`), offer Archive where they
+ * offered Settle, and hide the auto-settle settings. The server still marks finished agent tasks
+ * as settled for its own cleanup.
+ */
+export const CONCLUIR_A_VISTA: boolean = false;
+
 export function canSnooze(
   shell: Pick<
     ThreadSnoozeShell,

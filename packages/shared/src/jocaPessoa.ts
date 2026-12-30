@@ -4,12 +4,15 @@
  */
 import {
   JOCA_PERSON_VALUE_MAX,
+  JOCA_TERMS_MAX,
   JocaPersonEntry,
   type JocaPersonEntries,
   jocaPersonSetting,
   jocaPersonValue,
   jocaPersonValueProblem,
   jocaPersonValueText,
+  jocaTermKey,
+  type JocaTranslatorTerm,
   SPEECH_DICTIONARY_MAX,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -19,11 +22,19 @@ type ItemVersion = ItemVersions[string];
 
 interface PersonList {
   readonly idOf: (item: unknown) => string;
+  /** The same id out of the words that name the item. */
+  readonly idOfName: (name: string) => string;
   /** Puts back what the join of two valid lists can break. The first of `items` stays. */
   readonly tidy?: (items: ReadonlyArray<unknown>) => {
     readonly kept: ReadonlyArray<unknown>;
     readonly lost: ReadonlyArray<JocaLostVariant>;
   };
+}
+
+/** An item that is already there is replaced. */
+export interface JocaPersonListEdit {
+  readonly add?: ReadonlyArray<unknown> | undefined;
+  readonly remove?: ReadonlyArray<string> | undefined;
 }
 
 /** A spelling that stopped being a variant of `word`: another machine uses it for something else. */
@@ -58,14 +69,26 @@ function tidyDictionary(items: ReadonlyArray<unknown>) {
   return { kept, lost };
 }
 
-const byItself: PersonList = { idOf: String };
+const byItself: PersonList = { idOf: String, idOfName: String };
 const LISTS: ReadonlyMap<string, PersonList> = new Map<string, PersonList>([
   ["jocaQuietExceptions", byItself],
   ["jocaMutedProjects", byItself],
   ["jocaMutedAssistants", byItself],
   [
     "speechCustomWords",
-    { idOf: (item) => spelling((item as DictionaryWord).term), tidy: tidyDictionary },
+    {
+      idOf: (item) => spelling((item as DictionaryWord).term),
+      idOfName: spelling,
+      tidy: tidyDictionary,
+    },
+  ],
+  [
+    "jocaTranslatorTerms",
+    {
+      idOf: (item) => jocaTermKey((item as JocaTranslatorTerm).said),
+      idOfName: jocaTermKey,
+      tidy: (items) => ({ kept: items.slice(0, JOCA_TERMS_MAX), lost: [] }),
+    },
   ],
 ]);
 
@@ -289,6 +312,25 @@ export function missingJocaPersonEntries(
 
 /** Lists join by element, so two of them never have to be chosen between. */
 export const isJocaPersonList = (key: string): boolean => LISTS.has(key);
+
+/** What `add` and `remove` make of a list, and only the items they touched. `null`: not a list. */
+export function editJocaPersonList(
+  key: string,
+  current: unknown,
+  { add = [], remove = [] }: JocaPersonListEdit,
+) {
+  const list = LISTS.get(key);
+  if (list === undefined || !Array.isArray(current)) return null;
+  const held = new Map<string, unknown>(current.map((item) => [list.idOf(item), item]));
+  const touched = new Set([...remove.map(list.idOfName), ...add.map(list.idOf)]);
+  const unknown = remove.filter((name) => !held.has(list.idOfName(name)));
+  const of = (items: ReadonlyMap<string, unknown>) =>
+    [...items].filter(([id]) => touched.has(id)).map(([, item]) => item);
+  const next = new Map(held);
+  for (const name of remove) next.delete(list.idOfName(name));
+  for (const item of add) next.set(list.idOf(item), item);
+  return { value: [...next.values()], before: of(held), after: of(next), unknown };
+}
 
 /** Two different choices, neither made knowing the other. */
 export function jocaPersonEntriesClash(

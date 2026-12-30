@@ -54,11 +54,16 @@ import ptTelemovel from "../../../mobile/src/joca/i18n/pt-PT.json" with { type: 
 import marcaEn from "../../../web/src/joca/i18n/marca-en.json" with { type: "json" };
 import marcaWeb from "../../../web/src/joca/i18n/marca-servidor.json" with { type: "json" };
 import ptWeb from "../../../web/src/joca/i18n/pt-PT.json" with { type: "json" };
+import { mcpSignInDetails } from "../mcpApps/McpSignIn.ts";
 import * as Claude from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import {
   ClaudeAgentSdkQueryRunnerError,
   ClaudeSettingsLaunchArgError,
 } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import {
+  codexSignInNotAccepted,
+  codexSignInNotFinished,
+} from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import { START_GAVE_UP_MESSAGE } from "../orchestration-v2/ProviderTurnStartService.ts";
 import { RuntimePolicyAboveCeilingError } from "../orchestration-v2/RuntimePolicy.ts";
 import { projectMutationFailureMessage } from "../project/ProjectMutation.ts";
@@ -236,6 +241,15 @@ const setupMessages = () => {
     new ProviderProbeOutputLimitError({ stream: "stdout", maxBytes: 1024 }),
   ].map((error) => error.message);
 };
+
+/** The sign-in dialog shows these as they come. */
+const mcpSignInMessages = () =>
+  [
+    ...Object.values(mcpSignInDetails),
+    Claude.claudeSignInNotStarted,
+    codexSignInNotFinished,
+    codexSignInNotAccepted,
+  ].map((detail) => detail("meta-ads"));
 
 const agentMessages = () => [
   ...(["refusal", "max_tokens", "max_turn_requests"] as const).map(acpUnfinishedStopMessage),
@@ -469,6 +483,7 @@ describe("errors from the computer, on the screens in Portuguese", () => {
     ["a version too old", versionMessages],
     ["an install", installMessages],
     ["a vault refusal", vaultMessages],
+    ["an MCP sign-in", mcpSignInMessages],
   ])("has no English left in %s", (_, compose) => {
     const english = compose().flatMap((message) => {
       expect(message).toEqual(expect.any(String));

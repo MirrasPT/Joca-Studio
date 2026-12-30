@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   algumChatAEspera,
   arrumarChats,
-  mostraGrupoDasRotinas,
   pastasSabidas,
   projetosComChats,
   projetosDosAssistentes,
@@ -164,12 +163,6 @@ describe("arrumarChats", () => {
     ]);
     expect(ids(rotinas)).toEqual(["bot-da-rotina", "na-pasta", "ontem"]);
   });
-});
-
-it("shows a hidden routines group only while one of its chats waits", () => {
-  expect(mostraGrupoDasRotinas("escondido", 3, 0)).toBe(false);
-  expect(mostraGrupoDasRotinas("escondido", 3, 1)).toBe(true);
-  expect(mostraGrupoDasRotinas("fechado", 0, 0)).toBe(false);
 });
 
 it("keeps a deleted assistant's folder out of the person's projects", () => {

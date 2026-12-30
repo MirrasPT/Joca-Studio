@@ -73,7 +73,6 @@ import type {
 } from "@t3tools/contracts";
 import {
   IDLE_COMPACTION_TEXT,
-  idleCompactionOf,
   isProviderNativeSubagentThread,
   isQueuedProviderThreadPlaceholder,
   OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
@@ -188,7 +187,7 @@ import {
   type ThreadHistoryPrefix,
   type TurnFoldCandidateRun,
 } from "./threadHistoryPaging.ts";
-import { IDLE_SAVE_MESSAGE_PREFIX } from "./IdleCompaction.ts";
+import { IDLE_SAVE_MESSAGE_PREFIX, isAutomaticIdleMessage } from "./IdleCompaction.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
@@ -2734,17 +2733,6 @@ function activeProviderGoalForShell(
   activeProviderThreadId: OrchestrationV2ThreadProjection["thread"]["activeProviderThreadId"],
 ): OrchestrationV2ThreadShell["goal"] {
   return providerThreads.find((thread) => thread.id === activeProviderThreadId)?.goal ?? null;
-}
-
-// JOCA: C-IDLE — o save automático antes da compactação conta como a compactação: não notifica.
-function isAutomaticIdleMessage(
-  message: OrchestrationV2ThreadProjection["messages"][number],
-): boolean {
-  return (
-    idleCompactionOf(message) !== undefined ||
-    (message.idleCompaction !== undefined &&
-      String(message.id).startsWith(IDLE_SAVE_MESSAGE_PREFIX))
-  );
 }
 
 function isSilentRunForShell(

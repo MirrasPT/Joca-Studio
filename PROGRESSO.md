@@ -1,30 +1,32 @@
 # Progresso
 
-Estado a 2026-12-24. Versão instalada em uso: 1.0.30. Em construção: 1.1.0.
+Estado a 2026-12-30. Versão publicada e em uso: 1.1.4. Em construção: 1.1.5, por compilar.
 
-## Feito e junto à base da versão nova
+## 1.1.5, já no ramo de trabalho
 
-Assistentes com secretária própria (computador e telemóvel), bots, rotinas e alarmes, permissões,
-cofre, cópias e mudança de máquina, memória, avisos, conversa por voz, áudios em fila, tradutor de
-pedidos, voz fora da app, ecrã, controlo do computador, computador dos assistentes, ficheiros,
-GitHub, Definições, gasto e o guia da primeira vez.
+- O resultado de um bot chega ao chat que o lançou, e as ligações deixam de ficar presas.
+- Meta e TryPost nos MCP Rápidos.
+- Rotinas num ícone em baixo, no computador, em vez de no fim da lista de chats.
+- Botões da janelinha do controlo do computador; se ela rebentar ao abrir, volta uma vez.
+- Controlo do computador por trás das outras janelas.
+- Gravação de ecrã: a imagem é a do momento marcado, mesmo com o ecrã parado.
+- Um chat parado só é guardado outra vez quando houve trabalho, incluindo o de rotinas e bots.
 
-«Junto» quer dizer que o código está na base, com testes. Não quer dizer provado no ecrã.
+Prova: testes das partes mudadas e `check:changed` passam; uma revisão independente deu «sim» para
+compilar. As correções feitas depois dela têm testes, mas não uma segunda revisão.
 
-## Por provar ou por fechar
+## Por provar na app compilada
 
-- Percurso de uma pessoa nova no ecrã: a ser testado.
-- Controlo do computador: nunca provado num ecrã verdadeiro com um agente verdadeiro.
-- Computador dos assistentes: os assistentes já têm ferramentas para o usar; no macOS não foi
-  verificado.
-- iPhone: não compila sem o Xcode. Avisos com a app fechada no Android pedem um ficheiro
-  `google-services` que a compilação de ensaio não tem.
+- Os botões da janelinha, também depois de bloquear o ecrã.
+- Uma gravação de ecrã real, os inícios de sessão novos e os bots entre duas máquinas.
+
+## Por fechar
+
+- No controlo do computador, a janela de escolher ficheiros fica à frente cerca de 1 segundo.
+- O ícone das rotinas no telemóvel.
+- Avisos no Android com a app fechada.
 
 ## A seguir
 
-1. Acabar a separação do T3: nomes, identificadores visíveis e a nuvem deles.
-2. A versão-ponte 1.1.0: a 1.0.30 instalada recebe-a pela atualização normal; a partir dela, a app
-   procura versões no repositório novo.
-3. Ensaio de 1.0.30 para 1.1.0 e de 1.1.0 para 1.1.1, numa instalação à parte, com dados inventados.
-4. Primeiro envio do código para o repositório público, depois de procurar segredos e dados
-   pessoais.
+1. Compilar a 1.1.5 e provar os pontos acima.
+2. Juntar ao principal e publicar, com o «sim» do dono.

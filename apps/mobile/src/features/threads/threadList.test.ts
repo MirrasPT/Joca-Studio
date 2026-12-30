@@ -1555,11 +1555,12 @@ describe("thread multi-select state and bulk action planning", () => {
       });
 
     const allSettled = plan([settled]);
-    expect(allSettled.primaryAction).toBe("unsettle");
+    // JOCA: no selection settles or un-settles; Archive is the main action.
+    expect(allSettled.primaryAction).toBe("archive");
     expect(allSettled.secondaryAction).toBe("snooze");
 
     const allSnoozed = plan([snoozed]);
-    expect(allSnoozed.primaryAction).toBe("settle");
+    expect(allSnoozed.primaryAction).toBe("archive");
     expect(allSnoozed.secondaryAction).toBe("unsnooze");
 
     const allLegacy = plan([legacy]);
@@ -1570,7 +1571,7 @@ describe("thread multi-select state and bulk action planning", () => {
     const queuedOnly = plan([queued]);
     expect(queuedOnly.settle).toEqual([]);
     expect(queuedOnly.unsettle).toEqual([]);
-    expect(queuedOnly.primaryAction).toBeNull();
+    expect(queuedOnly.primaryAction).toBe("archive");
 
     const mixed = plan([
       active,
@@ -1582,15 +1583,10 @@ describe("thread multi-select state and bulk action planning", () => {
       readOnly,
       legacy,
     ]);
-    expect(mixed.primaryAction).toBe("settle");
+    expect(mixed.primaryAction).toBe("archive");
     expect(mixed.secondaryAction).toBe("snooze");
-    expect(mixed.settle.map((thread) => thread.id)).toEqual([
-      "active",
-      "snoozed",
-      "pinned-working",
-      "triage-only",
-    ]);
-    expect(mixed.unsettle.map((thread) => thread.id)).toEqual(["settled"]);
+    expect(mixed.settle).toEqual([]);
+    expect(mixed.unsettle).toEqual([]);
     expect(mixed.snooze.map((thread) => thread.id)).toEqual([
       "active",
       "settled",

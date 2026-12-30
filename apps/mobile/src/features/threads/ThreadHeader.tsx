@@ -22,6 +22,7 @@ import {
 } from "../../state/session";
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
+import { ADIAR_A_VISTA, CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -74,7 +75,8 @@ export function ThreadHeader(props: {
   const gateNow = useNowAfter(threadTitleDeadline(thread ?? null));
   const now = new Date(Math.max(Date.parse(listNow), gateNow)).toISOString();
   const menu = thread && threadTitleActions(thread, now);
-  const snoozeKey = thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
+  const snoozeKey =
+    ADIAR_A_VISTA && thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
   if (customFor !== null && customFor !== snoozeKey) setCustomFor(null);
   const titleMenu: AppBarMenuItem[] = [];
   if (thread && menu && serverConfig) {
@@ -124,7 +126,8 @@ export function ThreadHeader(props: {
               icon: "arrow.uturn.backward",
             }
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
-    titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
+    if (CONCLUIR_A_VISTA || id === "unsnoozeThread")
+      titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });

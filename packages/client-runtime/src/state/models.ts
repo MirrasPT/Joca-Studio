@@ -26,6 +26,7 @@ import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import { CONCLUIR_A_VISTA } from "./threadSettled.ts";
 
 export interface EnvironmentProject extends OrchestrationProjectShell {
   readonly environmentId: EnvironmentId;
@@ -429,8 +430,10 @@ export function presentThreadShell(
     createdAt: iso(thread.createdAt),
     updatedAt,
     archivedAt: nullableIso(thread.archivedAt),
-    settledOverride: thread.settledOverride,
-    settledAt: nullableIso(thread.settledAt),
+    // JOCA: a settled chat shows as an open one; `source` keeps the stored state.
+    settledOverride:
+      thread.settledOverride === "settled" && !CONCLUIR_A_VISTA ? null : thread.settledOverride,
+    settledAt: CONCLUIR_A_VISTA ? nullableIso(thread.settledAt) : null,
     unsettledAt: nullableIso(thread.unsettledAt ?? null),
     snoozedUntil: nullableIso(thread.snoozedUntil ?? null),
     snoozedAt: nullableIso(thread.snoozedAt ?? null),

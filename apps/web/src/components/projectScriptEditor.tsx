@@ -1,3 +1,4 @@
+import { CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   AuthOrchestrationOperateScope,
@@ -592,24 +593,28 @@ function ProjectScriptEditorForm({
                 onCheckedChange={(checked) => setWaitForSetup(Boolean(checked))}
               />
             </label>
-            <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
-              <span>
-                <T>Run in the thread's worktree when the thread settles</T>
-              </span>
-              <Switch
-                checked={runOnSettle}
-                onCheckedChange={(checked) => setRunOnSettle(Boolean(checked))}
-              />
-            </label>
-            <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
-              <span>
-                <T>Stop this action when the thread settles</T>
-              </span>
-              <Switch
-                checked={stopOnSettle}
-                onCheckedChange={(checked) => setStopOnSettle(Boolean(checked))}
-              />
-            </label>
+            {CONCLUIR_A_VISTA || request.initial.runOnSettle ? (
+              <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
+                <span>
+                  <T>Run in the thread's worktree when the thread settles</T>
+                </span>
+                <Switch
+                  checked={runOnSettle}
+                  onCheckedChange={(checked) => setRunOnSettle(Boolean(checked))}
+                />
+              </label>
+            ) : null}
+            {CONCLUIR_A_VISTA || request.initial.stopOnSettle ? (
+              <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
+                <span>
+                  <T>Stop this action when the thread settles</T>
+                </span>
+                <Switch
+                  checked={stopOnSettle}
+                  onCheckedChange={(checked) => setStopOnSettle(Boolean(checked))}
+                />
+              </label>
+            ) : null}
             <label
               className={`flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035] ${
                 previewUrl.trim().length === 0 ? "opacity-60" : ""

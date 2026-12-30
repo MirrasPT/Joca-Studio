@@ -193,6 +193,8 @@ const FERRAMENTAS: ReadonlySet<string> = new Set([
   "joca_project_create",
   "joca_memory",
   "joca_routines",
+  "joca_settings_update",
+  "joca_assistant_save",
 ]);
 
 const eEscrita = Schema.is(Schema.Struct({ cwd: Schema.String, relativePath: Schema.String }));

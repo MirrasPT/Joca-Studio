@@ -1,3 +1,4 @@
+import { CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -31,7 +32,11 @@ export function useOlderSettledShelf(input: {
   const scopes = sortOlderSettledScopes(input.scopes);
   const scopeKey = JSON.stringify(scopes);
   const [requested, setRequested] = useState({ scopeKey, pages: NO_PAGES });
-  const pages = requested.scopeKey === scopeKey && input.expanded ? requested.pages : NO_PAGES;
+  // JOCA: with no Settled shelf those chats list with the open ones, so every page loads.
+  const expanded = input.expanded || !CONCLUIR_A_VISTA;
+  const visibleCount =
+    CONCLUIR_A_VISTA || input.visibleCount === 0 ? input.visibleCount : Number.POSITIVE_INFINITY;
+  const pages = requested.scopeKey === scopeKey && expanded ? requested.pages : NO_PAGES;
   const shelfScopes = scopes.map((scope) => ({
     scope,
     pages: pages.get(scope.environmentId) ?? 0,
@@ -63,13 +68,13 @@ export function useOlderSettledShelf(input: {
   const loaded = shelfScopes.filter(({ pages }) => pages > 0);
   return {
     environments: shelf,
-    visibleCount: input.expanded ? input.visibleCount : 0,
+    visibleCount: expanded ? visibleCount : 0,
     pages,
     grow: (next: ReadonlyMap<EnvironmentId, number>) => setRequested({ scopeKey, pages: next }),
     isListed: (thread: EnvironmentThreadShell) => isListedSettledThread(thread.source, frontier),
     /** Older settled threads in scope that are not local; add it to the local Settled rows. */
     unloadedCount: (threads: ReadonlyArray<EnvironmentThreadShell>) =>
-      unloadedOlderSettledCount({ olderSettled: olderOf, scopes, threads }),
+      CONCLUIR_A_VISTA ? unloadedOlderSettledCount({ olderSettled: olderOf, scopes, threads }) : 0,
     loading: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "pending"),
     failed: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "failed"),
     retry: () => {

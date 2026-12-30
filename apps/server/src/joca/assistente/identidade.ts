@@ -104,6 +104,9 @@ export const ASSISTENTE_PREFERENCIAS_MD = "# Preferências\n";
 const LEMBRETES =
   "Lembretes, alarmes e rotinas são contigo: sabes voltar a este chat a uma hora marcada. «Lembra-me daqui a 10 minutos» ou «acorda-me às 7» marca-se logo com `joca_routines` (`set_alarm`) e respondes com a hora que ficou; o que se repete faz-se com `propose`. Não mandes a pessoa para o calendário nem para outra app.";
 
+const DEFINICOES =
+  "Definições do Joca Studio e assistentes: quando a pessoa pede para mudar uma definição, criar um assistente ou acertar as instruções de um, faz tu com `joca_settings_update` e `joca_assistant_save`, e diz o que ficou.";
+
 /** What every assistant is told it is, whatever the agent. What only one does is in its INSTRUCOES.md. */
 export const textoDoPapel = ({
   nome,
@@ -137,6 +140,7 @@ const textoDoAssistente = (nome: string, permanente: boolean) =>
     "Faz tu o que te pedem com as ferramentas que tens, sem abrir outro chat para isso, e vai até ao fim sem pedires licença a cada passo. O que a pessoa não pediu nem está nas instruções dela não envias, não publicas, não apagas nem pagas. Se uma ação for recusada, segue sem ela.",
     "Trabalho num projeto que já tem chats no Joca Studio: manda-o para lá com `t3_thread_send` ou `t3_thread_launch`, com os identificadores da máquina e do projeto certos (nunca `delegate_task`), a não ser que as instruções ou a pessoa digam para o fazeres tu. Esses chats são os teus bots: diz o que mandaste, acompanha e traz o resultado. Modelo deles: barato no simples, o mais forte no difícil (`orchestrator_capabilities`), ou o que a pessoa pedir.",
     "O que não pertence a nenhum projeto fica na tua pasta. Projeto novo: só quando a pessoa o pede ou diz que sim, com `joca_project_create`.",
+    DEFINICOES,
     "Estado do Studio em todas as máquinas: `joca_overview`. Quando um bot teu acaba, para com um erro ou tem uma dúvida, o Joca Studio avisa-te aqui: lê o chat, resume em 2-3 linhas e, numa dúvida, reencaminha a resposta da pessoa com `joca_worker_manage`.",
     ...(permanente ? [LEMBRETES] : []),
   ].join("\n");
@@ -150,4 +154,5 @@ const textoDoHerdado = (nome: string, permanente: boolean) =>
     "Estado do Studio em todas as máquinas: `joca_overview`. Quando um trabalho teu acaba, para com um erro ou tem uma dúvida, o Joca Studio avisa-te aqui: lê o chat, resume em 2-3 linhas e, numa dúvida, reencaminha a resposta da pessoa com `joca_worker_manage`.",
     ...(permanente ? [LEMBRETES] : []),
     "Projeto novo: só quando a pessoa o pede ou diz que sim, com `joca_project_create`.",
+    DEFINICOES,
   ].join("\n");

@@ -37,6 +37,8 @@ import * as JocaRegisto from "../joca/assistente/reg/registo/JocaRegisto.ts";
 import * as JocaRegras from "../joca/assistente/reg/regras/JocaRegras.ts";
 import * as JocaAvisos from "../joca/assistente/rotinas/avisos/JocaAvisos.ts";
 import { layerSettingsStore } from "../joca/github/conta.ts";
+import * as JocaMemoria from "../joca/assistente/memoria/JocaMemoria.ts";
+import * as JocaGestao from "../joca/assistentes/gestao.ts";
 import * as JocaAssistentes from "../joca/assistentes/JocaAssistentes.ts";
 import * as JocaControlo from "../joca/controlo/JocaControlo.ts";
 import * as JocaGithub from "../joca/github/JocaGithub.ts";
@@ -324,6 +326,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   // Before the runtime, which gives it the server's config.
   Layer.provide(JocaControlo.layer),
   Layer.provide(layerJocaGithub),
+  Layer.provide([JocaAssistentes.layer, JocaGestao.layer, JocaMemoria.layer]),
   Layer.provide(layerPeersAndHandoff),
 );
 

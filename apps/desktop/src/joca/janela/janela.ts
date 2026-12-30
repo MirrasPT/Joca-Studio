@@ -28,7 +28,7 @@ import { alturaDaLinha, baseDe, type Base, limites } from "./geometria.ts";
 import janelaHtml from "./janela.html?raw";
 import { criarSessoes, type Origem } from "./sessoes.ts";
 
-const { logWarning } = makeComponentLogger("joca-janela");
+const { logInfo, logWarning } = makeComponentLogger("joca-janela");
 const lerAcao = Schema.decodeUnknownOption(JocaOverlayAction);
 const escreverBase = Schema.encodeSync(AncoraJson);
 /** Onde a pessoa largou a janela. */
@@ -70,12 +70,18 @@ export const acabarSessoesDaPagina = (): void => ligacao?.acabarDaPagina();
 /** Volta a pô-la por cima do que o agente desenhar: o «Parar» nunca fica tapado. */
 export const subirJanela = (): void => ligacao?.subir();
 
-export const startJanela = Effect.gen(function* () {
+/** `electron`: para os testes, que não têm um. */
+export const startJanela = Effect.fnUntraced(function* (
+  electron: Pick<typeof Electron, "BrowserWindow" | "screen"> = Electron,
+) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const desktopState = yield* DesktopState.DesktopState;
   const fileSystem = yield* FileSystem.FileSystem;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  // Só o que acontece dentro de um span vivo chega ao `desktop.trace.ndjson`.
+  const registar = (registo: Effect.Effect<void>) =>
+    void runFork(registo.pipe(Effect.withSpan("joca.janela.registo")));
   const darwin = environment.platform === "darwin";
   const ficheiro = environment.path.join(environment.stateDir, FICHEIRO);
   const guardada = yield* fileSystem.readFileString(ficheiro).pipe(
@@ -102,7 +108,7 @@ export const startJanela = Effect.gen(function* () {
       } catch (cause) {
         // Uma área que falha não pode calar as outras: o «Parar» também passa por aqui.
         const { owner, action } = estado;
-        runFork(logWarning("a small window listener failed", { owner, action, cause }));
+        registar(logWarning("a small window listener failed", { owner, action, cause }));
       }
     }
     runFork(enviarAPagina(estado));
@@ -147,6 +153,7 @@ export const startJanela = Effect.gen(function* () {
       Effect.catch((cause) =>
         logWarning("could not save the small window position", { ficheiro, cause }),
       ),
+      Effect.withSpan("joca.janela.gravarSitio"),
     );
   });
   const guardarSitio = () => {
@@ -176,25 +183,43 @@ export const startJanela = Effect.gen(function* () {
     if (window !== undefined && !window.isDestroyed()) window.destroy();
   };
 
+  // Só na volta seguinte: «Parar» fecha a linha do agente e abre logo a de «Parado», e quem carregou
+  // no botão ainda está dentro de um evento desta janela.
+  let aFechar = false;
+  let insistiu = false;
+  const fecharSeVazia = () => {
+    if (aFechar || janela === undefined) return;
+    aFechar = true;
+    runFork(
+      Effect.yieldNow.pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            aFechar = false;
+            if (sessoes.lista().length > 0) return;
+            insistiu = false;
+            destruir();
+          }),
+        ),
+      ),
+    );
+  };
+
   const desenhar = (repor = false) => {
     ajustarTeclado();
     const linhas = sessoes.lista();
-    if (linhas.length === 0) {
-      if (janela !== undefined && !janela.isDestroyed() && janela.isVisible()) janela.hide();
-      return;
-    }
+    if (linhas.length === 0) return fecharSeVazia();
     const window = janela;
     if (window === undefined || window.isDestroyed() || !carregada) return;
     window.webContents.send(channels.rows, linhas);
     const visivel = window.isVisible();
     const ecra =
       visivel || base !== undefined
-        ? Electron.screen.getDisplayNearestPoint(
+        ? electron.screen.getDisplayNearestPoint(
             base === undefined
               ? window.getBounds()
               : { x: Math.round(base.x), y: Math.round(base.y) },
           )
-        : Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
+        : electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint());
     const altura = linhas.reduce((soma, { view }) => soma + alturaDaLinha(view), 0);
     const novos = limites({ altura, workArea: ecra.workArea, base });
     const atuais = window.getBounds();
@@ -221,13 +246,17 @@ export const startJanela = Effect.gen(function* () {
       ?.view.buttons?.find(({ action }) => action === pedido.action);
     const estado = sessoes.agir(pedido);
     if (estado === undefined) {
-      runFork(
+      registar(
         logWarning("a small window button had nobody to answer it", { action: pedido.action }),
       );
       // A linha que a pessoa vê já não é a que existe.
       desenhar();
       return;
     }
+    // Um botão que «não faz nada» distingue-se assim de um clique que nunca chegou.
+    registar(
+      logInfo("small window button pressed", { owner: estado.owner, action: estado.action }),
+    );
     ajustarTeclado();
     if (botao?.reveal) runFork(mostrarPrincipal);
     publicar(estado);
@@ -235,21 +264,27 @@ export const startJanela = Effect.gen(function* () {
 
   const criar = (): boolean => {
     if (janela !== undefined && !janela.isDestroyed()) return true;
+    // A sair, uma janela nova voltava a prender a app.
+    if (Ref.getUnsafe(desktopState.quitting)) return false;
+    // Fechada pelo sistema: a página nova ainda não carregou nem tem o teclado.
+    destruir();
     const nascida = performance.now();
     try {
-      const window = new Electron.BrowserWindow({
+      const window = new electron.BrowserWindow({
         ...limites({
           altura: 0,
-          workArea: Electron.screen.getPrimaryDisplay().workArea,
+          workArea: electron.screen.getPrimaryDisplay().workArea,
           base: undefined,
         }),
         ...opcoesDaJanela(environment.platform),
         focusable: false,
         show: false,
         title: environment.displayName,
+        // Sem `backgroundThrottling: false`: com ele e sem foco, o Electron deixa de entregar os
+        // cliques depois de a página se esconder, também ao bloquear ou desligar o ecrã
+        // (electron/electron#56379).
         webPreferences: {
           preload,
-          backgroundThrottling: false,
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
@@ -287,16 +322,32 @@ export const startJanela = Effect.gen(function* () {
       });
       if (!aSeguirOsEcras) {
         aSeguirOsEcras = true;
-        Electron.screen.on("display-removed", reporNoEcra);
-        Electron.screen.on("display-metrics-changed", reporNoEcra);
+        electron.screen.on("display-removed", reporNoEcra);
+        electron.screen.on("display-metrics-changed", reporNoEcra);
       }
       const falhar = (motivo: string, detalhe: Record<string, unknown>) => {
         if (janela !== window) return;
-        runFork(logWarning(motivo, detalhe));
+        registar(logWarning(motivo, detalhe));
         destruir();
         // What was being rewritten is let go, or the new window would take the keyboard with no form.
         sessoes.largarEscrita().forEach(publicar);
-        if (sessoes.lista().length > 0 && performance.now() - nascida > VIDA_MINIMA_MS) criar();
+        if (sessoes.lista().length === 0) return;
+        if (performance.now() - nascida > VIDA_MINIMA_MS) {
+          insistiu = false;
+          criar();
+        } else if (!insistiu) {
+          // Sem janela não há «Parar» à vista: tenta outra vez, mas só uma.
+          insistiu = true;
+          runFork(
+            Effect.sleep("2 seconds").pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  if (sessoes.lista().length > 0) criar();
+                }),
+              ),
+            ),
+          );
+        }
       };
       const contents = window.webContents;
       contents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -316,7 +367,7 @@ export const startJanela = Effect.gen(function* () {
       contents.ipc.on(channels.action, (_event, raw: unknown) => {
         const pedido = Option.getOrUndefined(lerAcao(raw));
         if (pedido !== undefined) receber(pedido);
-        else runFork(logWarning("the small window sent something unreadable"));
+        else registar(logWarning("the small window sent something unreadable"));
       });
       void window
         .loadURL(
@@ -325,7 +376,7 @@ export const startJanela = Effect.gen(function* () {
         .catch(() => undefined);
       return true;
     } catch (cause) {
-      runFork(logWarning("could not create the small window", { cause }));
+      registar(logWarning("could not create the small window", { cause }));
       destruir();
       return false;
     }
@@ -377,8 +428,8 @@ export const startJanela = Effect.gen(function* () {
       largarPassagem();
       for (const sessionId of relogios.keys()) pararRelogio(sessionId);
       if (aSeguirOsEcras) {
-        Electron.screen.off("display-removed", reporNoEcra);
-        Electron.screen.off("display-metrics-changed", reporNoEcra);
+        electron.screen.off("display-removed", reporNoEcra);
+        electron.screen.off("display-metrics-changed", reporNoEcra);
       }
       destruir();
     }),

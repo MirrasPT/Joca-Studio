@@ -217,18 +217,21 @@ describe("SettingsServerControlsRouteScreen", () => {
     });
   });
 
-  it("disables auto-settle when a selected environment cannot save settings", () => {
+  // JOCA: the auto-settle rows are out of the page; the limit rows share their save rule.
+  it("offers no auto-settle and disables the limits when a selected environment cannot save", () => {
     const remote = environment("remote", "Remote");
-    // Auto-settle rows skip a server without auto-settlement, but the page still saves to it.
+    // These rows skip a server without auto-settlement, but the page still saves to it.
     remote.serverConfig.environment.capabilities.threadAutoSettlement = false;
     mocks.targets = [environment("local", "Local"), remote];
     mocks.readOnly = new Set(["remote"]);
     act(() => root.render(<SettingsThreadsRouteScreen />));
 
-    const autoSettle = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
-      (button) => button.textContent === "Auto-settle merged threads",
-    )!;
-    expect(autoSettle.disabled).toBe(true);
+    const switches = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
+    expect(container.textContent).not.toContain("Auto-settle");
+    expect(
+      switches.find((button) => button.textContent?.includes("Resume after usage limits"))!
+        .disabled,
+    ).toBe(true);
   });
 
   it("distinguishes approvals for the same tool in two checkouts on one environment", async () => {

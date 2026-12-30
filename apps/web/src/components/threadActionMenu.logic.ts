@@ -1,5 +1,9 @@
 import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
-import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  ADIAR_A_VISTA,
+  CONCLUIR_A_VISTA,
+  type SnoozePreset,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
@@ -381,7 +385,7 @@ export function buildSidebarThreadMenuItems(
             : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
         ]
       : []),
-    ...(state.supports.snooze
+    ...(state.supports.snooze && (state.isSnoozed || ADIAR_A_VISTA)
       ? [
           state.isSnoozed
             ? {
@@ -396,7 +400,7 @@ export function buildSidebarThreadMenuItems(
               },
         ]
       : []),
-    ...(state.supports.settlement
+    ...(CONCLUIR_A_VISTA && state.supports.settlement
       ? [
           state.isSettled
             ? {
@@ -568,7 +572,7 @@ export function buildThreadActionMenuItems(
             : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
         ]
       : []),
-    ...(state.supports.settlement
+    ...(CONCLUIR_A_VISTA && state.supports.settlement
       ? [
           state.isSettled
             ? {
@@ -579,7 +583,7 @@ export function buildThreadActionMenuItems(
             : { id: "settle" as const, label: resolve(msg("Settle thread")), icon: "circle-check" },
         ]
       : []),
-    ...(state.supports.snooze
+    ...(state.supports.snooze && (state.isSnoozed || ADIAR_A_VISTA)
       ? [
           state.isSnoozed
             ? { id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "clock" }
@@ -648,7 +652,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.supports.autoSettleOptOut
+    ...(CONCLUIR_A_VISTA && state.supports.autoSettleOptOut
       ? [
           {
             id: "auto-settle" as const,

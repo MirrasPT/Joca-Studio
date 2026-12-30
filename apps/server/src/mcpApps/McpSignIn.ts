@@ -18,6 +18,7 @@ import {
   type ProviderMcpSignInCompleteResult,
   type ProviderMcpSignInStartInput,
   type ProviderMcpSignInStartResult,
+  type ProviderSessionId,
   type ProjectId,
   type ServerSettingsError,
   type ThreadId,
@@ -31,7 +32,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
@@ -42,9 +45,11 @@ import {
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { gatewayCandidate, gatewayStillAllows } from "../mcp/mcpGatewayPolicy.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as RuntimePolicy from "../orchestration-v2/RuntimePolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
 import { resolveAgentTools } from "../mcp/resolveAgentTools.ts";
@@ -53,7 +58,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 
 /**
  * Signs an agent's MCP server in through the session that reported it needs
- * one. Agents keep the credential themselves, so this never starts a session.
+ * one, opened again when it has closed: no message is sent, and the agent keeps the credential.
  * With the Labs MCP gateway, T3 signs a server it can relay in itself and keeps the token.
  */
 export class McpSignIn extends Context.Service<
@@ -102,11 +107,29 @@ export class McpSignIn extends Context.Service<
 /** How long a server may take to say whether it takes a sign-in before the page shows none. */
 const GATEWAY_STATUS_WAIT = "10 seconds";
 
+/** An idle session closes in minutes, sooner than some people approve a sign-in in the browser. */
+const SIGN_IN_HOLD_MINUTES = 10;
+
+/** The dialog shows these as they come, so `errosEmPortugues.test.ts` looks for each translation. */
+export const mcpSignInDetails = {
+  expired: (server: string) =>
+    `The sign-in to ${server} expired. Close this window and sign in again.`,
+  threadClosed: (server: string) =>
+    `This thread was archived or deleted. Start a new thread with this agent, send a message, then sign in to ${server} there.`,
+  threadUnreachable: (server: string) =>
+    `This thread can't reach its agent anymore. Start a new thread with this agent, send a message, then sign in to ${server} there.`,
+  notStarted: (server: string) =>
+    `Couldn't start the sign-in to ${server}. Try again; if it keeps failing, check the agent in Settings → Providers.`,
+  unsupported: () => "This agent can't sign MCP servers in from T3 Code.",
+};
+
 const isSignInError = Schema.is(ProviderMcpSignInError);
 
 const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+  const scope = yield* Effect.scope;
 
   const gateway = yield* Effect.serviceOption(McpGateway.McpGateway);
   const oauth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
@@ -292,25 +315,89 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
-  const stopped = (server: string) =>
-    fail(server, "The agent session has ended. Send a message, then sign in again.");
+  const expired = (server: string) => fail(server, mcpSignInDetails.expired(server));
 
-  const resolve = Effect.fn("McpSignIn.resolve")(function* (input: ProviderMcpSignInStartInput) {
-    const projection = yield* threadManagement.getThreadRecords(input.threadId, [
-      "providerThreads",
-    ]);
-    const providerThread = projection.providerThreads.find(
-      (candidate) => candidate.id === input.providerThreadId,
+  const signInRecords = Effect.fn("McpSignIn.signInRecords")(function* (
+    input: ProviderMcpSignInStartInput,
+  ) {
+    const { thread, providerThreads, providerSessions } = yield* threadManagement.getThreadRecords(
+      input.threadId,
+      ["providerThreads", "providerSessions"],
     );
-    if (providerThread?.providerSessionId == null) return yield* stopped(input.server);
+    const providerThread = providerThreads.find(({ id }) => id === input.providerThreadId);
+    return {
+      thread,
+      providerThread,
+      session: providerSessions.find(({ id }) => id === providerThread?.providerSessionId),
+    };
+  });
+
+  /** The provider thread with its live session, or none when that session has closed. */
+  const resolve = Effect.fn("McpSignIn.resolve")(function* (input: ProviderMcpSignInStartInput) {
+    const { providerThread } = yield* signInRecords(input);
+    if (providerThread?.providerSessionId == null) return yield* expired(input.server);
     const runtime = Option.getOrUndefined(
       yield* providerSessions.get(providerThread.providerSessionId),
     );
-    if (runtime === undefined) return yield* stopped(input.server);
-    if (runtime.mcpSignIn === undefined) {
-      return yield* fail(input.server, "This agent can't sign MCP servers in from T3 Code.");
+    if (runtime === undefined) return yield* expired(input.server);
+    return { providerThread, mcpSignIn: yield* signInOf(input.server, runtime) };
+  });
+
+  const signInOf = (server: string, runtime: ProviderAdapter.ProviderAdapterSessionRuntime) =>
+    runtime.mcpSignIn === undefined
+      ? Effect.fail(fail(server, mcpSignInDetails.unsupported()))
+      : Effect.succeed(runtime.mcpSignIn);
+
+  /** As `resolve`, opening the agent's session again when it closed since it reported the server. */
+  const resolveOrOpen = Effect.fn("McpSignIn.resolveOrOpen")(function* (
+    input: ProviderMcpSignInStartInput,
+  ) {
+    const { server } = input;
+    const { thread, providerThread, session } = yield* signInRecords(input);
+    if (thread.archivedAt !== null || thread.deletedAt !== null) {
+      return yield* fail(server, mcpSignInDetails.threadClosed(server));
     }
-    return { providerThread, mcpSignIn: runtime.mcpSignIn };
+    const newThread = fail(server, mcpSignInDetails.threadUnreachable(server));
+    if (providerThread?.providerSessionId == null) return yield* newThread;
+    const { providerInstanceId: instanceId, providerSessionId, nativeThreadRef } = providerThread;
+    const live = yield* providerSessions.get(providerSessionId);
+    if (Option.isSome(live)) {
+      return { providerThread, mcpSignIn: yield* signInOf(server, live.value) };
+    }
+    // The thread may have moved to another agent since; the server is this one's.
+    const modelSelection =
+      thread.modelSelection.instanceId === instanceId
+        ? thread.modelSelection
+        : session?.model == null
+          ? yield* newThread
+          : { instanceId, model: session.model };
+    const runtime = yield* runtimePolicy.resolve({ thread, modelSelection }).pipe(
+      Effect.flatMap((policy) =>
+        providerSessions.open({
+          threadId: input.threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy: policy,
+          expectedDriver: nativeThreadRef?.driver ?? providerThread.driver,
+          ...(session === undefined ? {} : { resumeFromSession: session }),
+          ...(nativeThreadRef?.nativeId == null
+            ? {}
+            : { initialNativeThreadId: nativeThreadRef.nativeId }),
+          ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
+            ? {}
+            : {
+                initialProviderItemIdentityVersion:
+                  providerThread.nativeMetadata.itemIdentityVersion,
+              }),
+        }),
+      ),
+      Effect.catchTags({
+        ProviderWorkspaceMissingError: () => Effect.fail(newThread),
+        // Everything is stopped, or the thread's mode is above the policy: it says what to do.
+        RuntimePolicyAboveCeilingError: (error) => Effect.fail(fail(server, error.message)),
+      }),
+    );
+    return { providerThread, mcpSignIn: yield* signInOf(server, runtime) };
   });
 
   /** Adapter and lookup failures can echo URLs or tokens, so callers see only a generic line. */
@@ -318,12 +405,32 @@ const make = Effect.gen(function* () {
     isSignInError(cause)
       ? Effect.fail(cause)
       : Predicate.isTagged(cause, "ProviderAdapterSessionStoppedError")
-        ? Effect.fail(stopped(input.server))
+        ? Effect.fail(expired(input.server))
         : Effect.logWarning("mcp-sign-in.failed", {
             threadId: input.threadId,
             server: input.server,
             cause: Predicate.hasProperty(cause, "_tag") ? cause._tag : "unknown",
           }).pipe(Effect.andThen(Effect.fail(fail(input.server, detail))));
+
+  /** The approval lives in the session that started it, so that one stays open while it's awaited. */
+  const holdSession = (
+    key: string,
+    attempt: { readonly owner: "agent" },
+    providerSessionId: ProviderSessionId | null,
+  ) =>
+    Effect.suspend(() =>
+      providerSessionId === null || owners.get(key) !== attempt
+        ? Effect.succeed(false)
+        : providerSessions.get(providerSessionId).pipe(Effect.map(Option.isSome)),
+    ).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced("1 minute"),
+        times: SIGN_IN_HOLD_MINUTES,
+        while: (held) => held,
+      }),
+      Effect.ignore,
+      Effect.forkIn(scope),
+    );
 
   const start = Effect.fn("McpSignIn.start")(
     function* (input: ProviderMcpSignInStartInput) {
@@ -341,16 +448,22 @@ const make = Effect.gen(function* () {
         }
         // T3 can't sign this one in; the agent's own sign-in still can, and then the server
         // stays the agent's rather than the gateway's.
-        const native = yield* resolve(input).pipe(Effect.option);
+        const native = yield* resolveOrOpen(input).pipe(Effect.option);
         if (Option.isNone(native)) return yield* fail(input.server, started.failure.detail);
       }
-      const { providerThread, mcpSignIn } = yield* resolve(input);
+      const { providerThread, mcpSignIn } = yield* resolveOrOpen(input);
       const { authorizationUrl } = yield* mcpSignIn.start({
         providerThread,
         server: input.server,
       });
-      owners.set(key, { owner: "agent" });
-      if (authorizationUrl === null) yield* signedIn(input.server, input);
+      const attempt = { owner: "agent" as const };
+      owners.set(key, attempt);
+      if (authorizationUrl === null) {
+        owners.delete(key);
+        yield* signedIn(input.server, input);
+      } else {
+        yield* holdSession(key, attempt, providerThread.providerSessionId);
+      }
       return {
         authorizationUrl,
         signedInAt: authorizationUrl === null ? DateTime.formatIso(yield* DateTime.now) : null,
@@ -359,7 +472,7 @@ const make = Effect.gen(function* () {
     (effect, input) =>
       startLocks
         .withLock(ownerKey(input), effect)
-        .pipe(Effect.catch(toSignInError(input, `Couldn't start the sign-in to ${input.server}.`))),
+        .pipe(Effect.catch(toSignInError(input, mcpSignInDetails.notStarted(input.server)))),
   );
 
   /**
@@ -439,6 +552,7 @@ const make = Effect.gen(function* () {
         server: input.server,
         callbackUrl: input.callbackUrl,
       });
+      forget();
       yield* signedIn(input.server, input);
       return { signedInAt: DateTime.formatIso(yield* DateTime.now) };
     },
@@ -872,6 +986,18 @@ const make = Effect.gen(function* () {
       return saved;
     }).pipe(Effect.uninterruptible);
   });
+
+  // Nobody can open an archived or deleted thread to sign in there. Any other thread that needs the
+  // server reports it again when its agent starts.
+  yield* threadManagement.streamDomainEvents.pipe(
+    Stream.runForEach((event) =>
+      event.type === "thread.archived" || event.type === "thread.deleted"
+        ? mcpSessions.clearStartupFailures((_, threadId) => threadId === event.threadId)
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) => Effect.logWarning("mcp-sign-in.thread-watch-failed", { cause })),
+    Effect.forkScoped,
+  );
 
   return McpSignIn.of({
     start,

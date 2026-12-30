@@ -1,3 +1,4 @@
+import { CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import { type M, msg, useGT, useMessages } from "gt-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -774,6 +775,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       }
     },
     "thread.settle": ({ event }) => {
+      if (!CONCLUIR_A_VISTA) return false;
       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
         return false;
       if (!threadTriagePermitted(environmentId)) return false;

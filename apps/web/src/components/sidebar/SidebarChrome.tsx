@@ -29,6 +29,7 @@ import { useIssuesSupported, usePullRequestsSupported } from "../../state/enviro
 import { JocaStudioLockup } from "../../joca/marca/JocaStudioLockup";
 // JOCA: D-PAINEL
 import { jocaIssuesHidden, jocaPullRequestsHidden } from "../../joca/esconder";
+import { RotinasDoRodape } from "../../joca/sidebar/RotinasDoRodape";
 // JOCA: NOTIFICACOES
 import { CentralNotificacoes } from "../../joca/notificacoes/CentralNotificacoes";
 import {
@@ -347,6 +348,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               void navigate({ to: "/archive" });
             }}
           />
+          <RotinasDoRodape />
         </>
       )}
       <SidebarThreadUndoNotice />

@@ -16,6 +16,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2DomainEvent,
   type ScheduledTask,
 } from "@t3tools/contracts";
@@ -27,6 +28,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import { makeTurnItem } from "../../testkit/PersistenceFixtures.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -229,6 +231,13 @@ function seedEventsFromRecords(
       threadId: data.thread.id,
       occurredAt,
       payload: turn,
+    })),
+    ...data.turnItems.map((item, index): OrchestrationV2DomainEvent => ({
+      id: EventId.make(`${prefix}:turn-item:${index}`),
+      type: "turn-item.updated",
+      threadId: data.thread.id,
+      occurredAt,
+      payload: item,
     })),
   ];
 }
@@ -464,7 +473,8 @@ describe("IdleCompactionService", () => {
           });
           yield* Deferred.await(done);
         }).pipe(Effect.provide(runtimeLayer), Effect.withTracer(tracer));
-        expect(historyReads).toBe(test.reads);
+        // The second read looks for work since the last save.
+        expect(historyReads).toBe(test.reads * 2);
         expect(dispatches).toBe(test.reads);
       });
     },
@@ -776,6 +786,146 @@ describe("IdleCompactionService", () => {
       // Dispatching now spends the run's one idempotent command id while dispatch still treats
       // the run as busy, so the compaction never starts once the checkpoint lands.
       expect(dispatches).toBe(0);
+    }),
+  );
+
+  // JOCA: C-IDLE — run 1 is the request, run 2 its automatic save, run 3 what came after. The
+  // service reads this from storage, so a restart between two saves changes nothing.
+  const notice = {
+    createdBy: "agent",
+    creationSource: "server",
+    notification: {
+      source: { kind: "background_task" },
+      outcome: "completed",
+      summary: "Tests finished",
+    },
+  } as const;
+  it.effect.each([
+    { label: "a background task ended", after: notice, sends: "compact" },
+    {
+      label: "the app went on after a restart",
+      after: { createdBy: "agent", creationSource: "server" },
+      sends: "compact",
+    },
+    {
+      label: "a scheduled task fired",
+      after: { createdBy: "user", scheduledTaskId: ScheduledTaskId.make("check") },
+      sends: "compact",
+    },
+    {
+      label: "a scheduled task used a tool",
+      after: { createdBy: "user", scheduledTaskId: ScheduledTaskId.make("check") },
+      runs: "date",
+      sends: "save",
+    },
+    { label: "a notice only led to commands", after: notice, runs: "date", sends: "compact" },
+    {
+      label: "a bot's result arrived",
+      after: {
+        ...notice,
+        notification: {
+          ...notice.notification,
+          source: { kind: "system", launchedThreadId: ThreadId.make("bot") },
+        },
+      },
+      sends: "save",
+    },
+    { label: "the person wrote", after: {}, sends: "save" },
+    {
+      label: "the chat that launched it wrote",
+      after: { createdBy: "agent", creationSource: "mcp" },
+      sends: "save",
+    },
+    { label: "the person wrote while it was saving", after: notice, steered: true, sends: "save" },
+    { label: "a notice led to edited files", after: notice, edits: true, sends: "save" },
+    { label: "the save before had failed", after: notice, saveFailed: true, sends: "save" },
+  ] as const)("asks for another save only after real work: $label", (test) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const base = records({ cacheExpiresInMs: 2 * MINUTE_MS });
+      const request = base.messages[0]!;
+      const run = (ordinal: number, userMessageId: MessageId) => ({
+        ...base.runs[0]!,
+        id: RunId.make(`run-${ordinal}`),
+        ordinal,
+        userMessageId,
+      });
+      const saveId = MessageId.make(`idle-save:${threadId}:${runId}`);
+      const afterId = MessageId.make("message-after");
+      const last = run(3, afterId);
+      const data: IdleCompactionRecords = {
+        ...base,
+        runs: [
+          base.runs[0]!,
+          { ...run(2, saveId), status: "saveFailed" in test ? "failed" : "completed" },
+          last,
+        ],
+        messages: [
+          request,
+          {
+            ...request,
+            id: saveId,
+            runId: RunId.make("run-2"),
+            text: "/save --auto",
+            createdBy: "agent",
+            creationSource: "server",
+            idleCompaction: "beforeCacheExpires",
+          },
+          { ...request, id: afterId, runId: last.id, ...test.after },
+          ...("steered" in test
+            ? [{ ...request, id: MessageId.make("message-steer"), runId: RunId.make("run-2") }]
+            : []),
+        ],
+        providerThreads: [{ ...base.providerThreads[0]!, lastRunOrdinal: 3 }],
+        turnItems:
+          "edits" in test
+            ? [
+                makeTurnItem(threadId, TurnItemId.make("edit"), at(), {
+                  type: "file_change",
+                  runId: last.id,
+                  fileName: "notes.md",
+                }),
+              ]
+            : "runs" in test
+              ? [
+                  makeTurnItem(threadId, TurnItemId.make("command"), at(), {
+                    type: "command_execution",
+                    runId: last.id,
+                    input: test.runs,
+                  }),
+                ]
+              : [],
+      };
+      const dispatched: Array<string> = [];
+      const done = yield* Deferred.make<void>();
+      const runtimeLayer = makeIdleCompactionRuntime({
+        settings: { idleCompaction: "beforeCacheExpires" },
+        onDispatch: (commandId) => {
+          dispatched.push(commandId);
+          Deferred.doneUnsafe(done, Effect.void);
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({ events: seedEventsFromRecords(data, "since-save") });
+        const service = yield* IdleCompactionService.make;
+        yield* service.start();
+        yield* Effect.yieldNow;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("since-save-completed"),
+              type: "run.updated",
+              threadId,
+              runId: last.id,
+              occurredAt: at(),
+              payload: last,
+            },
+          ],
+        });
+        yield* Deferred.await(done);
+      }).pipe(Effect.provide(runtimeLayer));
+      expect(dispatched).toEqual([`server:idle-${test.sends}:${threadId}:${last.id}`]);
     }),
   );
 

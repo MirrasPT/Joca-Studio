@@ -8,12 +8,11 @@ import {
   type ClientSettingsPatch,
 } from "@t3tools/contracts/settings";
 import { type Msg, msg, T, useGT, useMessages } from "gt-react";
-import { ArrowDownUpIcon, EllipsisIcon } from "lucide-react";
+import { ArrowDownUpIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 
 import {
   Menu,
-  MenuCheckboxItem,
   MenuGroup,
   MenuGroupLabel,
   MenuPopup,
@@ -25,7 +24,6 @@ import {
 import { SidebarHeaderIconButton } from "../../components/sidebar/SidebarThreadHeader";
 import { toastManager } from "../../components/ui/toast";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
-import { mudarGrupoDasRotinas, useGrupoDasRotinas } from "./barStore";
 import { textoDoEcra } from "~/joca/i18n/texto";
 
 // Pela ordem que o dono pediu: alfabética, mais recente, a trabalhar, manual, data de criação.
@@ -100,36 +98,7 @@ export function JocaSidebarSortMenu() {
             ))}
           </MenuRadioGroup>
         </MenuGroup>
-        <MenuSeparator />
-        <MostrarRotinas />
       </MenuPopup>
     </Menu>
-  );
-}
-
-/** The flat list has no order to choose, but its routines hide and come back too. */
-export function MenuDasRotinas() {
-  const gt = useGT();
-  return (
-    <Menu>
-      <MenuTrigger render={<SidebarHeaderIconButton label={gt`Options`} />}>
-        <EllipsisIcon />
-      </MenuTrigger>
-      <MenuPopup align="end" className="w-56">
-        <MostrarRotinas />
-      </MenuPopup>
-    </Menu>
-  );
-}
-
-function MostrarRotinas() {
-  const grupoDasRotinas = useGrupoDasRotinas();
-  return (
-    <MenuCheckboxItem
-      checked={grupoDasRotinas !== "escondido"}
-      onCheckedChange={(mostrar) => mudarGrupoDasRotinas(mostrar ? "fechado" : "escondido")}
-    >
-      <T>Show routine chats</T>
-    </MenuCheckboxItem>
   );
 }

@@ -513,6 +513,8 @@ export interface FakeClaudeQueryOptions {
       ClaudeAdapter.ClaudeAgentSdkQuerySession,
       | "lostStdioRoute"
       | "mcpServerStatus"
+      | "mcpAuthenticate"
+      | "mcpSubmitOAuthCallbackUrl"
       | "readMcpResource"
       | "callMcpTool"
       | "listPermissionRules"
@@ -936,8 +938,8 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
         readMcpResource:
           options.mcp?.readMcpResource ??
           (() => Effect.die("ClaudeQueryFake: unexpected readMcpResource")),
-        mcpAuthenticate: () => Effect.succeed(null),
-        mcpSubmitOAuthCallbackUrl: () => Effect.void,
+        mcpAuthenticate: options.mcp?.mcpAuthenticate ?? (() => Effect.succeed(null)),
+        mcpSubmitOAuthCallbackUrl: options.mcp?.mcpSubmitOAuthCallbackUrl ?? (() => Effect.void),
         reconnectMcpServer: () => Effect.void,
         callMcpTool:
           options.mcp?.callMcpTool ?? (() => Effect.die("ClaudeQueryFake: unexpected callMcpTool")),

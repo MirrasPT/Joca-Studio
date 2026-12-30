@@ -130,7 +130,8 @@ export function detectVisualChanges(
         "-i",
         videoPath,
         "-vf",
-        `fps=${sampleFps},scale=${DIFF_W}:${DIFF_H},format=gray`,
+        // Without it the last picture is dropped, such as another window right before Stop.
+        `fps=${sampleFps}:eof_action=pass,scale=${DIFF_W}:${DIFF_H},format=gray`,
         "-f",
         "rawvideo",
         "-pix_fmt",
@@ -495,7 +496,13 @@ function cropRgbaRegion(
   return { rgba: sub, width: targetW, height: targetH, x0, y0 };
 }
 
-/** The picture at that moment, or the last one there is when the video has none so late. */
+/**
+ * How far back to look for the picture that was on screen: a still screen may add none for a while.
+ * Further back takes longer to read, so it comes only when nearer has none.
+ */
+const FRAME_LOOKBACKS_MS = [3000, 30_000, Number.POSITIVE_INFINITY];
+
+/** What was on screen at that moment, or the last picture there is when the video ends before. */
 async function extractFrameRgba(
   videoPath: string,
   width: number,
@@ -505,9 +512,13 @@ async function extractFrameRgba(
 ): Promise<Uint8Array> {
   const expectedBytes = width * height * 4;
   const size = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:-1:-1`;
-  // Start at the moment itself; failing that, repeat the last picture up to it, from ever further back.
-  for (const back of [0, Math.min(timestampMs, 10_000), timestampMs]) {
+  // Seeking to the moment itself gives the next picture, which may already be another window.
+  const looks = new Set(FRAME_LOOKBACKS_MS.map((back) => Math.min(timestampMs, back)));
+  for (const back of looks) {
     const seconds = (ms: number) => (ms / 1000).toFixed(3);
+    // Pictures after the moment are left out, so that with none before it the next look goes further.
+    // From the start there is no further: the first picture is the one to show.
+    const until = back < timestampMs ? `trim=end=${seconds(back + 34)},` : "";
     const res = await runFfmpeg(
       [
         "-v",
@@ -517,7 +528,7 @@ async function extractFrameRgba(
         "-i",
         videoPath,
         "-vf",
-        back === 0 ? size : `tpad=stop=-1:stop_mode=clone,trim=start=${seconds(back)},${size}`,
+        `${until}fps=15:start_time=0,tpad=stop=-1:stop_mode=clone,trim=start=${seconds(back)},${size}`,
         "-frames:v",
         "1",
         "-f",

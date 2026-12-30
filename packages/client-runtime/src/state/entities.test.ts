@@ -78,6 +78,19 @@ describe("V2 client presentation", () => {
     expect(shell.pendingBackgroundTasks).toEqual(pendingBackgroundTasks);
   });
 
+  // JOCA: a chat is open, archived or deleted; one settled before this shows as an open one.
+  it("presents a settled shell as an open chat and keeps the stored state in its source", () => {
+    const settledAt = DateTime.makeUnsafe("2026-06-01T00:00:00.000Z");
+    const shell = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      settledOverride: "settled",
+      settledAt,
+    });
+
+    expect(shell).toMatchObject({ settledOverride: null, settledAt: null, archivedAt: null });
+    expect(shell.source).toMatchObject({ settledOverride: "settled", settledAt });
+  });
+
   it("keeps a failed latest run failed while background tasks are still pending", () => {
     const shell = presentThreadShell(environmentId, {
       ...v2ThreadShell,

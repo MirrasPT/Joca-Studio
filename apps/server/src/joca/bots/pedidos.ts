@@ -8,6 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { isAutomaticIdleMessage } from "../../orchestration-v2/IdleCompaction.ts";
 import { isAwaitedWork } from "../../orchestration-v2/RestartBackgroundNote.ts";
 import { eDaRotina } from "../assistente/rotinas/dono.ts";
 
@@ -34,15 +35,20 @@ export interface TrabalhoAcabado {
 
 type Mensagem = Pick<
   OrchestrationV2ConversationMessage,
+  | "attachments"
   | "createdAt"
   | "createdBy"
+  | "creationSource"
   | "delegatedCompletion"
   | "id"
+  | "idleCompaction"
   | "linkedSender"
   | "notification"
+  | "role"
   | "runId"
   | "scheduledTaskId"
   | "senderThreadId"
+  | "text"
 >;
 
 /** The run a chat was on at `instante`: the one that launched what was launched then. */
@@ -85,6 +91,8 @@ export function quemPediu(input: {
         mensagem.linkedSender.threadId === lancador.threadId;
   const eAviso = (mensagem: Mensagem) =>
     mensagem.notification !== undefined || mensagem.delegatedCompletion !== undefined;
+  /** Runs of the app's own save or compaction: however they end, they answer nobody. */
+  const daApp = new Set<RunId>();
   let anterior: OrchestrationV2Run | undefined;
   for (const run of input.runs.toSorted((a, b) => a.ordinal - b.ordinal)) {
     if (run.status === "rolled_back") continue;
@@ -93,6 +101,15 @@ export function quemPediu(input: {
       run.restartContinuationOfRunId ??
       run.manualContinuationOfRunId ??
       run.usageLimitContinuationOfRunId;
+    // Unless someone else wrote into it, or into what went on from it after a restart.
+    if (
+      ((abriu !== undefined && isAutomaticIdleMessage(abriu)) ||
+        (continua !== undefined && daApp.has(continua))) &&
+      !mensagens.some((mensagem) => mensagem !== abriu && mensagem.runId === run.id)
+    ) {
+      daApp.add(run.id);
+      continue;
+    }
     const daRotina = eDaRotina(abriu, input.temRotina);
     // Taken out of the queue unread, or held there until a person looks: whatever it would have
     // carried on with stands as it was.

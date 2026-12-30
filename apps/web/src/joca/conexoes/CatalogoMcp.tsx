@@ -1,6 +1,7 @@
 // Joca Studio — CONEXOES: «Adicionar com um clique». Os servidores mais usados, já configurados: o dono
-// escolhe, cola a chave se o serviço a pedir, e inicia sessão num chat novo do JOCA (o aviso de entrada
-// do agente aparece lá). A Google entra pelas contas do gws (o MCP dela exige um cliente OAuth próprio).
+// escolhe, escreve a chave ou o endereço se o serviço os pedir, e inicia sessão num chat novo do JOCA
+// (o aviso de entrada do agente aparece lá). A Google entra pelas contas do gws (o MCP dela exige um
+// cliente OAuth próprio).
 import type {
   EnvironmentId,
   JocaConnectionLoginInput,
@@ -31,10 +32,20 @@ import { Label } from "../../components/ui/label";
 import { toastManager } from "../../components/ui/toast";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { avisarSeFalhou } from "../assistente/avisos/rpc";
-import { CATALOGO, configDoCatalogo, pedeConta, type ServidorDoCatalogo } from "./catalogo";
+import {
+  CATALOGO,
+  configDoCatalogo,
+  enderecoDaInstalacao,
+  pedeConta,
+  type ServidorDoCatalogo,
+} from "./catalogo";
 import { tentarLigacao } from "./rpc";
 
 const abrirFora = (endereco: string) => window.open(endereco, "_blank", "noopener,noreferrer");
+
+/** The installation's address the owner has to type, for services each one can host. */
+const instalacaoDe = ({ destino }: ServidorDoCatalogo) =>
+  destino !== null && "caminho" in destino ? destino : null;
 
 export function CatalogoMcp(props: {
   readonly environmentId: EnvironmentId;
@@ -53,7 +64,7 @@ export function CatalogoMcp(props: {
   const m = useMessages();
   const navigate = useNavigate();
   const [filtro, setFiltro] = useState("");
-  const [aPedirChave, setAPedirChave] = useState<ServidorDoCatalogo | null>(null);
+  const [aPreencher, setAPreencher] = useState<ServidorDoCatalogo | null>(null);
   const [aEntrar, setAEntrar] = useState<string | null>(null);
 
   const termo = filtro.trim().toLowerCase();
@@ -83,8 +94,8 @@ export function CatalogoMcp(props: {
     });
   };
 
-  const gravar = async (servidor: ServidorDoCatalogo, chave: string | null) => {
-    const config = configDoCatalogo(servidor, chave);
+  const gravar = async (servidor: ServidorDoCatalogo, escrito: string | null) => {
+    const config = configDoCatalogo(servidor, escrito);
     if (config === null || !(await props.onGravar(servidor.id, config))) return false;
     toastManager.add({ type: "success", title: gt`${{ name: servidor.nome }} added` });
     if (pedeConta(servidor) && !props.naGuia) void entrar(servidor);
@@ -100,8 +111,8 @@ export function CatalogoMcp(props: {
       });
       return;
     }
-    if (servidor.entrada.tipo === "chave") {
-      setAPedirChave(servidor);
+    if (servidor.entrada.tipo === "chave" || instalacaoDe(servidor) !== null) {
+      setAPreencher(servidor);
       return;
     }
     void gravar(servidor, null);
@@ -214,16 +225,16 @@ export function CatalogoMcp(props: {
         ) : null}
       </div>
       <Dialog
-        open={aPedirChave !== null}
+        open={aPreencher !== null}
         onOpenChange={(open) => {
-          if (!open) setAPedirChave(null);
+          if (!open) setAPreencher(null);
         }}
       >
-        {aPedirChave === null ? null : (
-          <DialogoChave
-            key={aPedirChave.id}
-            servidor={aPedirChave}
-            onFechar={() => setAPedirChave(null)}
+        {aPreencher === null ? null : (
+          <DialogoAdicionar
+            key={aPreencher.id}
+            servidor={aPreencher}
+            onFechar={() => setAPreencher(null)}
             onGravar={gravar}
           />
         )}
@@ -232,23 +243,28 @@ export function CatalogoMcp(props: {
   );
 }
 
-function DialogoChave(props: {
+function DialogoAdicionar(props: {
   readonly servidor: ServidorDoCatalogo;
   readonly onFechar: () => void;
-  readonly onGravar: (servidor: ServidorDoCatalogo, chave: string) => Promise<boolean>;
+  readonly onGravar: (servidor: ServidorDoCatalogo, escrito: string) => Promise<boolean>;
 }) {
   const gt = useGT();
   const id = useId();
   const { servidor } = props;
-  const [chave, setChave] = useState("");
+  const [escrito, setEscrito] = useState("");
   const [aGravar, setAGravar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const ondeObter = servidor.entrada.tipo === "chave" ? servidor.entrada.ondeObter : null;
+  const instalacao = instalacaoDe(servidor);
+  const endereco = instalacao && enderecoDaInstalacao(escrito, instalacao.caminho);
 
   const gravar = async () => {
-    if (chave.trim() === "") return setErro(gt`Paste the key.`);
+    if (instalacao === null && escrito.trim() === "") return setErro(gt`Paste the key.`);
+    if (configDoCatalogo(servidor, escrito) === null) {
+      return setErro(gt`Enter the full address, starting with https://.`);
+    }
     setAGravar(true);
-    const ok = await props.onGravar(servidor, chave);
+    const ok = await props.onGravar(servidor, escrito);
     setAGravar(false);
     if (ok) props.onFechar();
   };
@@ -266,19 +282,22 @@ function DialogoChave(props: {
         <DialogHeader>
           <DialogTitle>{gt`Add ${{ name: servidor.nome }}`}</DialogTitle>
           <DialogDescription>
-            {gt`Paste the key from your account. It's kept in this machine's secret store.`}
+            {instalacao === null
+              ? gt`Paste the key from your account. It's kept in this machine's secret store.`
+              : gt`Enter the address where you open ${{ name: servidor.nome }}. Then sign in with your account.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-2">
-            <Label htmlFor={`${id}-chave`}>{gt`Key`}</Label>
+            <Label htmlFor={`${id}-campo`}>{instalacao === null ? gt`Key` : gt`Address`}</Label>
             <Input
-              id={`${id}-chave`}
-              type="password"
-              autoComplete="new-password"
-              value={chave}
+              id={`${id}-campo`}
+              {...(instalacao === null
+                ? { type: "password", autoComplete: "new-password" }
+                : { type: "text", inputMode: "url", placeholder: "https://example.com" })}
+              value={escrito}
               onChange={(event) => {
-                setChave(event.target.value);
+                setEscrito(event.target.value);
                 setErro(null);
               }}
             />
@@ -293,6 +312,28 @@ function DialogoChave(props: {
                 {gt`Get the key`}
                 <ExternalLinkIcon aria-hidden className="size-3.5" />
               </Button>
+            )}
+            {instalacao === null ? null : (
+              <Button
+                type="button"
+                size="xs"
+                variant="link"
+                className="self-start"
+                onClick={() => {
+                  setEscrito(instalacao.nuvem);
+                  setErro(null);
+                }}
+              >
+                {gt`Use ${{ address: instalacao.nuvem }}`}
+              </Button>
+            )}
+            {endereco === null ? null : (
+              <p className="text-muted-foreground text-xs" aria-live="polite">
+                {gt`Will be saved as:`}{" "}
+                <span className="break-all text-foreground" data-joca-sem-traducao>
+                  {endereco}
+                </span>
+              </p>
             )}
             {erro === null ? null : (
               <p role="alert" className="text-destructive text-sm">

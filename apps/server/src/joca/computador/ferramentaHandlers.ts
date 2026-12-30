@@ -452,7 +452,7 @@ export const layerStandard = McpToolAccess.toLayer(
           const mode = yield* control.update(threadId, {
             target: { app: apps.join(", "), windowId },
           });
-          const why = refusedInMode(step.action, mode ?? "separate");
+          const why = refusedInMode(step, mode ?? "separate", platform);
           if (why !== undefined) return yield* fail("capability_denied", why);
           yield* control.gate(since);
           yield* control.unread(threadId);

@@ -23,7 +23,7 @@ import {
 } from "@t3tools/shared/thirdPartyLicenses";
 
 // JOCA: LICENCAS
-import { jocaAttribution, JOCA_PROJECT_NOTICE_NAME } from "../../joca/licenca";
+import { jocaAttribution } from "../../joca/licenca";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -270,9 +270,8 @@ export function OpenSourceLicensesPanel() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [openEntryKey, setOpenEntryKey] = useState<string | null>(null);
   const manifest = result._tag === "Success" ? result.value : null;
-  // JOCA: LICENCAS — o aviso do projeto (T3 Code, MIT) fica fixo no topo e fora da lista pesquisável.
-  const projectEntry = manifest?.entries.find((entry) => entry.name === JOCA_PROJECT_NOTICE_NAME);
-  const entries = (manifest?.entries ?? []).filter((entry) => entry !== projectEntry);
+  // JOCA: LICENCAS — o texto da licença do projeto (T3 Code, MIT) está nesta lista, como os outros.
+  const entries = manifest?.entries ?? [];
   const filteredEntries = filterThirdPartyLicenseEntries(entries, query, messages);
   const errorMessage =
     result._tag === "Failure" && !result.waiting
@@ -293,15 +292,6 @@ export function OpenSourceLicensesPanel() {
         <p className="px-3 py-3 text-sm/6 text-muted-foreground sm:px-4" data-joca-sem-traducao>
           {jocaAttribution(locale)}
         </p>
-        {projectEntry ? (
-          <LicenseNoticeRow
-            entry={projectEntry}
-            open={openEntryKey === thirdPartyLicenseEntryKey(projectEntry)}
-            onOpenChange={(open) =>
-              setOpenEntryKey(open ? thirdPartyLicenseEntryKey(projectEntry) : null)
-            }
-          />
-        ) : null}
       </SettingsSection>
       <SettingsSection
         // JOCA: U8

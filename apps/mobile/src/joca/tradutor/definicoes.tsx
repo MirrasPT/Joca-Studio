@@ -20,6 +20,7 @@ import { useServerConfigs, useThreadShells } from "../../state/entities";
 import { personSync, usePersonSettings } from "../definicoes/pessoa";
 import { SearchTargetRow } from "../definicoes/alvo";
 import type { JocaSettingsRenderer } from "../definicoes/tipos";
+import { Instructions, Terms } from "./termos";
 import { translator, useTranslationOptions, useTranslatorMachines } from "./rpc";
 
 interface Choice<T> {
@@ -185,6 +186,10 @@ function Settings() {
     { value: "all", label: gt`All terms` },
     { value: "none", label: gt`No terms` },
   ];
+  const details: Choice<JocaPersonSettings["jocaTranslatorDetail"]>[] = [
+    { value: "short", label: gt`Short` },
+    { value: "long", label: gt`Longer, with an example` },
+  ];
   const configs = useServerConfigs();
   const providers = [...configs.values()].flatMap((config) => config.providers);
   const model = person.jocaTranslatorModel;
@@ -231,6 +236,23 @@ function Settings() {
           explanations.find((item) => item.value === person.jocaTranslatorExplanations)?.label ?? ""
         }
         onChange={(jocaTranslatorExplanations) => change({ jocaTranslatorExplanations })}
+      />
+      {person.jocaTranslatorExplanations !== "none" && (
+        <Picker
+          id="tradutor-detalhe"
+          title={gt`Length of explanations`}
+          items={details}
+          current={details.find((item) => item.value === person.jocaTranslatorDetail)?.label ?? ""}
+          onChange={(jocaTranslatorDetail) => change({ jocaTranslatorDetail })}
+        />
+      )}
+      <Instructions
+        value={person.jocaTranslatorInstructions}
+        onChange={(jocaTranslatorInstructions) => change({ jocaTranslatorInstructions })}
+      />
+      <Terms
+        terms={person.jocaTranslatorTerms}
+        onChange={(jocaTranslatorTerms) => change({ jocaTranslatorTerms })}
       />
       {targets.length > 0 && (
         <Picker

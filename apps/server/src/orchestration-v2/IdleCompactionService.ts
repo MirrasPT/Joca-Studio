@@ -23,6 +23,8 @@ import {
   IDLE_SAVE_MESSAGE_PREFIX,
   IDLE_SAVE_TEXT,
   idleCompactionWindow,
+  isWorkRequest,
+  lastSavedRun,
 } from "./IdleCompaction.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -59,6 +61,39 @@ export const make = Effect.gen(function* () {
       return null;
     const nextRunMs = Date.parse(task.nextRunAt);
     return Number.isFinite(nextRunMs) ? nextRunMs : null;
+  });
+
+  // JOCA: C-IDLE — read from storage, so it holds after a restart.
+  /** Whether anyone asked for something, or files changed or tasks started, since the last save. */
+  const workedSinceSave = Effect.fn("IdleCompactionService.workedSinceSave")(function* (
+    threadId: ThreadId,
+  ) {
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+    const saved = lastSavedRun(runs);
+    if (saved === undefined) return true;
+    const since = runs.filter((run) => run.ordinal >= saved.ordinal).map((run) => run.id);
+    // The save's own run too: a message can be steered into it.
+    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+      messageRoles: ["user"],
+      messageRunIds: since,
+    });
+    if (messages.some(isWorkRequest)) return true;
+    // What the save itself wrote does not count.
+    const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemRunIds: since.filter((id) => id !== saved.id),
+      turnItemTypes: ["file_change", "subagent"],
+    });
+    if (turnItems.length > 0) return true;
+    // A routine works through tools: a post published or an email sent leaves no file behind.
+    const routineRuns = messages.flatMap((message) =>
+      message.scheduledTaskId !== undefined && message.runId !== null ? [message.runId] : [],
+    );
+    if (routineRuns.length === 0) return false;
+    const { turnItems: tools } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemRunIds: routineRuns.filter((id) => id !== saved.id),
+      turnItemTypes: ["dynamic_tool", "command_execution"],
+    });
+    return tools.length > 0;
   });
 
   const compactWhenDue = Effect.fn("IdleCompactionService.compactWhenDue")(
@@ -165,7 +200,8 @@ export const make = Effect.gen(function* () {
           if (Option.isNone(waited) || waited.value) continue;
         }
         // JOCA: C-IDLE — primeiro `/save --auto`; quando esse turno acaba, o `/compact`.
-        const save = window.action === "save";
+        // Sem trabalho desde o último save não há nada a gravar: compacta à mesma hora.
+        const save = window.action === "save" && (yield* workedSinceSave(threadId));
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           // One compaction per completed run, even across duplicate events.

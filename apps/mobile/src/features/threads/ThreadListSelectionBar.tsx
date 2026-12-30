@@ -4,7 +4,11 @@ import {
   resolveThreadListSnoozeMenuSelection,
   resolveThreadListSnoozePresets,
 } from "@t3tools/client-runtime/state/thread-list";
-import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  ADIAR_A_VISTA,
+  CONCLUIR_A_VISTA,
+  type SnoozePreset,
+} from "@t3tools/client-runtime/state/thread-settled";
 import {
   areAllVisibleThreadsSelected,
   beginThreadSelectionDelete,
@@ -419,7 +423,7 @@ function ThreadListSelectionBar(props: {
           disabled: busy || plan.unsettle.length === 0,
           onPress: props.onUnsettle,
         }
-      : plan.primaryAction === "archive"
+      : plan.primaryAction === "archive" || !CONCLUIR_A_VISTA
         ? {
             label: archiveLabel,
             icon: "archivebox",
@@ -444,7 +448,7 @@ function ThreadListSelectionBar(props: {
     ...(!secondaryIsWake && plan.unsnooze.length > 0
       ? [{ id: "unsnooze", title: wakeLabel, image: "clock" }]
       : []),
-    ...(secondaryIsWake && plan.snooze.length > 0
+    ...(ADIAR_A_VISTA && secondaryIsWake && plan.snooze.length > 0
       ? [
           {
             id: "snooze",
@@ -462,7 +466,7 @@ function ThreadListSelectionBar(props: {
     ...(plan.markUnread.length > 0
       ? [{ id: "mark-unread", title: markUnreadLabel, image: "envelope.badge" }]
       : []),
-    ...(plan.primaryAction !== "archive" && plan.archive.length > 0
+    ...(CONCLUIR_A_VISTA && plan.primaryAction !== "archive" && plan.archive.length > 0
       ? [{ id: "archive", title: archiveLabel, image: "archivebox" }]
       : []),
     ...(plan.delete.length > 0
@@ -649,7 +653,7 @@ function ThreadListSelectionBar(props: {
             >
               {secondaryButtonFace(!busy && plan.unsnooze.length > 0)}
             </Pressable>
-          ) : snoozeEnabled ? (
+          ) : !ADIAR_A_VISTA ? null : snoozeEnabled ? (
             <Menu
               accessibilityLabel={secondaryLabel}
               title={gt`Snooze until`}

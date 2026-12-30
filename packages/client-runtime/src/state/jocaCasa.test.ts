@@ -300,7 +300,7 @@ const chat = (
     createdAt,
     archivedAt: options.archived ? createdAt : null,
     deletedAt: options.deleted ? createdAt : null,
-    settledOverride: options.settled ? ("settled" as const) : null,
+    source: { settledOverride: options.settled ? ("settled" as const) : null },
     lineage: {
       rootThreadId: ThreadId.make(parent ?? id),
       parentThreadId: parent ? ThreadId.make(parent) : null,

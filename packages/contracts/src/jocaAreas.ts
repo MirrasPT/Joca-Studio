@@ -20,5 +20,6 @@ export * from "./jocaPreferencias.ts";
 export * from "./jocaSkills.ts";
 export * from "./jocaTradutor.ts";
 export * from "./jocaTradutorEstado.ts";
+export * from "./jocaTradutorTermos.ts";
 export * from "./jocaVirtual.ts";
 export * from "./jocaVozFora.ts";

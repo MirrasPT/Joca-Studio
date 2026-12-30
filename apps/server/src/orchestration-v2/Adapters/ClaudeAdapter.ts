@@ -388,6 +388,12 @@ const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
 // A /compact of a large session takes minutes; one still running after this is stuck.
 const CLAUDE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 
+/** As long as `McpSignIn` keeps the session open for an approval in the browser. */
+const CLAUDE_SIGN_IN_PROCESS_TIMEOUT = "10 minutes";
+
+export const claudeSignInNotStarted = (server: string) =>
+  `Claude couldn't start the sign-in to ${server}. Try again; if it keeps failing, check Claude in Settings → Providers.`;
+
 // Claude Code's isEnvTruthy.
 function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
@@ -17857,6 +17863,82 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           return { compacted, afterTokenCount, tokensAtCut, exited: query.exited };
         }, scopedInSession);
 
+        // A sign-in needs no conversation, so while Claude is idle each server gets a process of its
+        // own: nothing is sent, resumed or saved, and Claude keeps the credential as it always does.
+        const signInProcesses = new Map<
+          string,
+          { readonly query: ClaudeAgentSdkQuerySession; readonly scope: Scope.Closeable }
+        >();
+        const closeSignInProcess = Effect.fnUntraced(function* (server: string) {
+          const signIn = signInProcesses.get(server);
+          if (signIn === undefined) return;
+          signInProcesses.delete(server);
+          yield* Scope.close(signIn.scope, Exit.void);
+        });
+        const openSignInProcess = Effect.fn("ClaudeAdapter.openSignInProcess")(function* (
+          providerThread: OrchestrationV2ProviderThread,
+          server: string,
+        ) {
+          yield* closeSignInProcess(server);
+          const threadId = providerThread.appThreadId ?? input.threadId;
+          const { runtimePolicy } = input;
+          const launchArgSettings = yield* readClaudeLaunchArgSettings({
+            settings: adapterOptions.settings,
+            cwd: runtimePolicy.cwd,
+            fileSystem,
+            path,
+          });
+          const { mcpServers, sdkSettings } = claudeMcpQueryOverrides({
+            mcpSession: yield* mcpSessions.read(threadId),
+            readOnlySandbox: true,
+          });
+          const querySettings = withThreadSkillSettings(
+            launchArgSettings === undefined
+              ? undefined
+              : claudeSdkLaunchArgSettings(launchArgSettings),
+            sdkSettings,
+          );
+          const open = queryRunner.open({
+            threadId,
+            providerSessionId: input.providerSessionId,
+            untracked: true,
+            options: {
+              ...makeClaudeQueryOptions({
+                modelSelection: input.modelSelection,
+                modelCatalog,
+                nativeThreadId: yield* queryRunner.allocateSessionId,
+                resume: false,
+                cwd: runtimePolicy.cwd,
+                settings: adapterOptions.settings,
+                environment: {
+                  ...adapterOptions.environment,
+                  ...ProviderAdapter.runtimePolicyEnvironment(runtimePolicy),
+                },
+                ...(querySettings === undefined ? {} : { sdkSettings: querySettings }),
+                ...(mcpServers === undefined ? {} : { mcpServers }),
+              }),
+              persistSession: false,
+            },
+          });
+          const scope = yield* Scope.fork(sessionScope);
+          const query = yield* Effect.acquireRelease(
+            adapterOptions.installationGate === undefined
+              ? open
+              : adapterOptions.installationGate.execute(adapterOptions.instanceId, open),
+            (opened) => opened.close.pipe(Effect.ignore),
+          ).pipe(
+            Scope.provide(scope),
+            Effect.onError(() => Scope.close(scope, Exit.void)),
+          );
+          const signIn = { query, scope };
+          signInProcesses.set(server, signIn);
+          // Nobody says when a person gives up, and a chat in use never closes its session.
+          yield* Effect.suspend(() =>
+            signInProcesses.get(server) === signIn ? closeSignInProcess(server) : Effect.void,
+          ).pipe(Effect.delay(CLAUDE_SIGN_IN_PROCESS_TIMEOUT), Effect.forkIn(sessionScope));
+          return query;
+        });
+
         const prepareCompaction = Effect.fn("ClaudeAdapter.prepareCompaction")(
           function* (prepareInput: {
             readonly providerThread: OrchestrationV2ProviderThread;
@@ -18438,17 +18520,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               providerThread,
               server,
             }) {
-              const liveQuery = yield* liveQueryForThread(providerThread);
-              const authorizationUrl = yield* liveQuery.query.mcpAuthenticate(server).pipe(
+              const live = yield* liveQueryForThread(providerThread).pipe(Effect.option);
+              const authorizationUrl = yield* (
+                Option.isSome(live)
+                  ? closeSignInProcess(server).pipe(Effect.as(live.value.query))
+                  : openSignInProcess(providerThread, server)
+              ).pipe(
+                Effect.flatMap((query) => query.mcpAuthenticate(server)),
                 Effect.mapError(
                   () =>
                     // oxlint-disable-next-line t3code/require-error-cause -- RPC wire error with no cause field; clients show only this detail
                     new ProviderMcpSignInError({
                       server,
-                      detail: `Claude couldn't start the sign-in to ${server}.`,
+                      detail: claudeSignInNotStarted(server),
                     }),
                 ),
+                Effect.onError(() => closeSignInProcess(server)),
               );
+              if (authorizationUrl === null) yield* closeSignInProcess(server);
               return { authorizationUrl };
             }),
             reconnect: Effect.fn("ClaudeAdapter.mcpSignIn.reconnect")(function* ({
@@ -18473,21 +18562,39 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               callbackUrl,
             }) {
               const fail = (detail: string) => new ProviderMcpSignInError({ server, detail });
-              const liveQuery = yield* liveQueryForThread(providerThread);
-              const statuses = yield* liveQuery.query.mcpServerStatus.pipe(
+              const live = yield* liveQueryForThread(providerThread).pipe(Effect.option);
+              const signIn = signInProcesses.get(server);
+              const query =
+                signIn?.query ??
+                (Option.isSome(live)
+                  ? live.value.query
+                  : yield* new ProviderAdapter.ProviderAdapterSessionStoppedError({
+                      driver: CLAUDE_PROVIDER,
+                    }));
+              // The conversation's own process may have started while the sign-in was open.
+              const finish = Effect.gen(function* () {
+                if (Option.isSome(live)) {
+                  const { options, program } = live.value;
+                  stalledMcpServers.delete(startupKey(options, program, server));
+                  if (signIn !== undefined) {
+                    yield* live.value.query.reconnectMcpServer(server).pipe(Effect.ignore);
+                  }
+                }
+                yield* closeSignInProcess(server);
+              });
+              const statuses = yield* query.mcpServerStatus.pipe(
                 Effect.mapError(() => fail(`Claude couldn't finish the sign-in to ${server}.`)),
               );
               // A browser on this machine may already have finished it on Claude's own page.
               if (statuses.find((status) => status.name === server)?.status === "connected") {
-                stalledMcpServers.delete(startupKey(liveQuery.options, liveQuery.program, server));
-                return;
+                return yield* finish;
               }
               const pasted = yield* Effect.try({
                 try: () => pastedUrl(callbackUrl).toString(),
                 catch: () =>
                   fail("That isn't an address. Paste the whole address from your browser."),
               });
-              yield* liveQuery.query
+              yield* query
                 .mcpSubmitOAuthCallbackUrl({ server, callbackUrl: pasted })
                 .pipe(
                   Effect.mapError(() =>
@@ -18497,7 +18604,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   ),
                 );
               // The CLI reconnects after its own callback page, but not after a pasted address.
-              yield* liveQuery.query
+              yield* query
                 .reconnectMcpServer(server)
                 .pipe(
                   Effect.mapError(() =>
@@ -18506,6 +18613,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     ),
                   ),
                 );
+              yield* finish;
             }),
           },
           stopTask: Effect.fn("ClaudeAdapter.stopTask")(function* ({ providerThread, taskId }) {

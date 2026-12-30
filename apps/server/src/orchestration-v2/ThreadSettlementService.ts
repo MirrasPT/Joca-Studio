@@ -324,7 +324,16 @@ class ThreadSettlementServiceV2 extends Context.Service<
   }
 >()("t3/orchestration-v2/ThreadSettlementService/ThreadSettlementServiceV2") {}
 
-function autoSettlementConfigured(settings: import("@t3tools/contracts").ServerSettings): boolean {
+/**
+ * JOCA: a chat stays open until the owner archives or deletes it (2026-12-30), whatever the stored
+ * auto-settle settings say. Finished agent tasks still settle: they never consult these settings.
+ */
+const CONCLUSAO_AUTOMATICA: boolean = false;
+
+export function autoSettlementConfigured(
+  settings: import("@t3tools/contracts").ServerSettings,
+): boolean {
+  if (!CONCLUSAO_AUTOMATICA) return false;
   if (settings.sidebarAutoSettleOnMerge || settings.sidebarAutoSettleAfterDays !== null) {
     return true;
   }

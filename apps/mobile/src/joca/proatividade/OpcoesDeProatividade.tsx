@@ -23,7 +23,7 @@ export function OpcoesDeProatividade(props: {
   const niveis: Record<Nivel, { readonly nome: string; readonly explicacao: string }> = {
     passive: {
       nome: gt`Passive`,
-      explicacao: gt`Only answers what you ask. Never comes to you on its own.`,
+      explicacao: gt`Answers what you ask and brings back what its bots did for you. Never comes to you on its own.`,
     },
     balanced: {
       nome: gt`Balanced`,
@@ -54,9 +54,11 @@ export function OpcoesDeProatividade(props: {
       </SettingsSection>
       <SettingsSection
         title={gt`When it may talk to you`}
-        {...(passivo
-          ? { footer: gt`In passive mode it does not come to you; notices still arrive.` }
-          : {})}
+        footer={
+          passivo
+            ? gt`What you asked its bots for always comes back to the chat. In passive mode, the rest only arrives as notices.`
+            : gt`What you ask its bots for always comes back to the chat.`
+        }
       >
         <SettingsSwitchRow
           label={gt`Tell me when a project's work finishes`}

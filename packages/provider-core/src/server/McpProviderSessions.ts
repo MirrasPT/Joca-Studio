@@ -105,7 +105,8 @@ export class McpProviderSessions extends Context.Service<
       failure: StartupStatus | null,
     ) => Effect.Effect<void>;
     readonly clearStartupFailures: (
-      matches: (failure: StartupFailure) => boolean,
+      /** `threadId` is one thread still waiting on the server; each is asked about on its own. */
+      matches: (failure: StartupFailure, threadId: ThreadId | undefined) => boolean,
     ) => Effect.Effect<void>;
     readonly set: (config: McpProviderSessionConfig) => Effect.Effect<void>;
     readonly read: (threadId: ThreadId) => Effect.Effect<McpProviderSessionConfig | undefined>;
@@ -419,11 +420,11 @@ const make = Effect.gen(function* () {
         yield* SubscriptionRef.updateSome(failures, (current) => {
           const next = current.flatMap((row) => {
             const waiting = waitingThreads.get(row);
-            if (waiting === undefined) return matches(row) ? [] : [row];
+            if (waiting === undefined) return matches(row, undefined) ? [] : [row];
             let matched = false;
             for (const [waitingThreadId, status] of waiting.threads) {
               const { instanceId, name, definedBy, projectId } = row;
-              if (matches({ instanceId, name, definedBy, projectId, ...status })) {
+              if (matches({ instanceId, name, definedBy, projectId, ...status }, waitingThreadId)) {
                 waiting.threads.delete(waitingThreadId);
                 matched = true;
               }

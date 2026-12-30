@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 
 import { threadRuntimeCanArchive } from "./models.ts";
 import type { EnvironmentThreadShell } from "./shell.ts";
-import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
+import { canSnooze, CONCLUIR_A_VISTA, effectiveSnoozed } from "./threadSettled.ts";
 
 export type ThreadSelectionState =
   | { readonly active: false }
@@ -170,7 +170,7 @@ export function resolveBulkThreadActions(input: {
     const key = threadSelectionKey(thread);
     const canOperate = input.canOperateEnvironment(envId);
     const canTriage = canOperate || input.isTriageAllowed(envId);
-    const settlementSupported = input.settlementEnvironmentIds.has(envId);
+    const settlementSupported = CONCLUIR_A_VISTA && input.settlementEnvironmentIds.has(envId);
     const snoozeSupported = input.snoozeEnvironmentIds.has(envId);
     const pinningSupported = input.pinningEnvironmentIds.has(envId);
     const titleRegenSupported = input.titleRegenerationEnvironmentIds.has(envId);
@@ -212,7 +212,8 @@ export function resolveBulkThreadActions(input: {
         ? "unsettle"
         : archive.length > 0 &&
             input.threads.every(
-              (thread) => !input.settlementEnvironmentIds.has(thread.environmentId),
+              (thread) =>
+                !CONCLUIR_A_VISTA || !input.settlementEnvironmentIds.has(thread.environmentId),
             )
           ? "archive"
           : null;

@@ -124,3 +124,65 @@ it.effect("a click finds what its own chat just read, also after the session end
     Effect.provideService(HostProcess.Environment, { JOCA_CUA_DRIVER_PATH: process.execPath }),
   );
 });
+
+/** Refusals as `cua-driver call` v0.73.0 prints them: the structured half only, no explanation. */
+it.effect("a refusal says what to try from behind before the user's mouse", () => {
+  const refused = (event_kind: string, target_class: string) => ({
+    code: "background_unavailable",
+    event_kind,
+    suggestion: 'Retry this action with delivery_mode:"foreground".',
+    target_class,
+  });
+  let answer: unknown;
+  return Effect.gen(function* () {
+    const driver = yield* CuaDriver.CuaDriver;
+    const refusal = (tool: string, given: unknown) => {
+      answer = given;
+      return driver.call(tool, {}, Effect.void, "chat-1").pipe(
+        Effect.flip,
+        Effect.map(({ message }) => message),
+      );
+    };
+    const list = yield* refusal("set_value", { code: "option_not_found", options: ["a.stl"] });
+    expect(list).toContain("use type_text with the same element_token");
+    expect(list).toContain("a.stl");
+
+    const wheel = yield* refusal("scroll", refused("mouse_scroll", "wxWindowNR"));
+    expect(wheel).toContain("scroll with the element_token");
+    expect(wheel.indexOf("element_token")).toBeLessThan(wheel.indexOf("foreground"));
+    // The driver refuses a browser window before it looks at the element.
+    const browser = yield* refusal("scroll", refused("mouse_scroll", "Chrome_WidgetWin_1"));
+    expect(browser).not.toContain("scroll with the element_token");
+    expect(browser).toContain("act on its element_token");
+
+    const keys = yield* refusal("hotkey", refused("key_combo", "wxWindowNR"));
+    expect(keys).toContain("click the button that does the same by element_token");
+    expect(yield* refusal("click", { code: "stale_element_token" })).toMatch(
+      /^click failed: \{"code"/,
+    );
+  }).pipe(
+    Effect.provide(
+      CuaDriver.layer.pipe(
+        Layer.provide(
+          Layer.succeed(ProcessRunner.ProcessRunner, {
+            run: ({ args }: { readonly args: ReadonlyArray<string> }) =>
+              Effect.sync(() => ({
+                code: args[1] === "start_session" ? 0 : 1,
+                stdout: JSON.stringify(args[1] === "start_session" ? {} : answer),
+                stderr: "",
+                timedOut: false,
+              })),
+          } as never),
+        ),
+        Layer.provide(
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("no download here")),
+          ),
+        ),
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+    Effect.provideService(HostProcess.Environment, { JOCA_CUA_DRIVER_PATH: process.execPath }),
+  );
+});

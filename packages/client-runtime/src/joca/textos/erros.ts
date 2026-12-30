@@ -291,9 +291,55 @@ export const texts: JocaTexts = {
       "O início de sessão no Grok Build falhou. Começa outra vez.",
     "Could not load the Cursor SDK. Try signing in again.":
       "Não foi possível carregar o Grok Build. Tenta iniciar sessão outra vez.",
+
+    // Signing an agent's MCP server in: `McpSignIn.ts`, `McpClientOAuth.ts` and the adapters.
+    "This agent can't sign MCP servers in from T3 Code.":
+      "Este agente não permite iniciar sessão em servidores MCP a partir do Joca Studio.",
+    "That isn't an address. Paste the whole address from your browser.":
+      "Isso não é um endereço. Cola o endereço inteiro do teu browser.",
+    "That address isn't from this sign-in. Paste the address your browser went to after you approved.":
+      "Esse endereço não é deste início de sessão. Cola o endereço para onde o browser foi depois de aprovares.",
+    "Claude didn't accept that address. Paste the address your browser went to after you approved, or start again.":
+      "O Claude não aceitou esse endereço. Cola o endereço para onde o browser foi depois de aprovares, ou começa outra vez.",
   },
   padroes: {
     ...withValues,
+    // Signing an agent's MCP server in: `McpSignIn.ts`, `McpClientOAuth.ts` and the adapters.
+    "The sign-in to {0} expired. Close this window and sign in again.":
+      "O início de sessão em {0} expirou. Fecha esta janela e inicia sessão outra vez.",
+    "This thread was archived or deleted. Start a new thread with this agent, send a message, then sign in to {0} there.":
+      "Este chat foi arquivado ou apagado. Começa um chat novo com este agente, envia uma mensagem e inicia sessão em {0} a partir daí.",
+    "This thread can't reach its agent anymore. Start a new thread with this agent, send a message, then sign in to {0} there.":
+      "Este chat já não consegue falar com o agente. Começa um chat novo com este agente, envia uma mensagem e inicia sessão em {0} a partir daí.",
+    "Couldn't start the sign-in to {0}. Try again; if it keeps failing, check the agent in Settings → Providers.":
+      "Não foi possível começar o início de sessão em {0}. Tenta outra vez; se continuar a falhar, vê o agente em Definições → Inteligência.",
+    "Claude couldn't start the sign-in to {0}. Try again; if it keeps failing, check Claude in Settings → Providers.":
+      "O Claude não conseguiu começar o início de sessão em {0}. Tenta outra vez; se continuar a falhar, vê o Claude em Definições → Inteligência.",
+    "Couldn't finish the sign-in to {0}.": "Não foi possível acabar o início de sessão em {0}.",
+    "Claude couldn't finish the sign-in to {0}.":
+      "O Claude não conseguiu acabar o início de sessão em {0}.",
+    "Start the sign-in to {0} again.": "Começa outra vez o início de sessão em {0}.",
+    "Signed in, but {0} didn't reconnect. Restart the agent session to use it.":
+      "Sessão iniciada, mas {0} não voltou a ligar. Reinicia a sessão do agente para o usares.",
+    "Codex returned a sign-in page for {0} that T3 Code can't open.":
+      "O Codex devolveu uma página de início de sessão para {0} que o Joca Studio não consegue abrir.",
+    "Codex takes this sign-in at {0}. Finish it in a browser that can reach that address.":
+      "O Codex recebe este início de sessão em {0}. Acaba-o num browser que chegue a esse endereço.",
+    "Codex didn't finish the sign-in to {0}. Start again.":
+      "O Codex não acabou o início de sessão em {0}. Começa outra vez.",
+    "Codex didn't take the sign-in to {0}. Start again.":
+      "O Codex não recebeu o início de sessão em {0}. Começa outra vez.",
+    "{0} didn't accept the sign-in. Start again.":
+      "O serviço {0} não aceitou o início de sessão. Começa outra vez.",
+    "{0} didn't accept the sign-in ({1}). Start again.":
+      "O serviço {0} não aceitou o início de sessão ({1}). Começa outra vez.",
+    "{0} didn't finish the sign-in. Start again.":
+      "O serviço {0} não acabou o início de sessão. Começa outra vez.",
+    "The sign-in to {0} was declined.": "O início de sessão em {0} foi recusado.",
+    "Couldn't save the sign-in to {0}.": "Não foi possível guardar o início de sessão em {0}.",
+    "Couldn't reach {0}'s sign-in server.":
+      "Não foi possível chegar ao servidor de início de sessão de {0}.",
+
     // The vendor installer's results (`VendorCliInstallation.ts`).
     "Could not download the {0} installer. Check your internet connection, then try again.":
       "Não foi possível descarregar o instalador do {0}. Vê a ligação à internet e tenta outra vez.",

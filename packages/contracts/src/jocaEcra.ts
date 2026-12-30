@@ -132,6 +132,8 @@ export const JocaScreenMouseClick = Schema.Struct({
   y: Schema.Int,
   button: Schema.optionalKey(Schema.Literals(["left", "right", "middle"])),
   element: Schema.optionalKey(Schema.NullOr(JocaScreenRawElement)),
+  /** Only for a drag: when the button was let go. */
+  upMs: Schema.optionalKey(NonNegativeInt),
   /** Not a click: the person pressed the shortcut that marks a moment. */
   mark: Schema.optionalKey(Schema.Boolean),
 });

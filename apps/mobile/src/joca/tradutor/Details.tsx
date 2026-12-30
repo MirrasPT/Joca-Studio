@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { JocaMessageExtrasProps } from "@t3tools/client-runtime/state/joca-compositor";
-import type { JocaTranslationPoint } from "@t3tools/contracts";
+import {
+  type JocaMessageExtrasProps,
+  termOfDraft,
+  withTerm,
+} from "@t3tools/client-runtime/state/joca-compositor";
+import { JOCA_TERMS_MAX, type JocaTranslationPoint } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -8,6 +12,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ListInputRow } from "../../components/ui/ListInputRow";
 import { Sheet } from "../../components/ui/Sheet";
 import { SheetScrollView } from "../../components/ui/SheetScrollView";
+import { personSync, usePersonSettings } from "../definicoes/pessoa";
 import { translator } from "./rpc";
 
 interface Props {
@@ -44,6 +49,22 @@ function Table({
   const [correction, change] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const { jocaTranslatorTerms: terms } = usePersonSettings();
+  const point = selected === null ? undefined : points[selected];
+  const asTerm = point && termOfDraft({ meaning: "", ...point });
+  const withPoint = asTerm && withTerm(terms, asTerm);
+  const keepTerm = async () => {
+    if (!withPoint || busy) return;
+    setBusy(true);
+    setFailed(false);
+    const kept = await personSync.change({ jocaTranslatorTerms: withPoint }).then(
+      () => true,
+      () => false,
+    );
+    setBusy(false);
+    if (kept) close();
+    else setFailed(true);
+  };
   const submit = async () => {
     if (!message || selected === null || !correction.trim() || busy) return;
     setBusy(true);
@@ -149,7 +170,7 @@ function Table({
                 <Text
                   accessibilityRole="alert"
                   className="text-danger-foreground"
-                >{gt`Couldn’t send the correction. Try again.`}</Text>
+                >{gt`Couldn’t save it. Try again.`}</Text>
               )}
               <Pressable
                 accessibilityRole="button"
@@ -159,6 +180,16 @@ function Table({
               >
                 <Text className="text-foreground">{gt`Send correction`}</Text>
               </Pressable>
+              {withPoint && withPoint.length <= JOCA_TERMS_MAX && (
+                <Pressable
+                  accessibilityRole="button"
+                  className="min-h-11 justify-center active:opacity-70"
+                  disabled={busy}
+                  onPress={() => void keepTerm()}
+                >
+                  <Text className="text-foreground">{gt`Save to my terms`}</Text>
+                </Pressable>
+              )}
             </>
           )}
           {undo && (

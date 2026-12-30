@@ -5557,6 +5557,93 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
       }),
   );
 
+  it.effect(
+    "signs an MCP server in with no Claude process running, without sending a message",
+    () =>
+      Effect.gen(function* () {
+        const submitted: Array<string> = [];
+        const h = yield* makeClaudeHarness({
+          query: {
+            mcp: {
+              mcpAuthenticate: () => Effect.succeed("https://linear.example/authorize"),
+              mcpSubmitOAuthCallbackUrl: ({ callbackUrl }) =>
+                Effect.sync(() => void submitted.push(callbackUrl)),
+            },
+          },
+        });
+        const { providerThread } = yield* h.buildTurnInput("unused");
+        const mcpSignIn = h.runtime.mcpSignIn!;
+        const target = { providerThread, server: "linear" };
+        assert.deepEqual(yield* mcpSignIn.start(target), {
+          authorizationUrl: "https://linear.example/authorize",
+        });
+        const callbackUrl = "http://localhost:4000/callback?code=c";
+        yield* mcpSignIn.complete({ ...target, callbackUrl });
+        assert.deepEqual(submitted, [callbackUrl]);
+        assert.deepEqual(h.claude.offers(), []);
+        // The process started for the sign-in ends with it.
+        assert.strictEqual(h.claude.processCount(), 1);
+        assert.strictEqual(h.claude.closeCount(), 1);
+        const again = yield* Effect.flip(mcpSignIn.complete({ ...target, callbackUrl }));
+        assert.strictEqual(again._tag, "ProviderAdapterSessionStoppedError");
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("closes a sign-in's process when nobody finishes it, and leaves the chat's own", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        query: {
+          mcp: { mcpAuthenticate: () => Effect.succeed("https://linear.example/authorize") },
+        },
+      });
+      const { providerThread } = yield* h.buildTurnInput("unused");
+      const mcpSignIn = h.runtime.mcpSignIn!;
+      const signIn = (server: string) => mcpSignIn.start({ providerThread, server });
+      const processes = () => [h.claude.processCount(), h.claude.closeCount()];
+
+      yield* signIn("linear");
+      yield* TestClock.adjust("6 minutes");
+      // Asked for again: the new one takes the place of the first, with its own time.
+      yield* signIn("linear");
+      assert.deepEqual(processes(), [2, 1]);
+      yield* signIn("notion");
+      yield* h.startTurn("Plan the sprint");
+      yield* h.finishTurn("Planned");
+      assert.deepEqual(processes(), [4, 1]);
+      yield* TestClock.adjust("9 minutes");
+      assert.deepEqual(processes(), [4, 1]);
+      yield* TestClock.adjust("1 minute");
+      assert.deepEqual(processes(), [4, 3]);
+      yield* h.startTurn("And now?", { providerTurnOrdinal: 2 });
+      yield* h.finishTurn("Still here");
+      assert.deepEqual(processes(), [4, 3]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("closes a sign-in's process when it fails or is called off", () =>
+    Effect.gen(function* () {
+      let authenticate: Effect.Effect<string, ReturnType<typeof claudeRunnerError>> = Effect.fail(
+        claudeRunnerError("mcpAuthenticate", "refused"),
+      );
+      const h = yield* makeClaudeHarness({
+        query: { mcp: { mcpAuthenticate: () => Effect.suspend(() => authenticate) } },
+      });
+      const { providerThread } = yield* h.buildTurnInput("unused");
+      const start = h.runtime.mcpSignIn!.start({ providerThread, server: "linear" });
+      assert.strictEqual((yield* Effect.flip(start))._tag, "ProviderMcpSignInError");
+      assert.strictEqual(h.claude.closeCount(), 1);
+
+      const asked = yield* Deferred.make<void>();
+      authenticate = Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never));
+      const pending = yield* Effect.forkChild(start);
+      yield* Deferred.await(asked);
+      assert.strictEqual(h.claude.closeCount(), 1);
+      yield* Fiber.interrupt(pending);
+      assert.strictEqual(h.claude.processCount(), 2);
+      assert.strictEqual(h.claude.closeCount(), 2);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #38284 #38541 MCP app model context rides on turns/steers once and resends after compaction
   it.effect(
     "sends MCP app model context with turns, deduplicates, rides on steers, and resends after compaction",

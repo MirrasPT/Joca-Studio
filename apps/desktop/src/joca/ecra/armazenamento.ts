@@ -174,7 +174,12 @@ export class ScreenDraftStore {
             | { kind: "sample"; data: JocaScreenMouseSample }
             | { kind: "click"; data: JocaScreenMouseClick };
           if (parsed.kind === "sample") samples.push(parsed.data);
-          else if (parsed.kind === "click") clicks.push(parsed.data);
+          else if (parsed.kind === "click") {
+            // A drag is written again when it ends, with the time of the release.
+            const press = clicks.findIndex((c) => c.tMs === parsed.data.tMs && !c.mark);
+            if (parsed.data.upMs !== undefined && press >= 0) clicks[press] = parsed.data;
+            else clicks.push(parsed.data);
+          }
         } catch {
           // Ignore a half-written trailing line from a hard process kill.
         }

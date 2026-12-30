@@ -47,6 +47,7 @@ import {
 import type { ThreadListProvider } from "./threadListEnvironments.ts";
 import { filterSearchableThreads, threadSearchMatchKey } from "./threadSearch.ts";
 import {
+  CONCLUIR_A_VISTA,
   canSnooze,
   effectiveSnoozed,
   hasQueuedTurnStart,
@@ -207,11 +208,12 @@ export function resolveThreadListSwipeActions(input: {
   if (input.snoozed === true) {
     return { primary: "unsnooze", secondary: null };
   }
-  const primary = input.settlementSupported
-    ? input.variant === "slim"
-      ? "unsettle"
-      : "settle"
-    : "archive";
+  const primary =
+    CONCLUIR_A_VISTA && input.settlementSupported
+      ? input.variant === "slim"
+        ? "unsettle"
+        : "settle"
+      : "archive";
   return {
     primary,
     secondary: input.snoozeSupported && input.snoozable ? "snooze" : null,

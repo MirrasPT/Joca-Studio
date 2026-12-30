@@ -1,7 +1,12 @@
 import {
+  decodeJocaTalkMachineValue,
+  DEFAULT_SERVER_SETTINGS,
+  isJocaTalkMachineKey,
   JOCA_TALK_ENTRIES,
   JOCA_TALK_GLOBAL_VOICE_SHORTCUT,
+  JOCA_TALK_MACHINE_ENTRIES,
   JOCA_TALK_VOICE_SHORTCUT,
+  type JocaTalkMachineKey,
   jocaPersonSetting,
   jocaPersonValue,
   jocaPersonValueProblem,
@@ -11,9 +16,12 @@ import {
   JocaSettingsUpdateInput,
   JocaSettingsUpdateResult,
   OrchestratorMcpFailure,
+  type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import { editJocaPersonList, type JocaPersonListEdit } from "@t3tools/shared/jocaPessoa";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as Keybindings from "../../keybindings.ts";
@@ -45,7 +53,7 @@ const shared = {
 const JocaSettingsReadTool = Tool.make("joca_settings_read", {
   ...shared,
   description:
-    "The user's app preferences you may change, with value and default. `query` filters by words.",
+    "The Joca Studio settings you may change, with value and default. `query` filters by words. `thisMachineOnly`: it changes only on this machine.",
   parameters: JocaSettingsReadInput,
   success: JocaSettingsReadResult,
 })
@@ -56,7 +64,7 @@ const JocaSettingsReadTool = Tool.make("joca_settings_read", {
 const JocaSettingsUpdateTool = Tool.make("joca_settings_update", {
   ...shared,
   description:
-    "Change app preferences only when the user asks. Take keys from joca_settings_read; `null` restores the default. Then tell the user before and after.",
+    "Change Joca Studio settings only when the user asks. Take keys from joca_settings_read; `value: null` restores the default. In a list, `add` (same name replaces) and `remove` (names) leave the other items alone. One change needs no request: when the user explains or corrects what they call something, add it to jocaTranslatorTerms. Then tell the user before and after.",
   parameters: JocaSettingsUpdateInput,
   success: JocaSettingsUpdateResult,
 })
@@ -81,7 +89,7 @@ const ownersChat = McpInvocationContext.McpInvocationContext.pipe(
   ),
 );
 
-const about = new Map(JOCA_TALK_ENTRIES);
+const about = new Map<string, string>([...JOCA_TALK_ENTRIES, ...JOCA_TALK_MACHINE_ENTRIES]);
 const SHORTCUTS: ReadonlySet<string> = new Set([
   JOCA_TALK_VOICE_SHORTCUT,
   JOCA_TALK_GLOBAL_VOICE_SHORTCUT,
@@ -116,8 +124,7 @@ export const handlersLayer = McpToolAccess.toLayer(
             new JocaPersonSettingsError({ detail: "This machine cannot reach the app's keys." }),
           )
         : effect.pipe(Effect.provideService(JocaAtalhoGlobal.JocaAtalhoGlobal, computer.value));
-    const person = settings.getSettings.pipe(
-      Effect.map((current) => current.jocaPerson),
+    const held = settings.getSettings.pipe(
       Effect.mapError(
         (cause) =>
           new JocaPersonSettingsError({
@@ -131,12 +138,13 @@ export const handlersLayer = McpToolAccess.toLayer(
       joca_settings_read: McpToolAccess.reads(({ query = "" }) =>
         Effect.gen(function* () {
           yield* ownersChat;
-          const entries = yield* person;
+          const machine = yield* held;
+          const entries = machine.jocaPerson;
           const voiceShortcut = yield* withShortcuts(readVoiceShortcut);
           const words = plain(query).split(/\s+/).filter(Boolean);
-          const found = JOCA_TALK_ENTRIES.filter(([key, text]) =>
-            words.every((word) => plain(`${key} ${text}`).includes(word)),
-          );
+          const matches = ([key, text]: readonly [string, string]) =>
+            words.every((word) => plain(`${key} ${text}`).includes(word));
+          const found = JOCA_TALK_ENTRIES.filter(matches);
           // The rest of the list is worth reading even with the app closed on this computer.
           const global = found.some(([key]) => key === JOCA_TALK_GLOBAL_VOICE_SHORTCUT)
             ? yield* onComputer(readGlobalVoiceShortcut).pipe(
@@ -148,18 +156,27 @@ export const handlersLayer = McpToolAccess.toLayer(
               )
             : { value: null };
           return {
-            settings: found.map(([key, text]) => ({
-              key,
-              about: text,
-              ...(key === JOCA_TALK_VOICE_SHORTCUT
-                ? { value: voiceShortcut, default: DEFAULT_VOICE_SHORTCUT }
-                : key === JOCA_TALK_GLOBAL_VOICE_SHORTCUT
-                  ? { ...global, default: DEFAULT_GLOBAL_VOICE_SHORTCUT }
-                  : {
-                      value: jocaPersonValue(entries, key),
-                      default: jocaPersonSetting(key)?.defaultValue,
-                    }),
-            })),
+            settings: [
+              ...found.map(([key, text]) => ({
+                key,
+                about: text,
+                ...(key === JOCA_TALK_VOICE_SHORTCUT
+                  ? { value: voiceShortcut, default: DEFAULT_VOICE_SHORTCUT }
+                  : key === JOCA_TALK_GLOBAL_VOICE_SHORTCUT
+                    ? { ...global, default: DEFAULT_GLOBAL_VOICE_SHORTCUT }
+                    : {
+                        value: jocaPersonValue(entries, key),
+                        default: jocaPersonSetting(key)?.defaultValue,
+                      }),
+              })),
+              ...JOCA_TALK_MACHINE_ENTRIES.filter(matches).map(([key, text]) => ({
+                key,
+                about: text,
+                value: machine[key] ?? null,
+                default: DEFAULT_SERVER_SETTINGS[key] ?? null,
+                thisMachineOnly: true,
+              })),
+            ],
           };
         }).pipe(
           Effect.catchTags({
@@ -172,13 +189,62 @@ export const handlersLayer = McpToolAccess.toLayer(
           yield* ownersChat;
           const values = new Map<string, unknown>();
           // Every change is checked before the first is made: a request happens whole or not at all.
-          for (const { key, value } of changes) {
+          const edits = new Map<string, JocaPersonListEdit>();
+          const machineBefore = yield* held;
+          const entries = machineBefore.jocaPerson;
+          const changesMachine = new Set<string>();
+          const patch: ServerSettingsPatch = {};
+          for (const { key, value, add, remove } of changes) {
             if (!about.has(key)) {
               return yield* invalid(
                 `"${key}" cannot be changed from a chat. The user changes it in Settings. joca_settings_read lists what you can change.`,
               );
             }
-            if (values.has(key)) return yield* invalid(`"${key}" appears twice.`);
+            if (values.has(key) || edits.has(key) || changesMachine.has(key)) {
+              return yield* invalid(`"${key}" appears twice.`);
+            }
+            const editing = add !== undefined || remove !== undefined;
+            if (editing === (value !== undefined)) {
+              return yield* invalid(`"${key}" takes either \`value\`, or \`add\` and \`remove\`.`);
+            }
+            if (isJocaTalkMachineKey(key)) {
+              if (editing) {
+                return yield* invalid(`"${key}" takes its whole \`value\`.`);
+              }
+              const decoded = decodeJocaTalkMachineValue(
+                key,
+                value === null ? DEFAULT_SERVER_SETTINGS[key] : value,
+              );
+              if (Result.isFailure(decoded)) {
+                return yield* invalid(
+                  `"${key}" does not accept that value. ${decoded.failure.message}`.slice(0, 600),
+                );
+              }
+              Object.assign(patch, decoded.success);
+              changesMachine.add(key);
+              continue;
+            }
+            if (editing) {
+              const wrong = add === undefined ? null : jocaPersonValueProblem(key, add);
+              const edit =
+                wrong === null
+                  ? editJocaPersonList(key, jocaPersonValue(entries, key), { add, remove })
+                  : null;
+              const reason =
+                wrong ??
+                (edit === null
+                  ? "It is not a list."
+                  : edit.unknown.length > 0
+                    ? `It does not have: ${edit.unknown.join(", ")}.`
+                    : jocaPersonValueProblem(key, edit.value));
+              if (reason !== null) {
+                return yield* invalid(
+                  `"${key}" does not accept that change. ${reason}`.slice(0, 600),
+                );
+              }
+              edits.set(key, { add, remove });
+              continue;
+            }
             const problem =
               value === null || SHORTCUTS.has(key) ? null : jocaPersonValueProblem(key, value);
             if (problem !== null) {
@@ -188,7 +254,8 @@ export const handlersLayer = McpToolAccess.toLayer(
             }
             values.set(key, value);
           }
-          const before = yield* person;
+          if (changesMachine.size > 0) yield* McpToolAccess.environmentWriter;
+          const before = entries;
           // The computer may refuse keys, so it answers before anything else is written.
           const globalShortcut = values.get(JOCA_TALK_GLOBAL_VOICE_SHORTCUT);
           const onDesk = values.delete(JOCA_TALK_GLOBAL_VOICE_SHORTCUT)
@@ -224,10 +291,46 @@ export const handlersLayer = McpToolAccess.toLayer(
                 Effect.catch(devolver("Nothing changed. ")),
               )
             : null;
+          const saveMachine = (next: ServerSettingsPatch) =>
+            settings.updateSettings(next).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new JocaPersonSettingsError({
+                    detail: "This machine could not save its settings.",
+                    cause,
+                  }),
+              ),
+            );
+          const machineAfter =
+            changesMachine.size === 0
+              ? machineBefore
+              : yield* saveMachine(patch).pipe(Effect.catch(devolver("")));
           const after =
-            values.size === 0
+            values.size === 0 && edits.size === 0
               ? before
-              : yield* changePersonSettings(values).pipe(withSettings, Effect.catch(devolver("")));
+              : yield* changePersonSettings(values, edits).pipe(
+                  withSettings,
+                  // The request happens whole or not at all, so the machine's go back too.
+                  Effect.tapError(() =>
+                    changesMachine.size === 0
+                      ? Effect.void
+                      : saveMachine(
+                          Object.fromEntries(
+                            Object.keys(patch).map((key) => [
+                              key,
+                              machineBefore[key as JocaTalkMachineKey],
+                            ]),
+                          ),
+                        ).pipe(Effect.ignore({ log: true })),
+                  ),
+                  Effect.catch(devolver("")),
+                );
+          /** Of a list that was edited, only the items the edit named: the whole one can be long. */
+          const shown = (from: typeof before, key: string) => {
+            const value = jocaPersonValue(from, key);
+            const edit = edits.get(key);
+            return edit === undefined ? value : editJocaPersonList(key, value, edit)?.before;
+          };
           return {
             changed: changes.map(({ key }) => ({
               key,
@@ -242,7 +345,9 @@ export const handlersLayer = McpToolAccess.toLayer(
                   }
                 : key === JOCA_TALK_GLOBAL_VOICE_SHORTCUT && globalChange !== null
                   ? globalChange
-                  : { before: jocaPersonValue(before, key), after: jocaPersonValue(after, key) }),
+                  : isJocaTalkMachineKey(key)
+                    ? { before: machineBefore[key] ?? null, after: machineAfter[key] ?? null }
+                    : { before: shown(before, key), after: shown(after, key) }),
             })),
           };
         }).pipe(

@@ -94,7 +94,7 @@ A separate Linux computer, inside your machine, where each assistant has its own
 
 ### Permissions
 
-An assistant starts with no permissions and asks for them as it needs them. You answer in the chat: **Just this once**, **From now on** or no. "From now on" applies to that assistant only, and you can take it back whenever you like. A **Stop everything** button halts assistants, bots and routines, and there is a list of what each one did on its own.
+An assistant starts with no permissions and asks for them as it needs them. You answer in the chat: **Just this once**, **From now on** or no. "From now on" applies to that assistant only, and you can take it back whenever you like. A **Stop everything** button halts your assistants, their bots and all routines (your own chats keep going), and there is a list of what each one did on its own.
 
 Permissions have limits you should read about in [Security and privacy](#security-and-privacy).
 

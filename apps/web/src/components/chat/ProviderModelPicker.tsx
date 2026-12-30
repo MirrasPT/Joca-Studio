@@ -478,8 +478,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           )}
           {props.triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
-            <Badge variant="outline" size="sm">
-              <T context="badge on a model that cannot be selected">Unavailable</T>
+            // It gives way once the name is gone, so it never paints over the next control.
+            <Badge variant="outline" size="sm" className="min-w-0 shrink">
+              <span className="truncate">
+                <T context="badge on a model that cannot be selected">Unavailable</T>
+              </span>
             </Badge>
           ) : null}
         </span>

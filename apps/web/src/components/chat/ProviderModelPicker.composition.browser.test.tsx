@@ -189,3 +189,41 @@ it("shows model names in full on a phone, so two versions can be told apart", as
     });
   }
 });
+
+// The composer in a narrow window: the trigger is squeezed, and the badge must not spill over the
+// button that follows it.
+it("keeps the unavailable badge off the next control", async () => {
+  await using _screen = await render(
+    <div className="flex w-40 items-center">
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model="gone"
+        isComposerOwned
+        triggerClassName="min-w-13"
+        lockedProvider={null}
+        instanceEntries={[]}
+        keybindings={[]}
+        modelOptionsByInstance={
+          new Map([[instanceId, [{ slug: "gone", name: "Gone model", isUnavailable: true }]]])
+        }
+        onInstanceModelChange={() => undefined}
+      />
+      <button type="button" className="size-7 shrink-0">
+        …
+      </button>
+      <span className="w-20 shrink-0" />
+    </div>,
+  );
+  const badge = page.getByText("Unavailable", { exact: true });
+  await expect.element(badge).toBeInTheDocument();
+  const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]")!;
+  const more = page.getByRole("button", { name: "…" }).element();
+  const box = more.getBoundingClientRect();
+  // What a click on the button's left edge reaches.
+  const hit = document.elementFromPoint(box.left + 2, box.top + box.height / 2);
+  expect(more.contains(hit)).toBe(true);
+  expect(badge.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+    trigger.getBoundingClientRect().right,
+  );
+});

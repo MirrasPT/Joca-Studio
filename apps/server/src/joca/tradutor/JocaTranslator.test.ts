@@ -54,7 +54,7 @@ import { TetoAtingido } from "../gasto/conta.ts";
 import { TarefaDeTexto } from "../gasto/tarefa.ts";
 import * as Gate from "./gate.ts";
 import * as Translator from "./JocaTranslator.ts";
-import { interpret, protect } from "./translation.ts";
+import { interpret, protect, termsIn, translationPrompt } from "./translation.ts";
 
 it("keeps literal content intact or rejects the whole rewrite", () => {
   const original =
@@ -101,6 +101,48 @@ it("keeps a clean dictation whatever happens to its points", () => {
   const swapped = "<cleaned>Abre o ⟦2⟧ e o ⟦1⟧.</cleaned>";
   const invented = "<cleaned>Abre o ⟦3⟧.</cleaned>";
   for (const raw of [swapped, invented]) assert.isNull(parse(raw).prepared);
+});
+
+it("follows the person's own terms, instructions and length of explanations", () => {
+  const terms = [
+    { said: "o chumbinho", term: "badge", meaning: "A bolinha com o número." },
+    { said: "a gaveta", term: "drawer" },
+  ];
+  const original = "Quero que o Chumbinho, ali em cima, fique laranja.";
+  const own = termsIn(original, terms);
+  assert.deepEqual(own, [terms[0]]);
+  assert.lengthOf(termsIn("O chumbo e a gavetinha.", terms), 0);
+  assert.lengthOf(termsIn("As cenas da gaveta.", [{ said: "…", term: "x" }]), 0);
+  const ask = (detail: "short" | "long", instructions: string) =>
+    translationPrompt({
+      text: original,
+      locale: "pt-PT",
+      cleanup: false,
+      context: {},
+      corrections: [],
+      terms: own,
+      instructions,
+      detail,
+      button: false,
+      literals: [],
+    });
+  assert.include(ask("short", ""), "at most 12");
+  assert.notInclude(ask("short", ""), "preferences");
+  const long = ask("long", "Trata-me por tu.");
+  assert.include(long, "at most 40 words");
+  assert.include(long, '"preferences":"Trata-me por tu."');
+  assert.include(long, '"said":"o chumbinho","term":"badge"');
+  const read = (explanations: "all" | "none") =>
+    interpret({
+      original,
+      cleanup: null,
+      known: new Set(),
+      explanations,
+      terms: own,
+      raw: "o Chumbinho | Pintar o badge de laranja. | Badge | Um indicador.",
+    }).prepared?.points?.[0];
+  assert.equal(read("all")?.meaning, "A bolinha com o número.");
+  assert.isUndefined(read("none")?.meaning);
 });
 
 it("hides every literal from the model, and only literals", () => {

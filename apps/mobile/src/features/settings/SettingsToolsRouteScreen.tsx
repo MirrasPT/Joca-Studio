@@ -26,6 +26,7 @@ import {
   type McpServerFailure,
   type McpServerSource,
 } from "@t3tools/client-runtime/tools-settings";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
@@ -58,6 +59,7 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Menu } from "../../components/ui/Menu";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import { useThreadShell } from "../../state/entities";
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -384,17 +386,20 @@ function McpFailureRow(props: {
   const { removing, remove } = useRemoveMcpServer(props.environmentId);
   const { source } = props;
   const { name, provider, signIn } = props.failure;
+  const thread = useThreadShell(
+    signIn === undefined ? null : scopeThreadRef(props.environmentId, signIn.threadId),
+  );
   const actions: ToolAction[] = [];
   if (signIn) {
-    actions.push(
-      {
-        id: "sign-in",
-        label: gt`Sign in`,
-        accessibilityLabel: gt`Sign in to ${{ server: name }}`,
-        onPress: () => props.onSignIn({ ...signIn, server: name }),
-        primary: true,
-      },
-      {
+    actions.push({
+      id: "sign-in",
+      label: gt`Sign in`,
+      accessibilityLabel: gt`Sign in to ${{ server: name }}`,
+      onPress: () => props.onSignIn({ ...signIn, server: name }),
+      primary: true,
+    });
+    if (thread !== null) {
+      actions.push({
         id: "thread",
         label: gt`Open thread`,
         onPress: () =>
@@ -405,8 +410,8 @@ function McpFailureRow(props: {
               threadId: String(signIn.threadId),
             },
           }),
-      },
-    );
+      });
+    }
   }
   if (source !== null) {
     actions.push({

@@ -72,6 +72,8 @@ const WORDS: Readonly<Record<string, JocaSettingsText>> = {
   new: text("Only new ones", "Só as novas"),
   all: text("All", "Todas"),
   none: text("None", "Nenhuma"),
+  short: text("Short", "Curtas"),
+  long: text("Longer", "Mais completas"),
   local: text("On this computer", "Neste computador"),
   online: text("Online", "Pela internet"),
   "gemini-if-connected": text("Gemini, if connected", "Gemini, se estiver ligado"),
@@ -127,7 +129,10 @@ export function personChoiceValue(key: string, value: unknown): JocaSettingsText
   if (typeof value === "number") return text(String(value), String(value));
   if (typeof value === "string") {
     // The person's own words may match one of ours: only choices from a list are translated.
-    const own = key.startsWith("fontFamily") || key === "speechPostProcessingPrompt";
+    const own =
+      key.startsWith("fontFamily") ||
+      key === "speechPostProcessingPrompt" ||
+      key === "jocaTranslatorInstructions";
     const known = own || key === "speechCorrectionWord" ? undefined : WORDS[value];
     if (known !== undefined) return known;
     const short = value.length > LONGEST_VALUE ? `${value.slice(0, LONGEST_VALUE)}…` : value;

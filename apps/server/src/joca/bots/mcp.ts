@@ -60,6 +60,8 @@ export const EstadoNoPar = Schema.Struct({
         runId: RunId,
         outcome: Schema.Literals(["completed", "interrupted", "failed", "cancelled"]),
         requestedAt: Schema.String,
+        /** When each thing it answers was asked for, by the clock there. Absent from older peers. */
+        requests: Schema.optional(Schema.Array(Schema.String)),
         stoppedByUser: Schema.Boolean,
       }),
     ),
@@ -73,6 +75,8 @@ export const EstadoNoPar = Schema.Struct({
 export type EstadoNoPar = typeof EstadoNoPar.Type;
 export const EstadosNoPar = Schema.Struct({
   bots: Schema.Array(EstadoNoPar),
+  /** The time there as it answered: its clock may be off from the caller's. */
+  now: Schema.optional(Schema.String),
   /** With no `threadIds`: the live bots the calling environment launched here. */
   launched: Schema.optional(
     Schema.Array(
@@ -243,6 +247,7 @@ export const handlersLayer = McpToolAccess.toLayer(
                     runId: resultado.runId,
                     outcome: resultado.outcome,
                     requestedAt: DateTime.formatIso(resultado.pedidas[0]),
+                    requests: resultado.pedidas.map(DateTime.formatIso),
                     stoppedByUser: resultado.paradoPelaPessoa,
                   })),
                   leftRunning: ligado,
@@ -273,7 +278,7 @@ export const handlersLayer = McpToolAccess.toLayer(
             ),
           { concurrency: 4 },
         );
-        return { bots: bots.flat() };
+        return { bots: bots.flat(), now: DateTime.formatIso(yield* DateTime.now) };
       }),
     ),
     joca_bot_stop: McpToolAccess.writesThreads(

@@ -56,6 +56,7 @@ const call = (
     readonly subagent?: true;
     readonly jocaRotina?: true;
     readonly jocaBot?: true;
+    readonly runtimeMode?: "approval-required";
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -85,7 +86,11 @@ const call = (
           ...(scope.jocaBot ? { jocaBot: true } : {}),
         }),
         Layer.succeed(ThreadManagement.ThreadManagementService, {
-          getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+          getThreadShell: () =>
+            Effect.succeed({
+              ...liveThreadShell(threadId),
+              ...(scope.runtimeMode ? { runtimeMode: scope.runtimeMode } : {}),
+            }),
         } as unknown as ThreadManagement.ThreadManagementService["Service"]),
       ),
     ),
@@ -189,6 +194,109 @@ it.effect("changes a preference from the chat and says what it was", () =>
       changes: [{ key: "chatWidth", value: null }],
     })) as { changed: Array<{ before: unknown; after: unknown }> };
     assert.deepInclude(undone.changed[0], { before: "wide", after: "comfortable" });
+  }).pipe(Effect.provide(machine())),
+);
+
+it.effect("adds, changes and removes one term without touching the others", () =>
+  Effect.gen(function* () {
+    const key = "jocaTranslatorTerms";
+    const dot = { said: "o chumbinho", term: "badge" };
+    const drawer = { said: "a gaveta", term: "drawer" };
+    const update = (change: object) =>
+      call("joca_settings_update", { changes: [{ key, ...change }] });
+    yield* update({ add: [dot] });
+    yield* update({ add: [drawer] });
+    const better = { said: "O  Chumbinho", term: "badge", meaning: "A bolinha com o número." };
+    assert.deepNestedInclude((yield* update({ add: [better] })) as object, {
+      "changed[0].before": [dot],
+      "changed[0].after": [better],
+    });
+    assert.deepStrictEqual(jocaPersonValue(yield* stored, key), [better, drawer]);
+    // Two chats at the same time: both stay.
+    yield* Effect.forEach(
+      ["um", "dois", "três"],
+      (said) => update({ add: [{ said, term: said }] }),
+      { concurrency: "unbounded" },
+    );
+    assert.lengthOf(jocaPersonValue(yield* stored, key) as ReadonlyArray<unknown>, 5);
+    for (const wrong of [
+      { remove: ["não existe"] },
+      { add: [{ said: "", term: "x" }] },
+      { add: [drawer], value: [] },
+      {},
+    ]) {
+      assert.deepInclude((yield* update(wrong)) as object, { code: "invalid_request" });
+    }
+    const notList = yield* call("joca_settings_update", {
+      changes: [{ key: "chatWidth", add: ["wide"] }],
+    });
+    assert.deepInclude(notList as object, { code: "invalid_request" });
+    yield* update({ remove: ["o chumbinho", "um", "dois", "três"] });
+    assert.deepStrictEqual(jocaPersonValue(yield* stored, key), [drawer]);
+  }).pipe(Effect.provide(machine())),
+);
+
+it.effect("changes this machine's settings, and only from a chat with full access", () =>
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const changes = [
+      { key: "keepAwakeWhileAgentsWork", value: true },
+      { key: "threadTitleInstructions", value: "In capitals" },
+      { key: "wordWrap", value: false },
+    ];
+    const limited = yield* call(
+      "joca_settings_update",
+      { changes },
+      { runtimeMode: "approval-required" },
+    );
+    assert.deepInclude(limited as object, { code: "capability_denied" });
+    assert.deepStrictEqual(yield* stored, {});
+
+    const unsaved = yield* call("joca_settings_update", { changes }).pipe(
+      Effect.provideService(ServerSettings.ServerSettingsService, {
+        ...settings,
+        updatePersonEntries: () => Effect.fail(new Error("disk full") as never),
+      }),
+    );
+    assert.deepInclude(unsaved as object, { code: "orchestration_error" });
+    assert.strictEqual((yield* settings.getSettings).threadTitleInstructions, "");
+
+    const { changed } = (yield* call("joca_settings_update", { changes })) as {
+      changed: Array<object>;
+    };
+    assert.deepInclude(changed[1], { before: "", after: "In capitals" });
+    assert.strictEqual((yield* settings.getSettings).threadTitleInstructions, "In capitals");
+    const read = (yield* call("joca_settings_read", { query: "chat titles" })) as {
+      settings: Array<object>;
+    };
+    assert.deepInclude(read.settings[0], { value: "In capitals", thisMachineOnly: true });
+
+    yield* call("joca_settings_update", {
+      changes: [{ key: "threadTitleInstructions", value: null }],
+    });
+    assert.strictEqual((yield* settings.getSettings).threadTitleInstructions, "");
+    const wrong = yield* call("joca_settings_update", {
+      changes: [{ key: "keepAwakeWhileAgentsWork", value: "sometimes" }],
+    });
+    assert.deepInclude(wrong as object, { code: "invalid_request" });
+  }).pipe(Effect.provide(machine())),
+);
+
+it.effect("keeps what protects, spends or gives access for the person", () =>
+  Effect.gen(function* () {
+    for (const key of [
+      "defaultRuntimeMode",
+      "enableAgentBrowserAccess",
+      "jocaApiKeys",
+      "jocaComputerUseApps",
+      "jocaMonthlyBudget",
+      "mcpServers",
+      "providerInstances",
+      "worktreeCleanup",
+    ]) {
+      const result = yield* call("joca_settings_update", { changes: [{ key, value: null }] });
+      assert.deepInclude(result as object, { code: "invalid_request" }, key);
+    }
   }).pipe(Effect.provide(machine())),
 );
 

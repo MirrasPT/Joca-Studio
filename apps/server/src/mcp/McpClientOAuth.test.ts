@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -557,4 +557,68 @@ it.effect("authenticates a confidential client with Basic when the server lists 
       { grant: "authorization_code", basic: true, secretInBody: false },
     ]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect(
+  "signs in where metadata, issuer, registration and tokens each sit on another host",
+  () => {
+    // The public documents of Meta's ads server, 2026-12-29. Its resource is not under /mcp, its
+    // issuer has a path, and it lists neither a refresh grant nor a client secret.
+    const issuer = "https://www.facebook.com/ads";
+    const metadata = {
+      issuer,
+      authorization_endpoint: "https://www.facebook.com/v27.0/dialog/oauth",
+      token_endpoint: "https://graph.facebook.com/v27.0/oauth/access_token",
+      registration_endpoint: "https://mcp.facebook.com/.well-known/register/ads",
+      response_types_supported: ["code"],
+      grant_types_supported: ["authorization_code"],
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none"],
+    };
+    const answers: Record<string, unknown> = {
+      "GET https://mcp.facebook.com/.well-known/oauth-protected-resource/ads": {
+        resource: "https://mcp.facebook.com/ads",
+        authorization_servers: [issuer],
+        scopes_supported: ["ads_read", "ads_mcp_management"],
+      },
+      "GET https://www.facebook.com/.well-known/oauth-authorization-server/ads": metadata,
+      [`POST ${metadata.registration_endpoint}`]: { client_id: "registered" },
+      [`POST ${metadata.token_endpoint}`]: { access_token: "granted", expires_in: 3600 },
+    };
+    const http = HttpClient.make((request) => {
+      const answer = answers[`${request.method} ${request.url}`];
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json(answer ?? {}, { status: answer === undefined ? 404 : 200 }),
+        ),
+      );
+    });
+    return Effect.gen(function* () {
+      const server: ResolvedMcpServer = {
+        name: "meta-ads",
+        transport: { type: "http", url: "https://mcp.facebook.com/ads", headers: [] },
+      };
+      const oauth = yield* McpClientOAuth.McpClientOAuth;
+      assert.strictEqual(yield* oauth.status(server), "signedOut");
+      const { authorizationUrl } = yield* oauth.start(server);
+      const page = new URL(authorizationUrl);
+      assert.strictEqual(`${page.origin}${page.pathname}`, metadata.authorization_endpoint);
+      assert.strictEqual(page.searchParams.get("client_id"), "registered");
+      assert.strictEqual(page.searchParams.get("scope"), "ads_read ads_mcp_management");
+      yield* oauth.complete(server, approve(authorizationUrl).toString());
+      assert.strictEqual(yield* oauth.accessToken(server), "granted");
+    }).pipe(
+      Effect.provide(
+        McpClientOAuth.layer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provideMerge(ServerSecretStore.layer),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-oauth-test-" }),
+          ),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    );
+  },
 );

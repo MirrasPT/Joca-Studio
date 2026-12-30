@@ -995,6 +995,11 @@ function codexTurnTrigger(
   return undefined;
 }
 
+export const codexSignInNotFinished = (server: string) =>
+  `Codex didn't finish the sign-in to ${server}. Start again.`;
+export const codexSignInNotAccepted = (server: string) =>
+  `${server} didn't accept the sign-in. Start again.`;
+
 export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnStartParams")(
   function* (input: {
     readonly nativeThreadId: string;
@@ -11168,7 +11173,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     Effect.fail(
                       fail(
                         delivered
-                          ? `Codex didn't finish the sign-in to ${server}. Start again.`
+                          ? codexSignInNotFinished(server)
                           : `Codex didn't take the sign-in to ${server}. Start again.`,
                       ),
                     ),
@@ -11177,7 +11182,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               // A newer start may have replaced this sign-in while it finished.
               if (mcpSignIns.get(server) === signIn) mcpSignIns.delete(server);
               if (!succeeded) {
-                return yield* fail(`${server} didn't accept the sign-in. Start again.`);
+                return yield* fail(codexSignInNotAccepted(server));
               }
             }),
           },

@@ -96,6 +96,96 @@ const NEUTRAL_FOLLOWERS = new Set([
   "video",
 ]);
 
+/** A drag this soon after a moment is the selection that moment is about. */
+const DRAG_LEAD_MS = 1500;
+/** What the screen takes to show a selection once the button is let go. */
+const DRAG_SETTLED_MS = 150;
+/** Screen changes are read this often, so each happened within half of it of its time. */
+const CHANGE_STEP_MS = 500;
+/** How long a video takes to sharpen once the screen stops moving. */
+const SHARP_AFTER_MS = 1000;
+/** Waiting longer than this shows something else, not the same thing sharper. */
+const SHARP_WAIT_MAX_MS = 2500;
+/** The tracker reads the name of the window in front about this often. */
+const WINDOW_READ_MS = 500;
+
+/**
+ * Text is not selected while it is still being dragged over: a moment during a drag, or just before
+ * one with no click of its own, happens when the button is let go.
+ */
+export function afterDrag(timeline: JocaScreenTimeline, tsMs: number): number {
+  const clicks = timeline.clicks.filter((c) => !c.mark);
+  const drags = clicks.flatMap((c) =>
+    c.upMs !== undefined && c.upMs > c.tMs ? [{ from: c.tMs, to: c.upMs }] : [],
+  );
+  const held = drags.find((d) => d.from <= tsMs && tsMs < d.to + DRAG_SETTLED_MS);
+  const justClicked = clicks.some((c) => {
+    const done = Math.max(c.tMs, c.upMs ?? c.tMs);
+    return done <= tsMs && tsMs - done < DRAG_LEAD_MS;
+  });
+  const drag =
+    held ??
+    (justClicked ? undefined : drags.find((d) => d.from > tsMs && d.from - tsMs <= DRAG_LEAD_MS));
+  if (!drag) return tsMs;
+  return Math.min(timeline.durationMs || Number.POSITIVE_INFINITY, drag.to + DRAG_SETTLED_MS);
+}
+
+/** Whether the tracker could tell which window was in front, which only some computers do. */
+const namesWindows = (timeline: JocaScreenTimeline): boolean =>
+  timeline.samples.some((s) => s.element?.app || s.element?.windowTitle);
+
+/** Until when the screen of `tsMs` is known to stay: the next press, or another window in front. */
+function sameScreenUntilMs(timeline: JocaScreenTimeline, tsMs: number): number {
+  const press = timeline.clicks.find((c) => !c.mark && c.tMs > tsMs)?.tMs;
+  let front: string | null = null;
+  for (const { tMs, element } of timeline.samples) {
+    if (!element?.app && !element?.windowTitle) continue;
+    const name = `${element.app ?? ""}\n${element.windowTitle ?? ""}`;
+    if (tMs <= tsMs) front = name;
+    else if (front !== null && name !== front) {
+      return Math.min(press ?? tMs, tMs - WINDOW_READ_MS);
+    }
+  }
+  return press ?? Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Right after the screen moves, the video is still soft. Gives where in the video to cut the picture
+ * of `tsMs` from: about a second after that movement, never past the screen it belongs to.
+ */
+export function sharpFrameMs(
+  tsMs: number,
+  screenChanges: ReadonlyArray<ScreenVisualChange>,
+  timeline: JocaScreenTimeline,
+  untilMs: number,
+): number {
+  const now = tsMs + CHANGE_STEP_MS / 2;
+  let last = screenChanges.findLastIndex((c) => c.tMs <= now);
+  if (last < 0) return tsMs;
+  // A scroll is one change after another. A switch of window looks the same, so a movement is only
+  // followed past the moment when the window names would show one.
+  const follow = namesWindows(timeline);
+  while (
+    last + 1 < screenChanges.length &&
+    screenChanges[last + 1]!.tMs - screenChanges[last]!.tMs <= CHANGE_STEP_MS &&
+    (follow || screenChanges[last + 1]!.tMs <= now)
+  ) {
+    last += 1;
+  }
+  const stopped = screenChanges[last]!.tMs;
+  const sharp = stopped + SHARP_AFTER_MS;
+  if (sharp - tsMs > SHARP_WAIT_MAX_MS) return tsMs;
+  const next = screenChanges[last + 1]?.tMs ?? Number.POSITIVE_INFINITY;
+  const frame = Math.min(
+    sharp,
+    next - CHANGE_STEP_MS / 2 - 50,
+    untilMs,
+    sameScreenUntilMs(timeline, tsMs),
+  );
+  // Cut short while still moving, a later picture is no sharper, only different.
+  return frame > Math.max(tsMs, stopped) ? frame : tsMs;
+}
+
 /**
  * The tracker names what is under the mouse only now and then, so each sample in between inherits
  * the last answer while the mouse stays inside it. An explicit `null` means nothing was there.
@@ -240,7 +330,9 @@ export function lookupCursorAndElement(
   readonly element: JocaScreenRawElement | null;
 } {
   const sample = followedMouseAt(timeline, tsMs);
-  const click = timeline.clicks.find((c) => !c.mark && Math.abs(c.tMs - tsMs) <= 750);
+  const click = timeline.clicks.find(
+    (c) => !c.mark && tsMs >= c.tMs - 750 && tsMs <= Math.max(c.tMs, c.upMs ?? c.tMs) + 750,
+  );
   return {
     cursor: sample && {
       x: Math.round(sample.x),
@@ -283,7 +375,9 @@ export function selectLocalMoments(
 
   for (const d of merged) {
     const tRef = d.tMs;
-    const nearClicks = clicks.filter((c) => c.tMs - tRef >= -2200 && c.tMs - tRef <= 2500);
+    const nearClicks = clicks.filter(
+      (c) => (c.upMs ?? c.tMs) - tRef >= -2200 && c.tMs - tRef <= 2500,
+    );
     const nearDwells = dwells.filter((dw) => dw.t0Ms <= tRef + 2200 && dw.t1Ms >= tRef - 1200);
     const nearChanges = screenChanges.filter(
       (sc) => sc.tMs - tRef >= -2600 && sc.tMs - tRef <= 2200,
@@ -312,6 +406,9 @@ export function selectLocalMoments(
     } else if (nearClicks.length > 0) {
       chosenMs = nearClicks.at(-1)!.tMs + 150;
     }
+    // A word said while selecting, or just before, is about what ends up selected.
+    const selected = afterDrag(timeline, tRef);
+    chosenMs = selected === tRef ? afterDrag(timeline, chosenMs) : selected;
 
     const s = followedMouseAt(timeline, chosenMs);
     const elem = s?.element ?? null;
@@ -357,12 +454,13 @@ export function selectLocalMoments(
   // Also capture strong visual changes even without a spoken deictic (e.g., silent error toast).
   for (const sc of screenChanges) {
     if (sc.ratio >= 0.03 && !candidates.some((c) => Math.abs(c.timestampMs - sc.tMs) < 4500)) {
-      const s = followedMouseAt(timeline, sc.tMs + 300);
+      const atMs = afterDrag(timeline, sc.tMs + 300);
+      const s = followedMouseAt(timeline, atMs);
       // A window title alone says nothing about where to look.
       if (s?.element?.selector) {
         const elem = s.element;
         candidates.push({
-          timestampMs: Math.max(0, Math.round(sc.tMs + 300)),
+          timestampMs: Math.max(0, Math.round(atMs)),
           score: 2.5,
           motivos: ["mudanca_ecra"],
           palavraDeitica: null,
@@ -378,12 +476,15 @@ export function selectLocalMoments(
   // When recording without DOM element metadata (non-browser windows), fallback to explicit clicks.
   if (candidates.length === 0 && clicks.length > 0) {
     for (const click of clicks) {
+      const atMs = afterDrag(timeline, click.tMs + 120);
+      // A drag points at where it ended, not where it was pressed.
+      const moved = atMs === click.tMs + 120 ? null : followedMouseAt(timeline, atMs);
       const at = followedMouseAt(timeline, click.tMs)
-        ? { x: Math.round(click.x), y: Math.round(click.y) }
+        ? { x: Math.round(moved?.x ?? click.x), y: Math.round(moved?.y ?? click.y) }
         : null;
       const nearestWord = words.find((w) => Math.abs(w.t0Ms - click.tMs) <= 2500);
       candidates.push({
-        timestampMs: Math.max(0, Math.round(click.tMs + 120)),
+        timestampMs: Math.max(0, Math.round(atMs)),
         score: 3.0,
         motivos: ["clique"],
         palavraDeitica: nearestWord ? nearestWord.palavra : null,
@@ -550,7 +651,11 @@ export function trimScreenTimeline(
     }
     if (title) keptTitles.add(title);
     if (app) keptApps.add(app);
-    clicks.push({ ...c, tMs: Math.max(0, c.tMs - start) });
+    clicks.push({
+      ...c,
+      tMs: Math.max(0, c.tMs - start),
+      ...(c.upMs === undefined ? {} : { upMs: Math.max(0, Math.min(c.upMs, safeEnd) - start) }),
+    });
   }
 
   let nextWindowTitle = timeline.windowTitle;

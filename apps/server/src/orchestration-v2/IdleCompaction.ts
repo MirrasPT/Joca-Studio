@@ -1,4 +1,8 @@
-import { isListedThreadLineage, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import {
+  idleCompactionOf,
+  isListedThreadLineage,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts";
 import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompaction";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
@@ -28,6 +32,55 @@ export type IdleCompactionRecords = Pick<
   | "turnItems"
   | "contextTransfers"
 >;
+
+type Run = OrchestrationV2ThreadProjection["runs"][number];
+type Message = OrchestrationV2ThreadProjection["messages"][number];
+
+// JOCA: C-IDLE
+/** The save or the compaction the app sends on its own: it does not notify, nobody asked for it. */
+export function isAutomaticIdleMessage(
+  message: Pick<
+    Message,
+    "id" | "role" | "text" | "attachments" | "createdBy" | "creationSource" | "idleCompaction"
+  >,
+): boolean {
+  return (
+    idleCompactionOf(message) !== undefined ||
+    (message.idleCompaction !== undefined &&
+      String(message.id).startsWith(IDLE_SAVE_MESSAGE_PREFIX))
+  );
+}
+
+/** The last automatic save that finished. One that failed or was stopped saved nothing. */
+export const lastSavedRun = (runs: ReadonlyArray<Run>): Run | undefined =>
+  runs
+    .filter(
+      (run) =>
+        run.status === "completed" &&
+        String(run.userMessageId).startsWith(IDLE_SAVE_MESSAGE_PREFIX),
+    )
+    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+
+/**
+ * A request from a person or another agent, or what a bot or a task handed back. Any other notice,
+ * a routine firing or a message the app sends on its own is not work by itself.
+ */
+export const isWorkRequest = (
+  message: Pick<
+    Message,
+    "createdBy" | "creationSource" | "delegatedCompletion" | "notification" | "scheduledTaskId"
+  >,
+): boolean => {
+  if (message.delegatedCompletion !== undefined) return true;
+  const source = message.notification?.source;
+  if (source !== undefined) {
+    return source.kind === "system" && source.launchedThreadId !== undefined;
+  }
+  return (
+    message.scheduledTaskId === undefined &&
+    (message.createdBy === "user" || message.creationSource === "mcp")
+  );
+};
 
 /**
  * When an idle Claude thread should compact, or null when it should not. The

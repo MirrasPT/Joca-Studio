@@ -3,8 +3,9 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import type { JocaScreenTimeline, JocaScreenTranscriptWord } from "@t3tools/contracts";
+import { JocaScreenTimeline, type JocaScreenTranscriptWord } from "@t3tools/contracts";
 import { splitWordsIntoSentences } from "@t3tools/shared/jocaEcraClock";
+import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { maybeAnalyzeWithVideoModel, parseVideoModelJson } from "./modelos.ts";
@@ -13,6 +14,7 @@ import {
   detectDwells,
   limitMoments,
   selectLocalMoments,
+  sharpFrameMs,
   snapTimestampToMouse,
   trimScreenTimeline,
   type SelectedScreenMoment,
@@ -423,5 +425,99 @@ describe("moments the person marked", () => {
 
     expect(kept).toHaveLength(20);
     expect(kept.filter((m) => m.motivos.includes("marca"))).toEqual(marks);
+  });
+});
+
+describe("moments while text is being selected", () => {
+  const samples = Array.from({ length: 250 }, (_, i) => ({
+    tMs: i * 40,
+    x: i < 75 ? 100 : Math.min(700, 100 + (i - 75) * 6),
+    y: 300,
+  }));
+  const recorded = (
+    clicks: JocaScreenTimeline["clicks"],
+    durationMs = 10_000,
+  ): JocaScreenTimeline => ({ width: 800, height: 600, durationMs, samples, clicks });
+  const drag = { tMs: 3000, x: 100, y: 300, button: "left" as const, upMs: 7000 };
+  const chosen = (timeline: JocaScreenTimeline, words: Array<JocaScreenTranscriptWord> = []) =>
+    selectLocalMoments(words, timeline, detectDwells(timeline), []).map((m) => m.timestampMs);
+  const said = (t0Ms: number) => ({ palavra: "isto", t0Ms, t1Ms: t0Ms + 200 });
+
+  it("takes the picture after a long drag is let go, however it was chosen", () => {
+    expect(chosen(recorded([drag]))).toEqual([7150]);
+    expect(chosen(recorded([drag]), [said(2500)])).toEqual([7150]);
+  });
+
+  it("says one moment for everything pointed at during the same drag", () => {
+    expect(chosen(recorded([drag]), [said(3200), said(6800)])).toEqual([7150]);
+  });
+
+  it("stays inside the recording when the drag reaches its end", () => {
+    expect(chosen(recorded([{ ...drag, upMs: 10_000 }]))).toEqual([10_000]);
+    expect(chosen(recorded([{ ...drag, upMs: 60_000 }]))).toEqual([10_000]);
+  });
+
+  it("keeps a plain click, an older recording and a release before the press as they were", () => {
+    const plain = { tMs: 3000, x: 100, y: 300, button: "left" as const };
+    expect(chosen(recorded([plain]))).toEqual([3120]);
+    expect(chosen(recorded([{ ...plain, upMs: 1000 }]))).toEqual([3120]);
+    // A click right before the drag keeps its own picture.
+    const before = { ...plain, tMs: 1000 };
+    expect(chosen(recorded([before, { ...drag, tMs: 1500 }]), [])).toContain(1120);
+  });
+
+  it("reads a recording from before the release was noted, and moves it when the start is cut", () => {
+    const decode = Schema.decodeUnknownSync(JocaScreenTimeline);
+    const old = { tMs: 3000, x: 1, y: 2 };
+    expect(decode(recorded([old])).clicks).toEqual([old]);
+    expect(decode(recorded([drag])).clicks).toEqual([drag]);
+    expect(trimScreenTimeline(recorded([drag]), 2000, 6000).clicks).toEqual([
+      { ...drag, tMs: 1000, upMs: 4000 },
+    ]);
+  });
+});
+
+describe("where in the video a picture is cut from", () => {
+  const changes = (...times: Array<number>) =>
+    times.map((tMs) => ({ tMs, ratio: 0.3, bbox: { x: 0, y: 0, width: 10, height: 10 } }));
+  const recorded = (titles: ReadonlyArray<readonly [number, string]> = []) => ({
+    width: 800,
+    height: 600,
+    durationMs: 20_000,
+    samples: titles.map(([tMs, windowTitle]) => ({ tMs, x: 1, y: 1, element: { windowTitle } })),
+    clicks: [],
+  });
+  const editor = recorded([[0, "Editor"]]);
+  const never = Number.POSITIVE_INFINITY;
+
+  it("waits a second after a scroll, and no time on a screen already still", () => {
+    expect(sharpFrameMs(4100, changes(2000, 2500, 3000), editor, never)).toBe(4100);
+    expect(sharpFrameMs(3100, changes(2000, 2500, 3000), editor, never)).toBe(4000);
+    // Still scrolling at the moment: the picture comes from after it stops.
+    expect(sharpFrameMs(2600, changes(2000, 2500, 3000, 3500), editor, never)).toBe(4500);
+  });
+
+  it("keeps the moment when the scroll goes on and on", () => {
+    const endless = changes(...Array.from({ length: 30 }, (_, i) => 1000 + i * 500));
+    expect(sharpFrameMs(3000, endless, editor, never)).toBe(3000);
+  });
+
+  it("stops short of the next change, of the next moment or the end, and of another window", () => {
+    const scrolled = changes(2000, 2500, 3000);
+    expect(sharpFrameMs(3100, changes(2000, 2500, 3000, 4000), editor, never)).toBe(3700);
+    expect(sharpFrameMs(3100, scrolled, editor, 3600)).toBe(3600);
+    expect(sharpFrameMs(3100, scrolled, editor, 2900)).toBe(3100);
+    const switched = recorded([
+      [0, "Editor"],
+      [3800, "Banco"],
+    ]);
+    expect(sharpFrameMs(3100, scrolled, switched, never)).toBe(3300);
+    const pressed = { ...editor, clicks: [{ tMs: 3400, x: 1, y: 1 }] };
+    expect(sharpFrameMs(3100, scrolled, pressed, never)).toBe(3400);
+  });
+
+  it("does not follow a movement it cannot tell from a change of window", () => {
+    expect(sharpFrameMs(2600, changes(2000, 2500, 3000, 3500), recorded(), never)).toBe(2700);
+    expect(sharpFrameMs(3100, changes(2000, 2500, 3000), recorded(), never)).toBe(4000);
   });
 });

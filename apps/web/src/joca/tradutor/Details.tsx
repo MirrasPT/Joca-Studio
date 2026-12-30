@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { JocaMessageExtrasProps } from "@t3tools/client-runtime/state/joca-compositor";
-import type { JocaTranslationPoint } from "@t3tools/contracts";
+import {
+  type JocaMessageExtrasProps,
+  termOfDraft,
+  withTerm,
+} from "@t3tools/client-runtime/state/joca-compositor";
+import { JOCA_TERMS_MAX, type JocaTranslationPoint } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../../components/ui/button";
@@ -13,6 +17,7 @@ import {
   DialogPanel,
   DialogFooter,
 } from "../../components/ui/dialog";
+import { personSync, usePersonSettings } from "../definicoes/pessoa";
 import { translator } from "./rpc";
 
 interface Props {
@@ -49,6 +54,22 @@ function Table({
   const [correction, change] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const { jocaTranslatorTerms: terms } = usePersonSettings();
+  const point = selected === null ? undefined : points[selected];
+  const asTerm = point && termOfDraft({ meaning: "", ...point });
+  const withPoint = asTerm && withTerm(terms, asTerm);
+  const keepTerm = async () => {
+    if (!withPoint || busy) return;
+    setBusy(true);
+    setFailed(false);
+    const kept = await personSync.change({ jocaTranslatorTerms: withPoint }).then(
+      () => true,
+      () => false,
+    );
+    setBusy(false);
+    if (kept) close();
+    else setFailed(true);
+  };
   const submit = async () => {
     if (!message || selected === null || !correction.trim() || busy) return;
     setBusy(true);
@@ -159,11 +180,19 @@ function Table({
                 onChange={(event) => change(event.target.value)}
                 disabled={busy}
               />
-              {failed && <span role="alert">{gt`Couldn’t send the correction. Try again.`}</span>}
+              {failed && <span role="alert">{gt`Couldn’t save it. Try again.`}</span>}
               <Button
                 type="submit"
                 disabled={busy || !correction.trim()}
               >{gt`Send correction`}</Button>
+              {withPoint && withPoint.length <= JOCA_TERMS_MAX && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void keepTerm()}
+                >{gt`Save to my terms`}</Button>
+              )}
             </form>
           )}
         </DialogPanel>

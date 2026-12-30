@@ -229,8 +229,8 @@ const foiPassadoAChat = ({ bot, id, lineage }: Chat) =>
 
 /**
  * What the Chats tab lists. A bot is reached from the chat that launched it, so it is listed only when
- * that chat is not here. A routine's chats keep their own group, also in a bot or an assistant's
- * folder, until the person makes one a chat. An assistant's permanent chat stays with the assistant,
+ * that chat is not here. A routine's chats are reached from the footer's icon, also in a bot or an
+ * assistant's folder, until the person makes one a chat. An assistant's permanent chat stays with the assistant,
  * in `permanentes` for the search. Any other chat in its folder is listed, or nobody would find it.
  */
 export function arrumarChats<T extends Chat>(
@@ -272,13 +272,6 @@ export function arrumarChats<T extends Chat>(
     permanentes,
   };
 }
-
-/** Hidden, the group still shows while one waits: the tab's dot points here. */
-export const mostraGrupoDasRotinas = (
-  grupo: "fechado" | "aberto" | "escondido",
-  quantas: number,
-  aEspera: number,
-) => quantas > 0 && (grupo !== "escondido" || aEspera > 0);
 
 /** Whether a chat with a row in the list waits for the person; a subagent has none. */
 export const algumChatAEspera = <

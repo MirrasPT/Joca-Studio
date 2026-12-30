@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -470,6 +471,38 @@ describe("computer use, at the tools", () => {
     }),
   );
 
+  it.effect("a menu that would come to the front needs the borrowed mouse on Windows", () =>
+    Effect.gen(function* () {
+      const args = { pid: 7, window_id: 9, path: ["File", "Open"] };
+      const menu = { action: "invoke_menu", args };
+      const borrow = { action: "invoke_menu", args: { ...args, delivery_mode: "foreground" } };
+      const windows = [janela("Notepad.exe")];
+      const on = (platform: NodeJS.Platform, input: unknown, options: Parameters<typeof usar>[2]) =>
+        usar("computer_act", input, { allowed: ["notepad"], windows, ...options }).pipe(
+          Effect.provideService(HostProcess.Platform, platform),
+        );
+      const errors: Array<string> = [];
+      expect(yield* on("win32", menu, { errors })).not.toContain("invoke_menu");
+      expect(errors[0]).toMatch(/element_token.*press_key.*delivery_mode "foreground"/);
+      expect(yield* on("win32", menu, { mode: "together" })).toContain("invoke_menu");
+      expect(yield* on("darwin", menu, {})).toContain("invoke_menu");
+
+      // Lent as for any other action: with a yes, and only where somebody is watching.
+      expect(yield* on("win32", borrow, { fullAccess: true })).toEqual([
+        "list_windows",
+        "take",
+        "list_windows",
+        "invoke_menu",
+        "release",
+      ]);
+      expect(yield* on("win32", borrow, {})).toEqual(["list_windows"]);
+      expect(yield* on("win32", borrow, { fullAccess: true, assistant: "routine" })).not.toContain(
+        "take",
+      );
+      expect(yield* on("darwin", borrow, { fullAccess: true })).toEqual([]);
+    }),
+  );
+
   it.effect("never lends the mouse where nobody is watching", () =>
     Effect.gen(function* () {
       const borrow = { action: "click", args: { ...click.args, delivery_mode: "foreground" } };
@@ -831,9 +864,9 @@ describe("computer use", () => {
       refusal({ action: "launch_app", args: { path: "C:\\Users\\dev\\x.exe" } }),
     ).toBeDefined();
     expect(refusal({ action: "click", args: { pid: 7, x: 1, y: 1 } })).toBeUndefined();
-    expect(refusedInMode("bring_to_front", "separate")).toBeDefined();
-    expect(refusedInMode("bring_to_front", "together")).toBeUndefined();
-    expect(refusedInMode("click", "separate")).toBeUndefined();
+    expect(refusedInMode({ action: "bring_to_front", args: {} }, "separate")).toBeDefined();
+    expect(refusedInMode({ action: "bring_to_front", args: {} }, "together")).toBeUndefined();
+    expect(refusedInMode({ action: "click", args: {} }, "separate")).toBeUndefined();
   });
 
   it("keeps terminals, system shortcuts and the file explorer out, however written", () => {

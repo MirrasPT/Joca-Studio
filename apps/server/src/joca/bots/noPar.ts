@@ -111,7 +111,7 @@ export const lerNoPar = (cliente: Cliente, aqui: EnvironmentId, lote: ReadonlyAr
             ),
           ),
         { concurrency: 4 },
-      ).pipe(Effect.map((bots) => ({ bots: bots.flat() }))),
+      ).pipe(Effect.map((bots) => ({ bots: bots.flat(), now: undefined }))),
     ),
   );
 

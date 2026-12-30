@@ -220,7 +220,7 @@ export async function removeMcpServer(
 export function removeMcpServerCopy(source: McpServerSource): string {
   if (source === "agent") {
     return msg(
-      "Agents in T3 Code will stop loading this server. The original config stays in place. You can turn it back on under Found in your agents.",
+      "This turns the server off in T3 Code for every agent, Codex and Claude included. Nothing is deleted from their own config files or sign-ins. You can turn it back on under Found in your agents.",
     );
   }
   return source.transport.type === "http"

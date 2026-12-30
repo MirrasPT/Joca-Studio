@@ -5,9 +5,13 @@ import {
   type JocaPersonSettingsPutResult,
   JocaPersonSettingsError,
   jocaPersonSetting,
+  jocaPersonValue,
+  jocaPersonValueProblem,
 } from "@t3tools/contracts";
 import {
+  editJocaPersonList,
   isJocaPersonEntryOf,
+  type JocaPersonListEdit,
   joinJocaPersonEntries,
   missingJocaPersonEntries,
   nextJocaPersonEntry,
@@ -50,6 +54,8 @@ export const putPersonEntries = Effect.fn("JocaPreferencias.put")(function* (
 /** A change made here, always newer than what this machine held. `null` goes back to the start. */
 export const changePersonSettings = Effect.fn("JocaPreferencias.change")(function* (
   values: ReadonlyMap<string, unknown>,
+  /** Worked out on what is held at that moment, so two chats adding at once both stay. */
+  edits: ReadonlyMap<string, JocaPersonListEdit> = new Map(),
 ) {
   const settings = yield* ServerSettings.ServerSettingsService;
   const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -57,7 +63,15 @@ export const changePersonSettings = Effect.fn("JocaPreferencias.change")(functio
     .updatePersonEntries((held) => ({
       ...held,
       ...Object.fromEntries(
-        [...values].map(([key, value]) => [
+        [
+          ...values,
+          ...[...edits].flatMap(([key, edit]): Array<readonly [string, unknown]> => {
+            const next = editJocaPersonList(key, jocaPersonValue(held, key), edit)?.value;
+            return next === undefined || jocaPersonValueProblem(key, next) !== null
+              ? []
+              : [[key, next]];
+          }),
+        ].map(([key, value]) => [
           key,
           nextJocaPersonEntry(
             key,

@@ -1,3 +1,4 @@
+import { CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import {
   STATIC_KEYBINDING_COMMANDS,
   type ClientSettings,
@@ -389,7 +390,9 @@ export function buildKeybindingRows(
       previewLabels: [],
     });
   }
-  const rows = [...rowsById.values()];
+  const rows = [...rowsById.values()].filter(
+    (row) => CONCLUIR_A_VISTA || row.command !== "thread.settle",
+  );
 
   const rowsWithConflicts = rows.map((row) => {
     const conflicts = keybindingConflictLabels(
@@ -551,6 +554,7 @@ export function buildKeybindingCommandOptions(
   for (const binding of keybindings) {
     commands.add(binding.command);
   }
+  if (!CONCLUIR_A_VISTA) commands.delete("thread.settle");
   const labels = new Map<KeybindingCommand, string>();
   const label = (command: KeybindingCommand) => {
     const cached = labels.get(command);

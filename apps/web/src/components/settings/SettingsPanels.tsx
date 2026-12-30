@@ -74,6 +74,7 @@ import { JocaPastaDosProjetosRow } from "../../joca/assistente/DefinicaoProativi
 import { BoringSidebarRow } from "./LabsSettingsPanel";
 import { BotaoExplicacao } from "../../joca/definicoes/BotaoExplicacao";
 import { EXPLICACOES } from "../../joca/definicoes/explicacoes";
+import { ADIAR_A_VISTA, CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import { SnoozePresetsRow } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
@@ -2109,7 +2110,7 @@ function AutoSettleSections() {
   return (
     <>
       {/* JOCA: U8 */}
-      {!isProjectScope ? (
+      {ADIAR_A_VISTA && !isProjectScope ? (
         <SettingsSection
           id="snooze"
           title={gt`Snooze`}
@@ -2120,7 +2121,7 @@ function AutoSettleSections() {
         </SettingsSection>
       ) : null}
 
-      {connectedEnvironments.length > 0 ? (
+      {!CONCLUIR_A_VISTA ? null : connectedEnvironments.length > 0 ? (
         <SettingsSection
           // JOCA: U8
           titleAction={<BotaoExplicacao explicacao={EXPLICACOES["/settings/auto-settle"]} />}

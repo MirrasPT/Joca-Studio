@@ -152,3 +152,41 @@ it("notes a marked moment, not while paused, and keeps it through the click on S
   const { clicks } = tracker.stop();
   expect(clicks).toEqual([expect.objectContaining({ x: 200, y: 100, mark: true })]);
 });
+
+it("notes where a drag ended, and nothing more for a plain click", async () => {
+  const tracker = await track(() => ({ x: 0, y: 0, width: 800, height: 600 }));
+  await vi.advanceTimersByTimeAsync(200);
+  await click();
+  await vi.advanceTimersByTimeAsync(1000);
+  desktop.leftDown = true;
+  await vi.advanceTimersByTimeAsync(80);
+  desktop.cursor = { x: 300, y: 0 };
+  await vi.advanceTimersByTimeAsync(2000);
+  desktop.leftDown = false;
+  await vi.advanceTimersByTimeAsync(2000);
+  const [plain, drag] = tracker.stop().clicks;
+  expect(plain).not.toHaveProperty("upMs");
+  expect(drag!.upMs! - drag!.tMs).toBeGreaterThanOrEqual(2040);
+  expect(drag!.upMs! - drag!.tMs).toBeLessThanOrEqual(2160);
+});
+
+it("ends a drag still held when the recording pauses or stops", async () => {
+  const tracker = await track(() => ({ x: 0, y: 0, width: 800, height: 600 }));
+  const drag = async (to: number) => {
+    desktop.leftDown = true;
+    await vi.advanceTimersByTimeAsync(80);
+    desktop.cursor = { x: to, y: 0 };
+    await vi.advanceTimersByTimeAsync(2000);
+  };
+  await drag(300);
+  tracker.pause();
+  const pausedAt = tracker.elapsedMs();
+  await vi.advanceTimersByTimeAsync(5000);
+  desktop.leftDown = false;
+  tracker.resume();
+  await vi.advanceTimersByTimeAsync(200);
+  await drag(600);
+  tracker.end();
+  const { clicks, durationMs } = tracker.stop();
+  expect(clicks.map((c) => c.upMs)).toEqual([pausedAt, durationMs]);
+});

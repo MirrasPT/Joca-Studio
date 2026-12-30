@@ -2,12 +2,19 @@ import { JOCA_SETTING_ORIGINS, type JocaPersonSettings } from "@t3tools/contract
 import type { JocaSettingsSection, JocaSettingsText, JocaSettingsValue } from "./tipos.ts";
 
 function choice<
-  K extends "jocaTranslatorMode" | "jocaTranslatorModel" | "jocaTranslatorExplanations",
+  K extends
+    | "jocaTranslatorMode"
+    | "jocaTranslatorModel"
+    | "jocaTranslatorExplanations"
+    | "jocaTranslatorDetail"
+    | "jocaTranslatorInstructions"
+    | "jocaTranslatorTerms",
 >(
   key: K,
   targetId: string,
   title: JocaSettingsText,
   terms: string[],
+  restore: "with-group" | "on-its-own" = "with-group",
 ): JocaSettingsValue<JocaPersonSettings[K]> {
   const { defaultValue } = JOCA_SETTING_ORIGINS[key];
   return {
@@ -17,7 +24,7 @@ function choice<
     terms,
     scope: "person",
     kind: "value",
-    restore: "with-group",
+    restore,
     availability: () => "available",
     defaultValue: defaultValue as JocaPersonSettings[K],
     read: ({ person }) => person[key],
@@ -53,6 +60,27 @@ export const sections: ReadonlyArray<JocaSettingsSection> = [
         "tradutor-explicacoes",
         { en: "Terms to explain", pt: "Termos a explicar" },
         ["termos novos", "explanations"],
+      ),
+      choice(
+        "jocaTranslatorDetail",
+        "tradutor-detalhe",
+        { en: "Length of explanations", pt: "Tamanho das explicações" },
+        ["explicações", "curtas", "completas", "detail"],
+      ),
+      // What the person wrote is never lost by restoring the group.
+      choice(
+        "jocaTranslatorInstructions",
+        "tradutor-instrucoes",
+        { en: "Your instructions", pt: "As tuas instruções" },
+        ["instruções", "prompt", "tom", "nível"],
+        "on-its-own",
+      ),
+      choice(
+        "jocaTranslatorTerms",
+        "tradutor-termos",
+        { en: "Your terms", pt: "Os teus termos" },
+        ["glossário", "vocabulário", "dicionário", "glossary", "vocabulary"],
+        "on-its-own",
       ),
     ],
   },

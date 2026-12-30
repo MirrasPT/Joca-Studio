@@ -13,7 +13,7 @@ export const installIpc = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   // Uma página que recarrega ou rebenta já não responde aos botões das suas sessões.
   const seguir = seguirPagina(acabarSessoesDaPagina);
-  yield* startJanela;
+  yield* startJanela();
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: channels.sync,

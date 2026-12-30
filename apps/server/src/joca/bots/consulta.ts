@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import type { TrabalhoAcabado } from "./pedidos.ts";
 
@@ -167,59 +168,102 @@ export const botsLancadosDe = Effect.fnUntraced(function* (
   }));
 });
 
-/**
- * Whether the chat was answering a routine, and not the person, at `instante`. A wake goes on with
- * whatever came before it, and a bot was asked by the chat above it.
- */
-export const pedidoDeRotina = Effect.fnUntraced(
-  function* (sql: SqlClient.SqlClient, threadId: ThreadId, instante: string) {
-    let chat: string = threadId;
-    let quando = instante;
-    const vistos = new Set<string>();
-    while (!vistos.has(chat)) {
-      vistos.add(chat);
-      const [bot] = yield* sql<{ readonly pai: string | null }>`
-      SELECT CASE WHEN ${campo(sql, "$.bot.promotedAt")} IS NULL
-          AND ${campo(sql, "$.bot.launcher.environmentId")} IS NULL
-        THEN ${campo(sql, "$.bot.launcher.threadId")} END AS "pai"
-      FROM orchestration_v2_projection_threads WHERE thread_id = ${chat}
-    `;
-      const pai = bot?.pai ?? null;
-      const runs = yield* sql<{
-        readonly requestedAt: string;
+/** How many turns back who asked is looked for. */
+const TURNOS_MAX = 50;
+
+const soDaRotina: (
+  sql: SqlClient.SqlClient,
+  chat: string,
+  janela: readonly [de: string, ate: string],
+  vistos: ReadonlySet<string>,
+) => Effect.Effect<boolean, SqlError> = Effect.fnUntraced(function* (sql, chat, [de, ate], vistos) {
+  if (vistos.has(chat)) return false;
+  const [bot] = yield* sql<{ readonly pai: string | null }>`
+    SELECT CASE WHEN ${campo(sql, "$.bot.promotedAt")} IS NULL
+        AND ${campo(sql, "$.bot.launcher.environmentId")} IS NULL
+      THEN ${campo(sql, "$.bot.launcher.threadId")} END AS "pai"
+    FROM orchestration_v2_projection_threads WHERE thread_id = ${chat}
+  `;
+  const pai = bot?.pai ?? null;
+  // One still in the queue has launched nothing yet.
+  const turnos = yield* sql<{
+    readonly id: string;
+    readonly comecou: string;
+    readonly abriu: string;
+    readonly continua: string | null;
+  }>`
+    SELECT run_id AS "id", ${campo(sql, "$.startedAt")} AS "comecou",
+      ${campo(sql, "$.userMessageId")} AS "abriu",
+      COALESCE(
+        ${campo(sql, "$.restartContinuationOfRunId")},
+        ${campo(sql, "$.manualContinuationOfRunId")},
+        ${campo(sql, "$.usageLimitContinuationOfRunId")}
+      ) AS "continua"
+    FROM orchestration_v2_projection_runs
+    WHERE thread_id = ${chat} AND ${campo(sql, "$.startedAt")} <= ${ate}
+    ORDER BY ordinal DESC LIMIT ${TURNOS_MAX}
+  `;
+  const eDaRotina = Effect.fnUntraced(function* (inicio: number) {
+    let n = inicio;
+    while (n < turnos.length) {
+      const { id, abriu, continua } = turnos[n]!;
+      const mensagens = yield* sql<{
+        readonly em: string;
         readonly rotina: string | null;
         readonly createdBy: string | null;
-        readonly aviso: number | null;
+        readonly aviso: number;
         readonly remetente: string | null;
+        readonly lancou: string | null;
       }>`
-      SELECT r.requested_at AS "requestedAt",
-        json_extract(m.payload_json, '$.scheduledTaskId') AS "rotina",
-        json_extract(m.payload_json, '$.createdBy') AS "createdBy",
-        json_extract(m.payload_json, '$.notification') IS NOT NULL AS "aviso",
-        json_extract(m.payload_json, '$.senderThreadId') AS "remetente"
-      FROM orchestration_v2_projection_runs r
-      LEFT JOIN orchestration_v2_projection_messages m
-        ON m.message_id = json_extract(r.payload_json, '$.userMessageId')
-      WHERE r.thread_id = ${chat}
-        AND COALESCE(json_extract(r.payload_json, '$.startedAt'), r.requested_at) <= ${quando}
-      ORDER BY r.ordinal DESC LIMIT 50
-    `;
-      const origem = runs.find(
-        (run) =>
-          run.rotina !== null ||
-          (run.createdBy === "user" && run.aviso !== 1) ||
-          (pai !== null && run.remetente === pai),
-      );
-      if (origem === undefined) return false;
-      if (origem.rotina !== null) return true;
-      if (origem.createdBy === "user" || pai === null) return false;
-      chat = pai;
-      quando = origem.requestedAt;
+        SELECT created_at AS "em", ${campo(sql, "$.scheduledTaskId")} AS "rotina",
+          ${campo(sql, "$.createdBy")} AS "createdBy",
+          ${campo(sql, "$.notification")} IS NOT NULL AS "aviso",
+          ${campo(sql, "$.senderThreadId")} AS "remetente",
+          COALESCE(
+            ${campo(sql, "$.notification.sourceRunId")},
+            ${campo(sql, "$.delegatedCompletion.parentRunId")}
+          ) AS "lancou"
+        FROM orchestration_v2_projection_messages
+        WHERE message_id = ${abriu} OR (run_id = ${id} AND created_at <= ${ate})
+      `;
+      if (mensagens.some((m) => m.rotina === null && m.createdBy === "user" && m.aviso !== 1)) {
+        return false;
+      }
+      const doPai = pai === null ? [] : mensagens.filter((m) => m.remetente === pai);
+      for (const { em } of doPai) {
+        if (!(yield* soDaRotina(sql, pai!, [em, em], new Set([...vistos, chat])))) return false;
+      }
+      if (doPai.length > 0 || mensagens.some((m) => m.rotina !== null)) return true;
+      const origem = continua ?? mensagens.find((m) => m.lancou !== null)?.lancou;
+      // Where it comes from is not known: the turn before may be a routine's and this one not.
+      n = turnos.findIndex((turno, i) => i > n && turno.id === origem);
+      if (n === -1) return false;
     }
     return false;
-  },
-  // Taken for a routine's: held at the quiet hours at most, where a failure kept the result for good.
-  Effect.catch((cause) =>
-    Effect.logWarning("Could not tell who asked for a bot's work", { cause }).pipe(Effect.as(true)),
-  ),
-);
+  });
+  const antes = turnos.findIndex(({ comecou }) => comecou <= de);
+  const ultimo = antes === -1 ? turnos.length - 1 : antes;
+  for (let n = 0; n <= ultimo; n++) {
+    if (!(yield* eDaRotina(n))) return false;
+  }
+  return turnos.length > 0;
+});
+
+/**
+ * Whether everything the chat was answering in `janela` came from a routine, and none of it from the
+ * person. A wake goes on with the turn that launched what it brings, and a bot was asked by the chat
+ * above it. The two ends are the same when the moment is known exactly.
+ */
+export const pedidoDeRotina = (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+  janela: readonly [de: string, ate: string],
+) =>
+  soDaRotina(sql, threadId, janela, new Set()).pipe(
+    // Taken for the person's: a result too many in the chat rather than one they never hear of.
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not tell who asked for a bot's work", { cause }).pipe(
+        Effect.as(false),
+      ),
+    ),
+  );

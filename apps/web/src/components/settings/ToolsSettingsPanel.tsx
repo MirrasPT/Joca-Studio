@@ -11,6 +11,7 @@ import {
   type McpServerConfig,
   type ProjectId,
   type ServerSettings,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T3_TOOLS_TITLE, alwaysAllowedCount } from "@t3tools/client-runtime/state/shared-settings";
@@ -24,7 +25,7 @@ import { BuildingIcon, CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucid
 import { type ReactNode, useEffect, useState } from "react";
 
 import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
-import { readThreadShell } from "../../state/entities";
+import { useThreadShell } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { cn } from "../../lib/utils";
 import { useManagedPolicy } from "../../state/managedPolicy";
@@ -120,7 +121,6 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   const gt = useGT();
   const m = useMessages();
   const { scope, groups } = useSettingsScope();
-  const navigate = useNavigate();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   // Changing servers and reading other agents' configs both need the providers permission.
   const canManage = useAtomValue(
@@ -214,17 +214,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
                   signIn ? (
                     <span className="flex flex-wrap gap-x-2">
                       {gt`${{ provider }} needs a sign-in`}
-                      <InlineButton
-                        onClick={() => {
-                          const ref = scopeThreadRef(environmentId, signIn.threadId);
-                          void navigate({
-                            to: "/$environmentId/$threadId",
-                            params: buildThreadRouteParams(
-                              resolveThreadOpenRoute(ref, readThreadShell(ref), false),
-                            ),
-                          });
-                        }}
-                      >{gt`Open thread`}</InlineButton>
+                      <OpenFailureThread environmentId={environmentId} threadId={signIn.threadId} />
                     </span>
                   ) : (
                     gt`Failed to start in ${{ provider }}`
@@ -383,6 +373,31 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       ) : null}
       {servers.dialog}
     </SettingsPageContainer>
+  );
+}
+
+/** Opens the thread that reported a server; nothing once that thread is gone. */
+function OpenFailureThread({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const ref = scopeThreadRef(environmentId, threadId);
+  const thread = useThreadShell(ref);
+  if (thread === null) return null;
+  return (
+    <InlineButton
+      onClick={() =>
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(resolveThreadOpenRoute(ref, thread, false)),
+        })
+      }
+    >{gt`Open thread`}</InlineButton>
   );
 }
 

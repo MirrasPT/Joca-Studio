@@ -48,7 +48,12 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
-import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  ADIAR_A_VISTA,
+  CONCLUIR_A_VISTA,
+  canSnooze,
+  type SnoozePreset,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -832,39 +837,49 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
           } satisfies MenuAction,
         ]
       : []),
-    {
-      id: GROUP_MENU_ACTION_IDS.settle,
-      title: settled ? gt`Reopen group` : gt`Settle group`,
-      image: settled ? "arrow.uturn.backward" : "checkmark",
-      attributes: { disabled: !props.canSettle },
-    },
-    snoozed
-      ? {
-          id: GROUP_MENU_ACTION_IDS.wake,
-          title: gt`Wake group`,
-          image: "clock",
-          attributes: { disabled: !props.canSnooze },
-        }
-      : {
-          id: GROUP_MENU_ACTION_IDS.snooze,
-          title: gt`Snooze group`,
-          image: "clock",
-          attributes: { disabled: !props.canSnooze },
-          // Native submenus do not inherit the parent's disabled state.
-          subactions: [
-            ...(props.snoozePresets ?? []).map((preset) => ({
-              id: `snooze:${preset.id}`,
-              title: preset.label,
-              subtitle: preset.whenLabel,
-              attributes: { disabled: !props.canSnooze },
-            })),
+    ...(CONCLUIR_A_VISTA
+      ? [
+          {
+            id: GROUP_MENU_ACTION_IDS.settle,
+            title: settled ? gt`Reopen group` : gt`Settle group`,
+            image: settled ? "arrow.uturn.backward" : "checkmark",
+            attributes: { disabled: !props.canSettle },
+          } satisfies MenuAction,
+        ]
+      : []),
+    ...(snoozed
+      ? [
+          {
+            id: GROUP_MENU_ACTION_IDS.wake,
+            title: gt`Wake group`,
+            image: "clock",
+            attributes: { disabled: !props.canSnooze },
+          },
+        ]
+      : ADIAR_A_VISTA
+        ? [
             {
-              id: "snooze:custom",
-              title: gt({ context: "custom snooze time" })`Custom…`,
+              id: GROUP_MENU_ACTION_IDS.snooze,
+              title: gt`Snooze group`,
+              image: "clock",
               attributes: { disabled: !props.canSnooze },
+              // Native submenus do not inherit the parent's disabled state.
+              subactions: [
+                ...(props.snoozePresets ?? []).map((preset) => ({
+                  id: `snooze:${preset.id}`,
+                  title: preset.label,
+                  subtitle: preset.whenLabel,
+                  attributes: { disabled: !props.canSnooze },
+                })),
+                {
+                  id: "snooze:custom",
+                  title: gt({ context: "custom snooze time" })`Custom…`,
+                  attributes: { disabled: !props.canSnooze },
+                },
+              ],
             },
-          ],
-        },
+          ]
+        : []),
     {
       id: GROUP_MENU_ACTION_IDS.edit,
       title: gt`Edit group`,
@@ -1768,11 +1783,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   // The window is inclusive, so wake just past it.
   const snoozeGateNowMs = useNowAfter(snoozeGateExpiryMs === null ? null : snoozeGateExpiryMs + 1);
   const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
+  const settlementSupported = CONCLUIR_A_VISTA && props.settlementSupported;
   const swipeActions = resolveThreadListSwipeActions({
     variant,
-    settlementSupported: props.settlementSupported,
+    settlementSupported,
     snoozeSupported: props.snoozeSupported,
-    snoozable: canSnooze(thread, { now: snoozeGateNow }),
+    snoozable: ADIAR_A_VISTA && canSnooze(thread, { now: snoozeGateNow }),
     snoozed: snoozedRow,
   });
   // List minute ticks skip unchanged rows, so a touch or swipe brings the snooze times up to date.
@@ -1859,7 +1875,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   );
   const autoSettleMenuItems = useMemo<MenuAction[]>(
     () =>
-      props.autoSettleOptOutSupported
+      CONCLUIR_A_VISTA && props.autoSettleOptOutSupported
         ? [
             {
               id: "auto-settle",
@@ -2025,7 +2041,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         m,
       );
     }
-    if (!props.settlementSupported) {
+    if (!settlementSupported) {
       return layoutThreadListRowMenuActions(
         {
           ...shared,
@@ -2088,7 +2104,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     thread.runtime,
     canUnsettle,
     pinMenuItems,
-    props.settlementSupported,
+    settlementSupported,
     reorderMenuItems,
     secondaryMetaItems,
     snoozePresetActions,

@@ -1,3 +1,4 @@
+import { ADIAR_A_VISTA, CONCLUIR_A_VISTA } from "@t3tools/client-runtime/state/thread-settled";
 import {
   changeThreadSwipe,
   hasDefaultThreadSwipes,
@@ -260,18 +261,25 @@ export function SettingsThreadRowsRouteScreen() {
 
   const swipes = (ready ? preferences.value.threadSwipes : undefined) ?? DEFAULT_THREAD_SWIPES;
   const swipeLabels = {
-    settle: gt({ context: "verb, thread action" })`Settle`,
+    // JOCA: the default swipe is Settle, which archives while Settle is off.
+    settle: CONCLUIR_A_VISTA
+      ? gt({ context: "verb, thread action" })`Settle`
+      : gt({ context: "verb, thread action" })`Archive`,
     pin: gt({ context: "verb, thread action" })`Pin`,
     "copy-thread": gt`Copy thread`,
     "mark-unread": gt`Mark unread`,
     snooze: gt({ context: "verb, thread action" })`Snooze`,
   };
+  // JOCA: a second button still saved as Snooze has nothing to show.
+  const swipeValue = (id: (typeof THREAD_SWIPE_ACTIONS)[number]) =>
+    id === "snooze" && !ADIAR_A_VISTA ? gt({ context: "no swipe action" })`None` : swipeLabels[id];
+  const swipeChoices = THREAD_SWIPE_ACTIONS.filter((id) => id !== "snooze" || ADIAR_A_VISTA);
   const swipeRows = [
-    { slot: "full", title: gt`Full swipe`, choices: THREAD_SWIPE_ACTIONS },
+    { slot: "full", title: gt`Full swipe`, choices: swipeChoices },
     {
       slot: "secondary",
       title: gt`Second button`,
-      choices: THREAD_SWIPE_ACTIONS.filter((id) => id !== swipes.full),
+      choices: swipeChoices.filter((id) => id !== swipes.full),
     },
   ] as const;
   const layout = resolveSidebarRowLayout(
@@ -506,7 +514,11 @@ export function SettingsThreadRowsRouteScreen() {
         </View>
         <SettingsSection
           title={gt`Swipe actions`}
-          footer={gt`A full swipe runs the first button. Snooze opens a time picker.`}
+          footer={
+            ADIAR_A_VISTA
+              ? gt`A full swipe runs the first button. Snooze opens a time picker.`
+              : gt`A full swipe runs the first button.`
+          }
         >
           {swipeRows.map(({ slot, title, choices }) => (
             <Menu
@@ -535,7 +547,7 @@ export function SettingsThreadRowsRouteScreen() {
                 icon={slot === "full" ? "arrow.left" : "ellipsis"}
                 label={title}
                 valuePosition="trailing"
-                value={swipeLabels[swipes[slot]]}
+                value={swipeValue(swipes[slot])}
               />
             </Menu>
           ))}

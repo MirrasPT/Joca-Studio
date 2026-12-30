@@ -56,6 +56,10 @@ const COM_RATO: ReadonlySet<ComputerAction> = new Set([
   "drag",
 ]);
 
+/** On Windows the driver brings the window forward for as long as a menu takes (v0.73.0). */
+const menuVemAFrente = (action: ComputerAction, platform: NodeJS.Platform | undefined) =>
+  action === "invoke_menu" && platform === "win32";
+
 export const pedeRato = ({ args }: Passo): boolean => args.delivery_mode === "foreground";
 
 const TECLA_DO_SISTEMA = new Set([
@@ -115,8 +119,13 @@ export const refusal = (
     return `"${extra}" is not allowed in ${action}. Allowed: ${PERMITIDOS[action].join(", ")}.`;
   }
   if (args.delivery_mode !== undefined && args.delivery_mode !== "background") {
-    if (args.delivery_mode !== "foreground" || !COM_RATO.has(action)) {
-      return 'delivery_mode "foreground" borrows the user\'s mouse and is only for click, double_click, right_click, type_text, press_key, hotkey, scroll and drag.';
+    if (
+      args.delivery_mode !== "foreground" ||
+      !(COM_RATO.has(action) || menuVemAFrente(action, platform))
+    ) {
+      return `delivery_mode "foreground" borrows the user's mouse and is only for click, double_click, right_click, type_text, press_key, hotkey, scroll${
+        platform === "win32" ? ", drag and invoke_menu" : " and drag"
+      }.`;
     }
   }
   if ((action === "press_key" || action === "hotkey") && atalhoDoSistema(args, platform)) {
@@ -140,10 +149,19 @@ export const refusal = (
 };
 
 /** Separate mode drives programs from behind only. */
-export const refusedInMode = (action: ComputerAction, mode: JocaControlMode): string | undefined =>
-  action === "bring_to_front" && mode === "separate"
-    ? "In separate mode windows are never brought to the front. If the user wants to work on the same screen, switch with joca_computer_session."
+export const refusedInMode = (
+  step: Passo,
+  mode: JocaControlMode,
+  platform?: NodeJS.Platform,
+): string | undefined => {
+  if (mode !== "separate") return undefined;
+  if (step.action === "bring_to_front") {
+    return "In separate mode windows are never brought to the front. If the user wants to work on the same screen, switch with joca_computer_session.";
+  }
+  return menuVemAFrente(step.action, platform) && !pedeRato(step)
+    ? "Nothing was done: on Windows invoke_menu brings the window to the front, and in separate mode windows stay behind. Without the user's mouse: click the menu and then its item by element_token, reading the window in between, or use press_key if one key does it. Last, invoke_menu with delivery_mode \"foreground\", borrowing the user's mouse."
     : undefined;
+};
 
 export interface Janelas {
   /** element_token's snapshot → the window it was read from. */
